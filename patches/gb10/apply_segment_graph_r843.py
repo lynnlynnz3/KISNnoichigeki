@@ -97,7 +97,8 @@ ggml_cuda_seg_manager & ggml_cuda_seg_mgr() {
 }
 
 bool ggml_cuda_seg_graph_enabled() {
-    static const bool enabled = ggml_cuda_graph_env_flag("GGML_CUDA_GRAPH_SEGMENTS");
+    static const bool enabled = (getenv("GGML_CUDA_GRAPH_SEGMENTS") != nullptr &&
+                                 atoi(getenv("GGML_CUDA_GRAPH_SEGMENTS")) != 0);
     return enabled;
 }
 
@@ -138,15 +139,15 @@ bool ggml_cuda_seg_props_changed(ggml_cuda_seg_cache_entry & entry, ggml_cgraph 
     }
     for (int i = 0; i < cgraph->n_nodes; ++i) {
         ggml_cuda_graph::node_properties prop = {};
-        std::memcpy(&prop.node, cgraph->nodes[i], sizeof(ggml_tensor));
+        memcpy(&prop.node, cgraph->nodes[i], sizeof(ggml_tensor));
         for (int j = 0; j < GGML_MAX_SRC; ++j) {
             if (cgraph->nodes[i]->src[j]) {
                 prop.node_src_data_ptrs[j] = cgraph->nodes[i]->src[j]->data;
-                std::memcpy(prop.node_src_ne[j], cgraph->nodes[i]->src[j]->ne, sizeof(prop.node_src_ne[j]));
-                std::memcpy(prop.node_src_nb[j], cgraph->nodes[i]->src[j]->nb, sizeof(prop.node_src_nb[j]));
+                memcpy(prop.node_src_ne[j], cgraph->nodes[i]->src[j]->ne, sizeof(prop.node_src_ne[j]));
+                memcpy(prop.node_src_nb[j], cgraph->nodes[i]->src[j]->nb, sizeof(prop.node_src_nb[j]));
             }
         }
-        if (changed || std::memcmp(&entry.node_props[static_cast<size_t>(i)], &prop, sizeof(prop)) != 0) {
+        if (changed || memcmp(&entry.node_props[static_cast<size_t>(i)], &prop, sizeof(prop)) != 0) {
             entry.node_props[static_cast<size_t>(i)] = prop;
             changed = true;
         }

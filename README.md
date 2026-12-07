@@ -1,10 +1,10 @@
-# KISNnoichigeki
+# KISNnoichigeki v2
 
-**Kernel-Integrated Single-Node Inference for 510 GB Sparse MoE Models**
+**Kernel-Integrated Single-Node Inference & Multi-Model Compressed Orchestration for 510B–560B Sparse MoE Models**
 
-*既存ハードウェア資源を最大限に活かす、510 GB 級スパース MoE モデル向けカーネル統合推論ランタイム（単一 UMA ノード NVMe ストリーミング ＆ 異種マルチ GPU + DRAM サービング）*
+*既存ハードウェア資源を最大限に活かす、510B〜560B 級スパース MoE モデル向けカーネル統合推論ランタイム ＆ マルチモデル圧縮オーケストレーション（単一 UMA ノード NVMe ストリーミング × 静音異種マルチ GPU 協調）*
 
-![KISNnoichigeki Technical Poster](docs/KISNnoichigeki_Poster.png)
+![KISNnoichigeki v2 Architecture Poster](docs/KISNnoichigeki_v2_Poster.jpg)
 
 ---
 
@@ -31,10 +31,11 @@ Frontier sparse Mixture-of-Experts (MoE) models now exceed **500 GB** (e.g., off
 5. **12,288 B (4 KB × 3 Page-Aligned) Lossless FP8-Down Pack + Compact Tier-1 VRAM**: Preserves **100% lossless official MXFP4 (`gate`/`up`) + FP8 E4M3 (`down`)** (`lossy = 0` across all 40 layers, layer-0 self-verify `max_gate = max_up = max_down = 0.0`) with zero-copy `O_DIRECT + io_uring` DMA into prefaulted 2 MB-hugepage `cudaHostRegisterMapped` DRAM (Tier-2), while storing compact **10,576 B** slots (zero wasted padding) inside discrete GPU VRAM (Tier-1).
 6. **Dynamic Tier-1 VRAM GCLOCK + Zero-Copy DRAM Demotion + SM_86 FP8 LUT + Persistent Multi-Ring `io_uring`**: Dynamically promotes hot working-set units into Tier-1 VRAM (`31 GB` across 2× RTX 3090) via 1-shot bulk `cudaMemcpyAsync` + scatter kernel, demotes evicted VRAM units back to Tier-2 DRAM (`105 GB`) with zero copy, decodes FP8 E4M3 on Ampere (`SM_86`) via a 1 KB shared-memory 256-entry LUT (`0` mismatches, `rel_l2 = 3.85e-7`), and drives 2× NVMe RAID0 with a persistent 4-ring `io_uring` pool + `GAP=1` zero-waste coalescing (**15.77 tok/s avg / 18.58 tok/s peak, 9/9 exact, 12/12 natural stop** on 2× RTX 3090 with zero V100s!).
 
-### C. Multi-Model On-Demand Streaming & Specialist Orchestration (`KISNnoichigeki v2 / R853–R854`)
-7. **Elastic Unit-Cache Arena (`kisn_elastic_arena.cuh`)**: Treats host RAM/UMA as a shared working-set cache across multiple 500 GB-class specialist MoEs rather than static weight residency. Keeps each model's spine, SVD sketches, and pinned `core.bin` resident while `SIGUSR1` releases the dynamic GCLOCK arena back to Linux via `munlock + madvise(MADV_DONTNEED)` (**223 MiB freed in `26.92 ms`**, core 100% bit-exact preserved) and `SIGUSR2` / next inference unparks in **`0.01 ms`** under strict `MemAvailable` (`Swap = 0 B`) guards.
-8. **Zero-Dependency Multi-Model OpenAI Router & Role-Based Auto-Orchestrator (`kisn_multimodel_router.py`)**: Unifies `always_hot` concurrent models, `elastic_standby` shared-RAM models, and **`kisn-orchestra-auto`** (fast planner routing to `fast` / `single` / `parallel` specialist synthesis with full SSE streaming; verified end-to-end across GB10 `DeepSeek-V4.1` + quiet 7× V100 `Qwen4-35B-A3B-FP16`, `parallel_dt = 203.9 ms`, `switch_ms = 10.26 ms`, `MemAvailable` HTTP 503 guard PASS).
-9. **Multi-Architecture Sub-Expert Streaming (`apply_lingsante_r853.py`)**: Extends `GGML_OP_UNIT_MOE` beyond `deepseek41` to `bailingmoe3` (`LingSante-3.1-flash-MXFP4`, 560B / 25B active, 68 MoE layers, `D=4096, H=1280, E=512`, 8 KB page-aligned pack + `rank=32` SVD sketches).
+### C. Multi-Model Compressed Orchestration & On-Demand Streaming (`KISNnoichigeki v2 / R852c–R854`)
+7. **Elastic Unit-Cache Arena (`kisn_elastic_arena.cuh`)**: Treats host RAM/UMA as a shared working-set cache across multiple 500B–560B specialist MoEs rather than static weight residency. Keeps each model's spine, SVD sketches, and pinned `core.bin` resident while `SIGUSR1` releases the dynamic GCLOCK arena back to Linux via `munlock + madvise(MADV_DONTNEED)` (**223 MiB freed in `26.92 ms`**, core 100% bit-exact preserved) and `SIGUSR2` / next inference unparks in **`0.01 ms`** under strict `MemAvailable` (`Swap = 0 B`) guards.
+8. **Compressed Inter-Model Orchestration (`KISN-CS` + Prefix-KV Debate in `kisn_multimodel_router.py`)**: Unifies `always_hot` concurrent models, `elastic_standby` shared-RAM models, **`kisn-orchestra-auto`** (`fast` / `single` / `parallel` / `debate`), and **`kisn-orchestra-debate`** (2-round peer-review debate with `cache_prompt: true` Prefix-KV reuse + compact `KISN-CS` JSON state packets). Verified live across **GB10 560B `LingSante-3.1-flash-MXFP4`** and **quiet 7× V100 `Qwen4-35B-A3B-FP16`**: **68.5% Prefix-KV retention** (`f_keep=0.685`), **`1.91×` aggregate (`2.35×` peak) packet compression** (`1,650 B / 3,155 B`), automatic repetition stripping, and clinically accurate guideline synthesis.
+9. **Multi-Architecture 560B Sub-Expert Streaming (`apply_lingsante_r853.py`, `build_lingsante_pack_r853.py`)**: Extends `GGML_OP_UNIT_MOE` + `R843` Segmented CUDA Graphs + `R854` Elastic Arena from `deepseek41` to `bailingmoe3` (**`inclusionAI/LingSante-3.1-flash-MXFP4`**, 560B / 25B active, 68 MoE layers `il=4..71`, `D=4096, H=1280, E=512, top-8`, exact per-layer `swiglu_clamp_exp`, 8 KB page-aligned pack + `rank=32` `dp4a` sketches), achieving **5.88–6.64 tok/s avg / 7.24 tok/s peak** on a single GB10 (`Swap = 0 B`, `MemAvailable = 22–29 GiB`).
+10. **Quiet Legacy Multi-V100 High-Concurrency Planner (`R852b / R852c`)**: Profiling `llama-server` with `nsys` revealed 19.1 GB D2H checkpoint thrashing + 4.5 s `cudaHostRegister` overhead from default `--ctx-checkpoints 32 --cache-ram 8192` on recurrent hybrid layers. Eliminating checkpoint thrash (`-ctxcp 0 -cram 0 --no-cache-idle-slots -bs`) boosted `Qwen4-35B-A3B-FP16` on **7× quiet Tesla V100-SXM2** (zero RTX 3090s) by **4.39×** to **688.22 tok/s (`704.26 tok/s` decode-only)** at `C=128` (**59.6 tok/s** `B=1` AR, **78.3 tok/s** MTP).
 
 ### D. Heterogeneous Multi-GPU + DRAM PC (Threadripper PRO 3945WX + Mixed GPUs)
 10. **Layer + Hot-Expert Placement (`~10 KB/tok` Boundary Transfer) + Host DRAM Cold Cache**: Avoids Tensor-Parallel AllReduce stalls across PCIe Gen3 x4 OCuLink and mixed-generation GPUs, delivering **20.05–25.05 tok/s** single-user chat and **66.54 tok/s** at 128 streams (`R781e`).
@@ -87,19 +88,29 @@ Evaluated on **AMD Ryzen Threadripper PRO 3945WX (12C/24T) + GIGABYTE MC62-G41-0
 | Single RTX 3090 + 55 GB DRAM + SSD (`R805`) | CPU-driven unit streaming (no DSpark) | **8.38 tok/s avg** (9.70 peak) | — | **10/10 exact** |
 | Single RTX 3090 + 55 GB DRAM + SSD + DSpark (`R806`) | CPU-driven unit streaming + 3090 VRAM DSpark | **4.33 tok/s avg** (6.9 peak) | — | **9/9 exact** |
 
+### 4. Multi-Model Compressed Orchestration & 560B `LingSante-3.1-flash` (`KISNnoichigeki v2 / R852c–R854`)
+
+| Model / Mode | Hardware & Runtime | Verified Quality Gate | Measured Throughput / Latency | Memory & Safety |
+|---|---|---|---|---|
+| **`LingSante-3.1-flash-MXFP4` (560B / 25B active)** | Single GB10 (`56 GB` Elastic GCLOCK, `M=448/160`, `rank=32 dp4a`, `69` Segmented Graphs, `341 GiB` 8 KB pack) | **PASS** (`17*23=391`, `water→水`, EN/JP STEMI & pharmacology clinical reasoning) | **5.88–6.64 tok/s avg** / **7.24 tok/s peak** (`71.4→74.7%` hit rate warming) | `MemAvailable 22–29 GiB`, **`Swap = 0 B`** |
+| **`Qwen4-35B-A3B-FP16` (`R852b/c`)** | Quiet 7× Tesla V100-SXM2 (`-lm none -lzm off -ctxcp 0 -cram 0 -bs`, zero RTX 3090s) | **PASS** (`391` / `水` / JP & EN synthesis) | `B=1`: **59.6 tok/s** AR (**78.3** MTP) · `C=16/64/128`: **282.7 / 550.5 / 688.2 tok/s** (**704.3** decode) | V100 `32–38°C`, RTX 3090 `0%` |
+| **`kisn-orchestra-auto`** | GB10 560B + Quiet 7× V100 35B (`:18306`) | **PASS** (`fast` → Qwen4; `single` clinical → 560B LingSante) | Plan: **724–873 ms** · `fast` total **1.00 s** · `single` 560B medical **32.7 s** | Open WebUI `:8097` HTTP 200 |
+| **`kisn-orchestra-debate` (`KISN-CS` + Prefix KV)** | 2-round parallel peer review (560B LingSante ↔ 35B Qwen4) + consensus synthesis | **PASS** (ESC 2021 / ACC-AHA 2023 / SDCEP 2024 warfarin dental extraction consensus) | **`1.91×` avg (`2.35×` max) KISN-CS compression** (`1,650 B / 3,155 B`), **68.5% Prefix-KV reuse**, synth `10.96 s` | `Swap = 0 B`, `MemAvailable 22.1 GiB` |
+| **`R854` Elastic Arena (`SIGUSR1`/`SIGUSR2`)** | Linux `mlock` core + `MADV_DONTNEED` dynamic arena (`test_kisn_elastic_arena.cpp`) | **PASS** (core 4,096 slots bit-exact preserved) | Park **26.92 ms** (`223 MiB` freed) · Unpark **0.01 ms** · Router switch **10.26 ms** | `MemAvailable` HTTP 503 fail-safe PASS |
+
 ---
 
 ## Repository Structure / リポジトリ構成
 
 Start with **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** for a newcomer-friendly reading order, glossary, data-flow diagrams, and unit-test commands.
 
-- [`docs/KISNnoichigeki_Poster.png`](docs/KISNnoichigeki_Poster.png) — 1-page visual architecture & benchmark poster.
+- [`docs/KISNnoichigeki_v2_Poster.jpg`](docs/KISNnoichigeki_v2_Poster.jpg) & [`docs/KISNnoichigeki_Poster.png`](docs/KISNnoichigeki_Poster.png) — 1-page visual architecture & benchmark posters (v2 multi-model compressed orchestration + v1 single-node breakdown).
 - [`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md) — Human-readable codebase map, glossary, data flow, and verification checklist.
 - [`docs/REPRODUCTION_GB10.md`](docs/REPRODUCTION_GB10.md) — End-to-end GB10 build, 8 KB MXFP4-down repacking, benchmarking, and Open WebUI guide.
 - [`paper/KISNnoichigeki_Paper.md`](paper/KISNnoichigeki_Paper.md) — Full technical paper (Japanese + English Abstract, `nsys` roofline, heterogeneous multi-GPU analysis, negative results, related work vs. PHOTON / PowerInfer-2 / Strata / vLLM).
 - [`patches/gb10/`](patches/gb10/) — Complete single-node UMA streaming patch chain (`R822` base hook + header, offline GGUF/pack/SVD-sketch builders `R819`/`R823`, `R841`–`R845` optimizations, 8 KB repacker, mixed-precision requantizer, `unit_gpu_r845.cu`, and standalone unit test `test_down_mxfp4_r844.cu`, `rel_l2 = 1.960e-7`).
 - [`patches/v2_discrete/`](patches/v2_discrete/) — **KISNnoichigeki v2 (`R851c`) discrete-GPU 3-tier NVMe streaming engine**: 12 KB page-aligned lossless FP8-down pack builder (`build_fp8down_12k_pack_r851.py`, `lossy=0` across all 40 layers), multi-GPU discrete 3-tier CUDA runtime (`unit_gpu_r851.cu`: compact 10,576 B dynamic Tier-1 VRAM GCLOCK + zero-copy DRAM demotion + SM_86 256-entry FP8 LUT + `int4` symmetric SVD sketch + persistent multi-ring `io_uring` pool), standalone 3-in-1 CUDA unit test (`test_unit_gpu_v2_r851.cu`, `rel_l2 = 3.85e-7` & `2.70e-7`), and 12-question evaluation harness (`run_quality_r851.py`).
-- [`patches/multimodel/`](patches/multimodel/) — **KISNnoichigeki v2 (`R853–R854`) multi-model on-demand streaming & specialist orchestration**: elastic unit-cache arena controller (`kisn_elastic_arena.cuh`, `SIGUSR1` park / `SIGUSR2` unpark, Linux RSS test `test_kisn_elastic_arena.cpp`), opt-in GB10 UMA patcher (`apply_elastic_multimodel_r854.py`), `bailingmoe3` 8 KB streaming patcher (`apply_lingsante_r853.py`), zero-dependency OpenAI multi-model router + `kisn-orchestra-auto` specialist orchestrator (`kisn_multimodel_router.py`, `test_kisn_multimodel_router.py`), and sample config (`multimodel_gb10_example.json`).
+- [`patches/multimodel/`](patches/multimodel/) — **KISNnoichigeki v2 (`R853–R854`) multi-model compressed orchestration & 560B streaming**: elastic unit-cache arena controller (`kisn_elastic_arena.cuh`, `SIGUSR1` park / `SIGUSR2` unpark, `test_kisn_elastic_arena.cpp`), opt-in GB10 UMA patcher (`apply_elastic_multimodel_r854.py`), `bailingmoe3` 560B spine converter / 8 KB pack+sketch builder / patcher (`convert_lingsante_spine_r853.py`, `build_lingsante_pack_r853.py`, `apply_lingsante_r853.py`), zero-dependency OpenAI router + `kisn-orchestra-auto` + `kisn-orchestra-debate` (`KISN-CS` compressed state exchange + Prefix-KV caching: `kisn_multimodel_router.py`, `test_kisn_multimodel_router.py`), and sample config (`multimodel_gb10_example.json`).
 - [`patches/multi_gpu/`](patches/multi_gpu/) — Complete heterogeneous multi-GPU + DRAM patch set: host-cold VRAM cache (`apply_cold_cache_r777.py`), `ggml-cuda` hook & header (`apply_unit_moe_r817.py`, `unit_moe_r817.cuh`), hot/cold inverse map generators (`gen_hot_inv_r817.py`, `gen_cold_inv_r850.py`), `int4`-sketch VRAM + DRAM cold Unit-MoE kernel (`unit_moe_r850.cu`), standalone unit test (`test_unit_moe_int4_r850.cu`, `rel_l2 = 2.336e-7`), and dual-GPU scheduler preload sources (`dual/`).
 - [`scripts/build_gb10_r845.sh`](scripts/build_gb10_r845.sh) — One-shot GB10 patch-and-build script (`R822 -> R841 -> R842 -> R843 -> R845`).
 - [`scripts/serve_gb10_webui.sh`](scripts/serve_gb10_webui.sh) — Verified `R846a` GB10 server launcher (swap-free memory guard).
@@ -136,7 +147,8 @@ Then open `http://<YOUR_HOST>:8097/` in your browser.
 
 ## Roadmap (v2 Multi-Model Orchestration & Future Work) / ロードマップ（v2 複数モデル・オーケストレーション）
 
-- **Multi-Specialist On-Demand MoE Orchestration (`KISNnoichigeki v2`)**: Run multiple domain-specialized 500 GB+ MoE models (e.g., general reasoning `DeepSeek-V4.1` + clinical/medical `LingSante-3.1-flash` + fast planner `Qwen4-35B`) behind a single OpenAI-compatible orchestrator (`kisn-orchestra-auto`), treating local RAM/UMA as a shared elastic working-set cache (`kisn_elastic_arena.cuh`) over an NVMe-backed specialist library.
+- **Multi-Specialist Compressed MoE Orchestration (`KISNnoichigeki v2`)**: Expand `kisn-orchestra-auto` and `kisn-orchestra-debate` (`KISN-CS` compressed state packets + Prefix-KV reuse) across additional domain-specialized 500B+ MoE models behind a single local OpenAI endpoint, sharing local UMA/RAM via elastic working-set arenas (`kisn_elastic_arena.cuh`).
+- **Latent / KV-Space Direct Multi-Model Debate (v3 Research Direction)**: Move beyond compressed JSON state packets (`KISN-CS`) toward direct shared-KV specialist switching (shared spine + swappable domain MoE unit packs) and lightweight cross-model KV projectors for heterogeneous local models.
 - **Cross-Architecture Sub-Expert Streaming (`bailingmoe3` / `deepseek41` / future MoEs)**: Extend 8 KB / 12 KB page-aligned zero-copy unit streaming and training-free SVD sketches across emerging hybrid linear-attention + sparse-MoE architectures (`apply_lingsante_r853.py`).
 - **NVLink `NV4` Dual-Slot PCIe & Fixed-$T$ Speculative Verification**: Overlap dual PCIe Gen4 x16 transfers across local NVLink and pair segmented CUDA Graphs with two-slot fixed-$T$ caching and batch-union unit deduplication.
 - **`Q8_0` Engram Upgrade**: Upgrade the 197B Engram lookup table from `Q2_K` (64.5 GB) to near-lossless `Q8_0` (~209 GB, 272 B/row — still fits in a single 4 KB `O_DIRECT` sector).

@@ -53,63 +53,101 @@ def adapt_unit_gpu_for_lingsante(src_unit_gpu: Path, dst_unit_gpu: Path, r854_di
         assert text.count(old) == 1, f"Missing constant in unit_gpu_r845.cu: {old}"
         text = text.replace(old, new, 1)
 
-    # Dense 先頭 4 層（il=0..3）は pack/sketch が存在しないため、存在する層のみ開いてロードするよう対応
-    open_old = """    for (int il = 0; il < s.n_layers; ++il) {
-        char buf[64];
-        snprintf(buf, sizeof(buf), "/hot-%02d.bin", il);
-        const int fd = open((std::string(pack) + buf).c_str(), O_RDONLY | O_DIRECT);
-        GGML_ASSERT(fd >= 0);
-        s.fds.push_back(fd);
-        snprintf(buf, sizeof(buf), "/hot-units-%02d.u16", il);
-        const int ufd = open((std::string(pack) + buf).c_str(), O_RDONLY);
-        GGML_ASSERT(ufd >= 0);
-        std::vector<uint16_t> ord((size_t) UG_EXPERTS * UG_FF);
-        GGML_ASSERT(ug_read_all(ufd, ord.data(), ord.size() * sizeof(uint16_t), 0));
-        close(ufd);
-        s.rank_of[il].assign((size_t) UG_EXPERTS * UG_FF, 0);
-        for (int e = 0; e < UG_EXPERTS; ++e)
-            for (int r = 0; r < UG_FF; ++r) s.rank_of[il][e * UG_FF + ord[e * UG_FF + r]] = (uint16_t) r;
-        ug_load_sketch(s, sketch, il);
-    }"""
-    open_new = """    for (int il = 0; il < s.n_layers; ++il) {
-        char buf[64];
-        snprintf(buf, sizeof(buf), "/hot-%02d.bin", il);
-        const int fd = open((std::string(pack) + buf).c_str(), O_RDONLY | O_DIRECT);
+    # Dense 先頭 4 層（il=0..3）は pack/sketch が存在しないため、欠落層は fd=-1・空 rank でスキップし
+    # MoE 層（il=4..71）のみを開いてロードするよう対応（meta.json の "ff" / "h" 両キーを受理）
+    meta_check_old = (
+        '    GGML_ASSERT((s.record == UG_RECORD_FP8 || s.record == UG_RECORD_8K) '
+        '&& ug_meta_int(meta, "h") == UG_FF && ug_meta_int(meta, "experts") == UG_EXPERTS);'
+    )
+    meta_check_new = (
+        '    const int meta_ff = meta.find("\\"h\\"") != std::string::npos ? ug_meta_int(meta, "h") : ug_meta_int(meta, "ff");\n'
+        '    GGML_ASSERT((s.record == UG_RECORD_FP8 || s.record == UG_RECORD_8K) '
+        '&& meta_ff == UG_FF && ug_meta_int(meta, "experts") == UG_EXPERTS);'
+    )
+    assert text.count(meta_check_old) == 1, "Missing meta check anchor in unit_gpu_r845.cu"
+    text = text.replace(meta_check_old, meta_check_new, 1)
+
+    open_old = """    for (int il = 0; il < UG_LAYERS; ++il) {
+        char p[1024];
+        snprintf(p, sizeof(p), "%s/hot-%02d.bin", pack, il);
+        const int fd = open(p, O_RDONLY | O_DIRECT);
+        if (fd < 0) break;
+        s.pack_fd.push_back(fd);
+        snprintf(p, sizeof(p), "%s/hot-units-%02d.u16", pack, il);
+        std::vector<uint16_t> order((size_t) UG_EXPERTS * UG_FF), rank((size_t) UG_EXPERTS * UG_FF);
+        const int uf = open(p, O_RDONLY);
+        GGML_ASSERT(uf >= 0 && ug_read_all(uf, order.data(), order.size() * 2, 0));
+        close(uf);
+        for (int e = 0; e < UG_EXPERTS; ++e) for (int r = 0; r < UG_FF; ++r) rank[(size_t) e * UG_FF + order[(size_t) e * UG_FF + r]] = (uint16_t) r;
+        s.rank_of.push_back(std::move(rank));
+    }
+    s.n_layers = (int) s.pack_fd.size();
+    GGML_ASSERT(s.n_layers > 0);"""
+    open_new = """    int n_moe_layers = 0;
+    for (int il = 0; il < UG_LAYERS; ++il) {
+        char p[1024];
+        snprintf(p, sizeof(p), "%s/hot-%02d.bin", pack, il);
+        const int fd = open(p, O_RDONLY | O_DIRECT);
         if (fd < 0) {
-            // R853: 先頭 Dense 層（LingSante il=0..3）は pack なしのためスキップ
-            s.fds.push_back(-1);
+            // R853: 先頭 Dense 層（LingSante il=0..3）は pack なしのため -1 / 空 rank で埋めて層番号を保つ
+            s.pack_fd.push_back(-1);
+            s.rank_of.emplace_back();
             continue;
         }
-        s.fds.push_back(fd);
-        snprintf(buf, sizeof(buf), "/hot-units-%02d.u16", il);
-        const int ufd = open((std::string(pack) + buf).c_str(), O_RDONLY);
-        GGML_ASSERT(ufd >= 0);
-        std::vector<uint16_t> ord((size_t) UG_EXPERTS * UG_FF);
-        GGML_ASSERT(ug_read_all(ufd, ord.data(), ord.size() * sizeof(uint16_t), 0));
-        close(ufd);
-        s.rank_of[il].assign((size_t) UG_EXPERTS * UG_FF, 0);
-        for (int e = 0; e < UG_EXPERTS; ++e)
-            for (int r = 0; r < UG_FF; ++r) s.rank_of[il][e * UG_FF + ord[e * UG_FF + r]] = (uint16_t) r;
-        ug_load_sketch(s, sketch, il);
-    }"""
-    if open_old in text:
-        text = text.replace(open_old, open_new, 1)
+        s.pack_fd.push_back(fd);
+        snprintf(p, sizeof(p), "%s/hot-units-%02d.u16", pack, il);
+        std::vector<uint16_t> order((size_t) UG_EXPERTS * UG_FF), rank((size_t) UG_EXPERTS * UG_FF);
+        const int uf = open(p, O_RDONLY);
+        GGML_ASSERT(uf >= 0 && ug_read_all(uf, order.data(), order.size() * 2, 0));
+        close(uf);
+        for (int e = 0; e < UG_EXPERTS; ++e) for (int r = 0; r < UG_FF; ++r) rank[(size_t) e * UG_FF + order[(size_t) e * UG_FF + r]] = (uint16_t) r;
+        s.rank_of.push_back(std::move(rank));
+        ++n_moe_layers;
+    }
+    s.n_layers = (int) s.pack_fd.size();
+    GGML_ASSERT(s.n_layers == UG_LAYERS && n_moe_layers > 0);"""
+    assert text.count(open_old) == 1, "Missing layer open loop anchor in unit_gpu_r845.cu"
+    text = text.replace(open_old, open_new, 1)
 
-    # meta.json の層数キーは n_layers_total または layers の両方を受け付ける
-    meta_old = '    s.n_layers = ug_meta_int(meta, "layers");'
-    meta_new = '    s.n_layers = meta.find("\\"n_layers_total\\"") != std::string::npos ? ug_meta_int(meta, "n_layers_total") : ug_meta_int(meta, "layers");'
-    if meta_old in text:
-        text = text.replace(meta_old, meta_new, 1)
+    sketch_old = "    for (int il = 0; il < s.n_layers; ++il) ug_load_sketch(s, il, sketch);"
+    sketch_new = "    for (int il = 0; il < s.n_layers; ++il) if (s.pack_fd[il] >= 0) ug_load_sketch(s, il, sketch);"
+    assert text.count(sketch_old) == 1, "Missing ug_load_sketch loop anchor in unit_gpu_r845.cu"
+    text = text.replace(sketch_old, sketch_new, 1)
 
-    # io_uring_register_files では -1 スロットを含む場合もあるため、全 fd >= 0 のときのみ固定ファイル登録
-    fixf_old = "        if (uring_fixed && io_uring_register_files(&s.ring, s.fds.data(), (unsigned) s.fds.size()) == 0) {"
-    fixf_new = (
-        "        bool all_fds_valid = true;\n"
-        "        for (int f : s.fds) if (f < 0) { all_fds_valid = false; break; }\n"
-        "        if (uring_fixed && all_fds_valid && io_uring_register_files(&s.ring, s.fds.data(), (unsigned) s.fds.size()) == 0) {"
+    core_old = "            if (il >= s.n_layers || n_core >= s.n_slots / 2) continue;"
+    core_new = "            if (il >= s.n_layers || s.pack_fd[il] < 0 || n_core >= s.n_slots / 2) continue;"
+    assert text.count(core_old) == 1, "Missing core skip anchor in unit_gpu_r845.cu"
+    text = text.replace(core_old, core_new, 1)
+
+    call_chk_old = "    GGML_ASSERT(il < s.n_layers && x->type == GGML_TYPE_F32 && ids->type == GGML_TYPE_I32 && x->ne[0] == UG_EMBD);"
+    call_chk_new = "    GGML_ASSERT(il >= 0 && il < s.n_layers && s.pack_fd[il] >= 0 && x->type == GGML_TYPE_F32 && ids->type == GGML_TYPE_I32 && x->ne[0] == UG_EMBD);"
+    assert text.count(call_chk_old) == 1, "Missing call check anchor in unit_gpu_r845.cu"
+    text = text.replace(call_chk_old, call_chk_new, 1)
+
+    # bailingmoe3 の SwiGLU clamp: clamp(silu(g), -inf, limit) * clamp(u, -limit, limit)
+    clamp_old = (
+        "        const float gg = fminf(g, limit), uu = fmaxf(-limit, fminf(u, limit));\n"
+        "        act[j] = gg / (1.0f + __expf(-gg)) * uu;"
     )
-    if fixf_old in text:
-        text = text.replace(fixf_old, fixf_new, 1)
+    clamp_new = (
+        "        const float g_act = fminf(g / (1.0f + __expf(-g)), limit);\n"
+        "        const float uu = fmaxf(-limit, fminf(u, limit));\n"
+        "        act[j] = g_act * uu;"
+    )
+    assert text.count(clamp_old) == 1, "Missing ug_gate_up clamp anchor"
+    text = text.replace(clamp_old, clamp_new, 1)
+
+    clamp_miss_old = (
+        "        const float gg = fminf(g, limit), uu = fmaxf(-limit, fminf(u, limit));\n"
+        "        act_miss[i] = gg / (1.0f + __expf(-gg)) * uu;"
+    )
+    clamp_miss_new = (
+        "        const float g_act = fminf(g / (1.0f + __expf(-g)), limit);\n"
+        "        const float uu = fmaxf(-limit, fminf(u, limit));\n"
+        "        act_miss[i] = g_act * uu;"
+    )
+    assert text.count(clamp_miss_old) == 1, "Missing ug_gate_up_miss clamp anchor"
+    text = text.replace(clamp_miss_old, clamp_miss_new, 1)
 
     # R854 Elastic Arena 組み込み（LLAMA_UNIT_GPU_ELASTIC=1 で opt-in 有効化）
     shutil.copy2(r854_dir / "kisn_elastic_arena.cuh", dst_unit_gpu.parent / "kisn_elastic_arena.cuh")
@@ -265,10 +303,11 @@ def patch_repo(src_dir: Path, gb10_dir: Path, r854_dir: Path) -> None:
         "    ggml_build_forward_expand(gf, weights);\n\n"
         "    // R853: KISNnoichigeki 8 KB GPU unit streaming path (spine-only GGUF)\n"
         "    if (getenv(\"LLAMA_UNIT_GPU\") && il >= 0 && up_exps == nullptr && gate_exps == nullptr && down_exps == nullptr) {\n"
+        "        const float swiglu_lim = (hparams.swiglu_clamp_exp[il] > 1e-6f) ? hparams.swiglu_clamp_exp[il] : INFINITY;\n"
         "        ggml_tensor * x2d = ggml_reshape_2d(ctx0, ggml_cont(ctx0, cur), n_embd, n_tokens);\n"
         "        ggml_tensor * ids2d = ggml_cont(ctx0, selected_experts);\n"
         "        ggml_tensor * w2d = ggml_reshape_2d(ctx0, ggml_cont(ctx0, weights), n_expert_used, n_tokens);\n"
-        "        ggml_tensor * experts = ggml_unit_moe_w(ctx0, x2d, ids2d, w2d, il, INFINITY, 0);\n"
+        "        ggml_tensor * experts = ggml_unit_moe_w(ctx0, x2d, ids2d, w2d, il, swiglu_lim, 0);\n"
         "        experts = ggml_mul(ctx0, experts, weights);\n"
         "        ggml_tensor * out = ggml_view_2d(ctx0, experts, n_embd, n_tokens, experts->nb[2], 0);\n"
         "        for (int64_t j = 1; j < n_expert_used; ++j) {\n"

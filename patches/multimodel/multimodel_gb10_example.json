@@ -1,7 +1,46 @@
 {
   "listen_host": "0.0.0.0",
   "listen_port": 18306,
+  "orchestrator": {
+    "id": "kisn-orchestra-auto",
+    "debate_id": "kisn-orchestra-debate",
+    "planner_model": "qwen4-35b-a3b-fp16-v100",
+    "fallback_model": "lingsante-3.1-flash",
+    "show_route_header": true,
+    "plan_max_tokens": 96,
+    "specialist_max_tokens": 512,
+    "debate_round_max_tokens": 256,
+    "debate_rounds": 2,
+    "synth_max_tokens": 768,
+    "specialists": [
+      {
+        "id": "lingsante-3.1-flash",
+        "role": "medical_560b_specialist",
+        "description": "560B MoE medical, clinical, biomedical, and pharmacology reasoning via 8 KB NVMe streaming"
+      },
+      {
+        "id": "deepseek-v4.1-flash",
+        "role": "general_510b_reasoning",
+        "description": "510B MoE deep reasoning, coding, and math via 8 KB NVMe streaming"
+      },
+      {
+        "id": "qwen4-35b-a3b-fp16-v100",
+        "role": "fast_general_synthesis",
+        "description": "Fast FP16 general reasoning, translation, and synthesis on quiet multi-V100"
+      }
+    ]
+  },
   "models": [
+    {
+      "id": "lingsante-3.1-flash",
+      "upstream": "http://127.0.0.1:18307",
+      "mode": "elastic_standby",
+      "elastic_group": "gb10-uma",
+      "state_file": "/tmp/kisn_lingsante_31.state",
+      "min_free_gib": 18.0,
+      "strip_tools": true,
+      "default_disable_thinking": true
+    },
     {
       "id": "deepseek-v4.1-flash",
       "upstream": "http://127.0.0.1:18305",
@@ -11,16 +50,6 @@
       "min_free_gib": 20.0,
       "strip_tools": true,
       "default_disable_thinking": true
-    },
-    {
-      "id": "lingsante-3.1-flash",
-      "upstream": "http://127.0.0.1:18307",
-      "mode": "elastic_standby",
-      "elastic_group": "gb10-uma",
-      "state_file": "/tmp/kisn_lingsante_31.state",
-      "min_free_gib": 20.0,
-      "strip_tools": true,
-      "default_disable_thinking": false
     },
     {
       "id": "qwen4-35b-a3b-fp16-v100",

@@ -105,12 +105,15 @@ class SpecialistSpec:
 @dataclass
 class OrchestratorConfig:
     model_id: str = "kisn-orchestra-auto"
+    debate_model_id: str = "kisn-orchestra-debate"
     planner_model: str = ""
     fallback_model: str = ""
     specialists: list[SpecialistSpec] = field(default_factory=list)
     show_route_header: bool = True
     plan_max_tokens: int = 96
     specialist_max_tokens: int = 768
+    debate_round_max_tokens: int = 384
+    debate_rounds: int = 2
     synth_max_tokens: int = 1024
 
 
@@ -155,6 +158,81 @@ def post_json_to_upstream(entry: ModelEntry, path: str, body: dict) -> tuple[int
         conn.close()
 
 
+def _salvage_partial_json_fields(raw_clean: str) -> dict:
+    """max_tokens で末尾が途切れた JSON から verdict / facts / caveat / confidence を安全救出する。"""
+    out: dict = {}
+    m_v = re.search(r'"(?:verdict|claim)"\s*:\s*"([^"]+)', raw_clean)
+    if m_v:
+        out["verdict"] = m_v.group(1).strip()
+    m_f = re.search(r'"facts"\s*:\s*\[([^\]]*)', raw_clean, flags=re.DOTALL)
+    if m_f:
+        items = re.findall(r'"([^"]{4,})"', m_f.group(1))
+        if items:
+            out["facts"] = items
+    m_c = re.search(r'"(?:caveat|delta)"\s*:\s*"([^"]+)', raw_clean)
+    if m_c:
+        out["caveat"] = m_c.group(1).strip()
+    m_p = re.search(r'"confidence"\s*:\s*([0-9.]+)', raw_clean)
+    if m_p:
+        try:
+            out["confidence"] = float(m_p.group(1))
+        except ValueError:
+            pass
+    return out
+
+
+def compress_state_packet(model_id: str, raw_text: str, max_chars: int = 160) -> tuple[str, dict]:
+    """モデル出力から超圧縮のモデル間交換パケット（KISN-CS）を生成し、圧縮統計を返す。
+
+    モデルが JSON 形式（verdict/facts/caveat/confidence）を返した場合（途中切れ含む）は
+    核心フィールドだけを抽出して極小 JSON（<= ~220 chars）へ圧縮する。
+    自然言語だった場合もマークダウン記号・重複空白を削り、要旨文へ圧縮する。
+    """
+    raw_clean = raw_text.strip()
+    obj = extract_json_object(raw_clean)
+    if not obj:
+        obj = _salvage_partial_json_fields(raw_clean)
+
+    # 短縮モデルタグ（帯域削減）
+    short_m = model_id.split("-")[0][:10]
+    if obj and any(k in obj for k in ("claim", "facts", "verdict", "caveat", "delta")):
+        facts_raw = obj.get("facts") if isinstance(obj.get("facts"), list) else []
+        compact_facts = []
+        seen_f = set()
+        for x in facts_raw:
+            s = re.sub(r"\s+", " ", str(x)).strip()[:64]
+            if s and s not in seen_f:
+                seen_f.add(s)
+                compact_facts.append(s)
+            if len(compact_facts) >= 2:
+                break
+        compact_obj = {
+            "m": short_m,
+            "v": re.sub(r"\s+", " ", str(obj.get("verdict") or obj.get("claim") or "")).strip()[:100],
+            "f": compact_facts,
+            "c": re.sub(r"\s+", " ", str(obj.get("caveat") or obj.get("delta") or "")).strip()[:60],
+            "p": obj.get("confidence", None),
+        }
+        compact_obj = {k: v for k, v in compact_obj.items() if v not in ("", [], None)}
+        packet = json.dumps(compact_obj, ensure_ascii=False, separators=(",", ":"))
+    else:
+        stripped = re.sub(r"```[a-zA-Z]*|```|\*\*|#+", " ", raw_clean)
+        normalized = re.sub(r"\s+", " ", stripped).strip()
+        snippet = normalized[:max_chars] + ("…" if len(normalized) > max_chars else "")
+        packet = json.dumps({"m": short_m, "v": snippet}, ensure_ascii=False, separators=(",", ":"))
+
+    raw_bytes = max(1, len(raw_clean.encode("utf-8")))
+    pkt_bytes = max(1, len(packet.encode("utf-8")))
+    stats = {
+        "raw_chars": len(raw_clean),
+        "packet_chars": len(packet),
+        "raw_bytes": raw_bytes,
+        "packet_bytes": pkt_bytes,
+        "compression_ratio": round(raw_bytes / pkt_bytes, 2),
+    }
+    return packet, stats
+
+
 def extract_assistant_text(resp_json: dict) -> str:
     choices = resp_json.get("choices") or []
     if not choices:
@@ -191,6 +269,7 @@ class MultiModelOrchestrator:
         self.park_timeout_s = park_timeout_s
         self.orch_cfg = orchestrator_cfg
         self.orchestrated_requests: int = 0
+        self.last_orchestration: dict | None = None
         # elastic_group ごとに切替ロックを持つ（別グループや always_hot は一切ブロックしない）
         self._group_locks: dict[str, threading.Lock] = {}
         for m in models:
@@ -297,6 +376,184 @@ class MultiModelOrchestrator:
         finally:
             self.release_model(entry)
 
+    def run_debate_chat(self, body: dict, debaters: list[str] | None = None, reason: str = "compressed KV-cached debate") -> dict:
+        """複数モデルが各自の Prefix KV キャッシュ（cache_prompt=True）を保持しつつ、
+        モデル間通信を超圧縮状態パケット（KISN-CS）に圧縮して自律議論・相互検証・最終統合する。"""
+        cfg = self.orch_cfg
+        assert cfg is not None
+        self.orchestrated_requests += 1
+        messages = body.get("messages") or []
+        user_prompt = ""
+        for msg in reversed(messages):
+            if msg.get("role") == "user":
+                user_prompt = str(msg.get("content") or "")
+                break
+
+        planner_id = cfg.planner_model if cfg.planner_model in self.models else self.default_model_id
+        if debaters and len(debaters) >= 2:
+            chosen = [m for m in debaters if m in self.models][:3]
+        else:
+            # 既定では司令塔＋専門モデル（最大2〜3体）で多角議論する
+            chosen = []
+            for mid in [planner_id] + [s.model_id for s in cfg.specialists] + list(self.models.keys()):
+                if mid in self.models and mid not in chosen:
+                    chosen.append(mid)
+                if len(chosen) >= 2:
+                    break
+
+        if len(chosen) < 2:
+            return self.run_orchestrated_chat(body)
+
+        temp = body.get("temperature", 0)
+        round_max_tok = min(int(body.get("max_tokens") or cfg.debate_round_max_tokens), cfg.debate_round_max_tokens)
+        n_rounds = max(2, int(cfg.debate_rounds))
+
+        # 各モデル固有の会話履歴を保持（cache_prompt=True により Round 2 以降は圧縮差分のみ prefill）
+        histories: dict[str, list[dict]] = {
+            mid: [
+                {
+                    "role": "system",
+                    "content": (
+                        f"You are specialist model [{mid}] in a compressed multi-model peer review. "
+                        "Emit ONLY compact strict JSON with keys: "
+                        '{"verdict":"concise core answer","facts":["key fact 1","key fact 2"],'
+                        '"caveat":"uncertainty or critique of peer","confidence":0.0-1.0}. '
+                        "Be ultra-dense and factual. Use the user's language."
+                    ),
+                },
+                {"role": "user", "content": user_prompt},
+            ]
+            for mid in chosen
+        }
+        transcript: list[dict] = []
+        total_raw_bytes = 0
+        total_pkt_bytes = 0
+        t_all0 = time.monotonic()
+
+        for r_idx in range(1, n_rounds + 1):
+            t_r0 = time.monotonic()
+            with ThreadPoolExecutor(max_workers=len(chosen)) as pool:
+                futs = {
+                    mid: pool.submit(
+                        self.call_model_once,
+                        mid,
+                        "/v1/chat/completions",
+                        {
+                            "messages": histories[mid],
+                            "temperature": temp,
+                            "max_tokens": round_max_tok,
+                            "cache_prompt": True,
+                        },
+                    )
+                    for mid in chosen
+                }
+                round_outputs = {mid: extract_assistant_text(f.result()[1]) for mid, f in futs.items()}
+            round_ms = round((time.monotonic() - t_r0) * 1000.0, 1)
+
+            # モデル出力を超圧縮パケット（KISN-CS）へ変換して帯域を削減する
+            packets: dict[str, str] = {}
+            pkt_stats: dict[str, dict] = {}
+            for mid, txt in round_outputs.items():
+                pkt, st = compress_state_packet(mid, txt)
+                packets[mid] = pkt
+                pkt_stats[mid] = st
+                total_raw_bytes += st["raw_bytes"]
+                total_pkt_bytes += st["packet_bytes"]
+
+            transcript.append({
+                "round": r_idx,
+                "elapsed_ms": round_ms,
+                "outputs": round_outputs,
+                "compressed_packets": packets,
+                "compression_stats": pkt_stats,
+            })
+
+            # 各モデルの Prefix KV を活かしたまま相手モデルの圧縮パケットだけを差分注入する
+            for mid in chosen:
+                histories[mid].append({"role": "assistant", "content": round_outputs[mid]})
+                if r_idx < n_rounds:
+                    peer_packets = "\n".join(packets[other] for other in chosen if other != mid)
+                    histories[mid].append(
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Peer compressed state packet(s) [KISN-CS Round {r_idx}]:\n{peer_packets}\n"
+                                "Verify facts, flag any contradiction or omission, and emit your updated compact JSON."
+                            ),
+                        }
+                    )
+
+        # 最終統合（司令塔モデルが全ラウンドの圧縮パケット群から最終回答を復元・統合する）
+        t_s0 = time.monotonic()
+        compressed_bundle = "\n".join(
+            f"R{entry['round']}: " + " | ".join(entry["compressed_packets"].values())
+            for entry in transcript
+        )
+        synth_prompt = (
+            "You are moderating a compressed multi-model peer-review debate. Expand and synthesize the "
+            "compressed state packets (KISN-CS) below into one clear, accurate, complete answer for the user. "
+            "Reply in the same language as the user's request.\n\n"
+            f"User request:\n{user_prompt}\n\nCompressed debate packets:\n{compressed_bundle}"
+        )
+        _, synth_resp = self.call_model_once(
+            planner_id,
+            "/v1/chat/completions",
+            {
+                "messages": [{"role": "user", "content": synth_prompt}],
+                "temperature": 0,
+                "max_tokens": cfg.synth_max_tokens,
+                "cache_prompt": True,
+            },
+        )
+        synth_ms = round((time.monotonic() - t_s0) * 1000.0, 1)
+        total_ms = round((time.monotonic() - t_all0) * 1000.0, 1)
+        agg_ratio = round(total_raw_bytes / max(1, total_pkt_bytes), 2)
+        final_text = extract_assistant_text(synth_resp)
+        if not final_text:
+            # 上流コンテキスト超過等の万が一の空応答時は最終ラウンドの圧縮パケット群をフォールバック表示
+            last_pkts = transcript[-1]["compressed_packets"] if transcript else {}
+            final_text = "Synthesis fallback (latest compressed consensus):\n" + "\n".join(
+                f"- {mid}: {pkt}" for mid, pkt in last_pkts.items()
+            )
+
+        if cfg.show_route_header:
+            header = (
+                f"> *[KISN Compressed Orchestra ({n_rounds} rounds, prefix-KV + KISN-CS {agg_ratio:.2f}x): "
+                f"{' <-> '.join(chosen)} | {total_pkt_bytes}B/{total_raw_bytes}B | total {total_ms:.0f} ms | {reason}]*\n\n"
+            )
+            final_text = header + final_text
+
+        meta_summary = {
+            "route": "debate",
+            "planner": planner_id,
+            "targets": chosen,
+            "rounds": n_rounds,
+            "prefix_kv_cached": True,
+            "compressed_state_protocol": "KISN-CS",
+            "total_raw_bytes": total_raw_bytes,
+            "total_packet_bytes": total_pkt_bytes,
+            "compression_ratio": agg_ratio,
+            "synth_ms": synth_ms,
+            "total_ms": total_ms,
+            "reason": reason,
+            "ts": int(time.time()),
+        }
+        self.last_orchestration = meta_summary
+        return {
+            "id": f"chatcmpl-kisn-debate-{int(time.time() * 1000)}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": cfg.debate_model_id,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": final_text},
+                    "finish_reason": "stop",
+                }
+            ],
+            "kisn_orchestration": dict(meta_summary, transcript=transcript),
+        }
+
     def run_orchestrated_chat(self, body: dict) -> dict:
         """司令塔モデルで質問を分類し、fast / single / parallel のいずれかで自動回答する。"""
         cfg = self.orch_cfg
@@ -357,6 +614,8 @@ class MultiModelOrchestrator:
             )
             final_text = extract_assistant_text(ans_resp)
             used_route = "fast"
+        elif route == "debate" and len(valid_targets) >= 2:
+            return self.run_debate_chat(body, debaters=valid_targets, reason=reason)
         elif route == "parallel" and len(valid_targets) >= 2:
             chosen = valid_targets[:3]
             with ThreadPoolExecutor(max_workers=len(chosen)) as pool:
@@ -407,6 +666,15 @@ class MultiModelOrchestrator:
             header = f"> *[KISN Orchestra: `{used_route}` -> {', '.join(chosen)} | plan {plan_ms:.0f} ms | {reason}]*\n\n"
             final_text = header + final_text
 
+        orch_meta = {
+            "route": used_route,
+            "planner": planner_id,
+            "targets": chosen,
+            "plan_ms": round(plan_ms, 1),
+            "reason": reason,
+            "ts": int(time.time()),
+        }
+        self.last_orchestration = orch_meta
         return {
             "id": f"chatcmpl-kisn-orch-{int(time.time() * 1000)}",
             "object": "chat.completion",
@@ -419,13 +687,7 @@ class MultiModelOrchestrator:
                     "finish_reason": "stop",
                 }
             ],
-            "kisn_orchestration": {
-                "route": used_route,
-                "planner": planner_id,
-                "targets": chosen,
-                "plan_ms": round(plan_ms, 1),
-                "reason": reason,
-            },
+            "kisn_orchestration": orch_meta,
         }
 
     def build_models_payload(self) -> dict:
@@ -440,6 +702,15 @@ class MultiModelOrchestrator:
                 "kisn_mode": "orchestrator",
                 "kisn_arena_state": "ACTIVE",
             })
+            if self.orch_cfg.debate_model_id:
+                data.append({
+                    "id": self.orch_cfg.debate_model_id,
+                    "object": "model",
+                    "created": now,
+                    "owned_by": "kisnnoichigeki",
+                    "kisn_mode": "orchestrator_debate",
+                    "kisn_arena_state": "ACTIVE",
+                })
         for m in self.models.values():
             data.append({
                 "id": m.model_id,
@@ -457,9 +728,11 @@ class MultiModelOrchestrator:
             "orchestrator": (
                 {
                     "id": self.orch_cfg.model_id,
+                    "debate_id": self.orch_cfg.debate_model_id,
                     "planner_model": self.orch_cfg.planner_model,
                     "specialists": [s.model_id for s in self.orch_cfg.specialists],
                     "total_requests": self.orchestrated_requests,
+                    "last_orchestration": self.last_orchestration,
                 }
                 if self.orch_cfg is not None
                 else None
@@ -520,10 +793,20 @@ def make_handler(orchestrator: MultiModelOrchestrator):
 
             req_model = str(body.get("model") or orchestrator.default_model_id)
 
-            # 仮想オーケストレータモデル（例: kisn-orchestra-auto）へのリクエスト処理
-            if orchestrator.orch_cfg is not None and req_model == orchestrator.orch_cfg.model_id:
+            # 仮想オーケストレータモデル（kisn-orchestra-auto / kisn-orchestra-debate）へのリクエスト処理
+            is_auto = orchestrator.orch_cfg is not None and req_model == orchestrator.orch_cfg.model_id
+            is_debate = (
+                orchestrator.orch_cfg is not None
+                and bool(orchestrator.orch_cfg.debate_model_id)
+                and req_model == orchestrator.orch_cfg.debate_model_id
+            )
+            if is_auto or is_debate:
                 try:
-                    result = orchestrator.run_orchestrated_chat(body)
+                    result = (
+                        orchestrator.run_debate_chat(body)
+                        if is_debate
+                        else orchestrator.run_orchestrated_chat(body)
+                    )
                 except MemoryError as exc:
                     self._send_json(503, {"error": str(exc)})
                     return
@@ -666,12 +949,15 @@ def load_config(config_path: Path) -> tuple[str, int, list[ModelEntry], Orchestr
         ]
         orch_cfg = OrchestratorConfig(
             model_id=str(orch_raw.get("id", "kisn-orchestra-auto")),
+            debate_model_id=str(orch_raw.get("debate_id", "kisn-orchestra-debate")),
             planner_model=str(orch_raw.get("planner_model", models[0].model_id)),
             fallback_model=str(orch_raw.get("fallback_model", models[0].model_id)),
             specialists=specs,
             show_route_header=bool(orch_raw.get("show_route_header", True)),
             plan_max_tokens=int(orch_raw.get("plan_max_tokens", 96)),
             specialist_max_tokens=int(orch_raw.get("specialist_max_tokens", 768)),
+            debate_round_max_tokens=int(orch_raw.get("debate_round_max_tokens", 384)),
+            debate_rounds=int(orch_raw.get("debate_rounds", 2)),
             synth_max_tokens=int(orch_raw.get("synth_max_tokens", 1024)),
         )
     return host, port, models, orch_cfg

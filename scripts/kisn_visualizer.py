@@ -58,6 +58,9 @@ RE_R841 = re.compile(
 RE_R843 = re.compile(
     r"R843 seg-graph:\s+replays=(\d+)\s+captures=(\d+)\s+direct=(\d+)\s+segs=(\d+)"
 )
+RE_R822_INIT = re.compile(
+    r"R822:\s+(\d+)\s+layers,\s+cache\s+([0-9.]+)\s+GB\s+\((\d+)\s+slots\s+of\s+(\d+)\s+B,\s+down=([^)]+)\),\s+M\s+(\d+)\s+\(demand\s+(\d+).*?sketch rank\s+(\d+)"
+)
 RE_EVAL = re.compile(
     r"eval time\s*=\s*([0-9.]+)\s*ms\s*/\s*(\d+)\s*(?:tokens|runs).*?([0-9.]+)\s*tokens per second"
 )
@@ -76,16 +79,28 @@ class TelemetrySampler:
         self._last_gpu_t = 0.0
         self._gpu_cache = {"name": "NVIDIA GB10", "util_pct": 0.0, "temp_c": 0.0, "power_w": 0.0}
         self._last_log_t = 0.0
+        self._last_orch_t = 0.0
+        self._orch_cache = {
+            "online": False,
+            "models": [],
+            "orchestrator": None,
+        }
         self._log_cache = {
-            "hit_rate": 0.859,
+            "hit_rate": 0.72,
             "units_total": 0,
             "units_read": 0,
             "units_skipped": 0,
-            "engram_ms": 0.52,
-            "engram_hit": 0.627,
+            "cache_gb": 56.0,
+            "slots": 6835937,
+            "m": 448,
+            "m_demand": 160,
+            "sketch_rank": 32,
+            "n_layers": 72,
+            "engram_ms": 0.0,
+            "engram_hit": 0.0,
             "seg_replays": 0,
             "seg_captures": 0,
-            "seg_count": 53,
+            "seg_count": 137,
             "last_tok_s": 0.0,
             "last_tokens": 0,
         }
@@ -165,6 +180,15 @@ class TelemetrySampler:
             engram_ms = {}
             engram_hit = {}
             for line in tail.splitlines():
+                m = RE_R822_INIT.search(line)
+                if m:
+                    self._log_cache["n_layers"] = int(m.group(1))
+                    self._log_cache["cache_gb"] = float(m.group(2))
+                    self._log_cache["slots"] = int(m.group(3))
+                    self._log_cache["m"] = int(m.group(6))
+                    self._log_cache["m_demand"] = int(m.group(7))
+                    self._log_cache["sketch_rank"] = int(m.group(8))
+                    continue
                 m = RE_R822.search(line)
                 if m:
                     self._log_cache["units_total"] = int(m.group(2))
@@ -196,6 +220,40 @@ class TelemetrySampler:
         except OSError:
             pass
         return self._log_cache
+
+    def _poll_orchestra(self, now: float) -> dict:
+        """Poll local kisn_multimodel_router /kisn/status without leaking upstream LAN IPs."""
+        if now - self._last_orch_t < 0.75:
+            return self._orch_cache
+        self._last_orch_t = now
+        try:
+            conn = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=1.5)
+            try:
+                conn.request("GET", "/kisn/status")
+                resp = conn.getresponse()
+                if resp.status == 200:
+                    raw = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                    sanitized_models = []
+                    for item in raw.get("models") or []:
+                        sanitized_models.append({
+                            "id": item.get("id", ""),
+                            "mode": item.get("mode", "always_hot"),
+                            "elastic_group": item.get("elastic_group", ""),
+                            "arena_state": item.get("arena_state", "ACTIVE"),
+                            "active_requests": int(item.get("active_requests", 0)),
+                            "total_requests": int(item.get("total_requests", 0)),
+                            "last_switch_ms": float(item.get("last_switch_ms", 0.0)),
+                        })
+                    self._orch_cache = {
+                        "online": True,
+                        "models": sanitized_models,
+                        "orchestrator": raw.get("orchestrator"),
+                    }
+            finally:
+                conn.close()
+        except Exception:
+            self._orch_cache["online"] = False
+        return self._orch_cache
 
     def start(self) -> None:
         self._prev_reads, self._prev_bytes = self._read_nvme()
@@ -231,6 +289,7 @@ class TelemetrySampler:
                 "mem": self._read_mem(),
                 "gpu": dict(self._poll_gpu(now)),
                 "runtime": dict(self._poll_log(now)),
+                "orchestra": dict(self._poll_orchestra(now)),
             }
             with self._lock:
                 self._latest = snap
@@ -429,13 +488,36 @@ HTML_PAGE = r"""<!DOCTYPE html>
   }
   .uma-cache { background: var(--teal); }
   .uma-other { background: var(--blue); }
+  .orch-strip {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 7px 10px; font-size: 11px;
+  }
+  .orch-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 9px; border-radius: 999px;
+    background: rgba(15,23,42,0.85); border: 1px solid #29416e; color: #e2e8f0;
+    font-variant-numeric: tabular-nums;
+  }
+  .orch-pill.busy { border-color: var(--cyan); box-shadow: 0 0 8px rgba(34,211,238,0.28); }
+  .orch-pill.parked { opacity: 0.65; border-color: #475569; }
+  .orch-badge {
+    font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+    background: rgba(16,185,129,0.18); color: var(--green);
+  }
+  .orch-badge.parked { background: rgba(148,163,184,0.18); color: var(--muted); }
+  .orch-badge.cs { background: rgba(167,139,250,0.2); color: var(--purple); }
+  .model-select {
+    background: #131f38; border: 1px solid #273d66; color: #e2e8f0;
+    border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 600; outline: none;
+  }
 </style>
 </head>
 <body>
 <header>
   <div class="brand">
-    <h1>KISNnoichigeki <span class="tag">LIVE INTERNAL TELEMETRY</span></h1>
-    <p>Lenovo ThinkStation PGX (NVIDIA GB10, 117 GiB UMA, Swap 0 B, 1 TB NVMe) &bull; 510 GB DeepSeek-V4.1-Flash-1017 (372 GiB on NVMe)</p>
+    <h1>KISNnoichigeki v2 <span class="tag">MULTI-MODEL COMPRESSED ORCHESTRATION</span></h1>
+    <p>GB10 117 GiB UMA (560B LingSante-3.1-flash MXFP4 8 KB DMA, Swap 0 B) &harr; Quiet 7&times; V100 (Qwen4-35B FP16) &bull; KISN-CS + Prefix KV</p>
   </div>
   <div class="header-stats">
     <div class="pill green">
@@ -450,6 +532,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <div class="lbl">NVMe Read</div>
       <div class="val" id="hdrNvme">0 <span style="font-size:11px;font-weight:500;">MB/s</span></div>
     </div>
+    <div class="pill" style="border-color:rgba(167,139,250,0.45);">
+      <div class="lbl">KISN-CS</div>
+      <div class="val" id="hdrCsRatio" style="color:#a78bfa;">-- <span style="font-size:11px;font-weight:500;">x</span></div>
+    </div>
   </div>
 </header>
 
@@ -457,27 +543,35 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <!-- Left: Interactive Streaming Chat -->
   <section class="pane">
     <div class="pane-title">
-      <span>Live Generation (Pure AR, R846a)</span>
-      <span class="sub" id="chatStats">Ready</span>
+      <span>Live Multi-Model Orchestra</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <select id="modelSelect" class="model-select" title="Active target model / orchestrator">
+          <option value="kisn-orchestra-debate">kisn-orchestra-debate (KISN-CS)</option>
+          <option value="kisn-orchestra-auto">kisn-orchestra-auto (Auto Router)</option>
+          <option value="LingSante-3.1-flash-MXFP4">LingSante-3.1-flash-MXFP4 (560B GB10)</option>
+          <option value="Qwen4-35B-A3B-FP16-V100x7">Qwen4-35B-A3B-FP16-V100x7 (7x V100)</option>
+        </select>
+        <span class="sub" id="chatStats">Ready</span>
+      </div>
     </div>
     <div class="presets">
-      <button class="preset-btn" onclick="sendPreset('Explain in 5 concise bullet points why 4 KB page alignment and zero-copy O_DIRECT DMA matter when streaming a 510 GB sparse MoE model from a single NVMe SSD.')">Demo EN (NVMe 8KB)</button>
-      <button class="preset-btn" onclick="sendPreset('太宰治『走れメロス』のあらすじを250字程度で簡潔に説明してください。')">デモ JP（走れメロス）</button>
-      <button class="preset-btn" onclick="sendPreset('What is 17 * 23 + 48? Show brief steps and final integer.')">Math Check</button>
+      <button class="preset-btn" onclick="sendPresetWithModel('kisn-orchestra-debate','65歳男性、心房細動でワルファリン内服中（INR 2.5）。通常の歯科抜歯を予定している場合、継続すべきか中止すべきか根拠と注意点を簡潔に答えてください。')">圧縮議論（ワルファリン抜歯）</button>
+      <button class="preset-btn" onclick="sendPresetWithModel('LingSante-3.1-flash-MXFP4','A 58-year-old male presents with crushing substernal chest pain radiating to the left arm and diaphoresis. List immediate first-line diagnostic and management steps concisely.')">560B 臨床推論 (EN)</button>
+      <button class="preset-btn" onclick="sendPresetWithModel('kisn-orchestra-auto','Translate \"compressed multi-model orchestration\" to Japanese concisely.')">Auto Fast（翻訳）</button>
+      <button class="preset-btn" onclick="sendPresetWithModel('Qwen4-35B-A3B-FP16-V100x7','Explain in 4 concise bullets how 8 KB O_DIRECT DMA + KISN-CS compressed state packets speed up local multi-model orchestration.')">V100x7 解説</button>
       <button class="preset-btn" onclick="clearChat()">Clear</button>
     </div>
     <div id="chatLog">
-      <div class="msg assistant">Ready on ThinkStation PGX (NVIDIA GB10, 117 GiB UMA, Swap 0 B). Click a preset or type any prompt to watch live NVMe 8 KB unit streaming, GCLOCK cache hits, and GB10 GPU execution in real time.</div>
+      <div class="msg assistant">Ready on KISNnoichigeki v2 (GB10 117 GiB UMA Swap 0 B + Quiet 7&times; V100). Select <b>kisn-orchestra-debate</b> for 2-round Prefix-KV + KISN-CS compressed peer review, <b>kisn-orchestra-auto</b> for auto-routing, or call <b>LingSante-3.1-flash-MXFP4 (560B)</b> directly.</div>
     </div>
     <form class="composer" onsubmit="onSubmit(event)">
-      <input id="promptInput" type="text" placeholder="Ask DeepSeek-V4.1 (510 GB MoE on single NVMe)..." autocomplete="off" />
+      <input id="promptInput" type="text" placeholder="Ask KISN v2 Multi-Model Compressed Orchestra..." autocomplete="off" />
       <select id="maxTokSelect" title="Max output tokens" style="background:#131f38;border:1px solid #273d66;color:#cbd5e1;border-radius:8px;padding:0 8px;font-size:12px;">
+        <option value="256">256 tok</option>
+        <option value="512" selected>512 tok</option>
         <option value="1024">1024 tok</option>
         <option value="2048">2048 tok</option>
-        <option value="4096" selected>4096 tok</option>
-        <option value="8192">8192 tok</option>
-        <option value="16384">16384 tok</option>
-        <option value="32768">32768 tok</option>
+        <option value="4096">4096 tok</option>
       </select>
       <button id="sendBtn" type="submit">Send</button>
       <button id="stopBtn" type="button" onclick="stopGen()" style="display:none;background:#dc2626;">Stop</button>
@@ -487,12 +581,16 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <!-- Right: Live Internal Pipeline Visualizer -->
   <section class="pane">
     <div class="pane-title">
-      <span>Internal Execution Pipeline (Real-Time OS / NVMe / GPU Telemetry)</span>
+      <span>Internal Execution &amp; Multi-Model Orchestra Telemetry</span>
       <span class="sub" id="avgReadBadge">avg -- KB/read &bull; Swap 0.0 GiB</span>
     </div>
     <div class="viz-body">
+      <div class="orch-strip" id="orchStrip">
+        <span style="color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:0.4px;">Orchestra Nodes:</span>
+        <span class="orch-pill">Connecting to router...</span>
+      </div>
       <div class="canvas-box">
-        <canvas id="pipeCanvas" width="840" height="215"></canvas>
+        <canvas id="pipeCanvas" width="840" height="196"></canvas>
       </div>
 
       <div class="charts-row">
@@ -501,7 +599,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             <span class="title">NVMe 8 KB O_DIRECT Stream</span>
             <span class="num" id="nvmeVal">0.0 MB/s</span>
           </div>
-          <canvas id="nvmeChart" class="spark" width="380" height="78"></canvas>
+          <canvas id="nvmeChart" class="spark" width="380" height="72"></canvas>
           <div class="chart-sub">
             <span id="nvmeIops">0 IOPS</span>
             <span id="nvmeAvgKb">avg 0.0 KB/read</span>
@@ -513,7 +611,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             <span class="title">NVIDIA GB10 GPU Util &amp; Power</span>
             <span class="num" id="gpuVal" style="color:#10b981;">0%</span>
           </div>
-          <canvas id="gpuChart" class="spark" width="380" height="78"></canvas>
+          <canvas id="gpuChart" class="spark" width="380" height="72"></canvas>
           <div class="chart-sub">
             <span id="gpuPower">0.0 W</span>
             <span id="gpuTemp">0 C</span>
@@ -526,26 +624,26 @@ HTML_PAGE = r"""<!DOCTYPE html>
         <div class="kpi">
           <div class="k">UMA RAM / Swap</div>
           <div class="v" id="umaVal">-- / -- GiB</div>
-          <div class="uma-bar"><div class="uma-cache" id="umaCacheBar" style="width:61%"></div><div class="uma-other" id="umaOtherBar" style="width:19%"></div></div>
+          <div class="uma-bar"><div class="uma-cache" id="umaCacheBar" style="width:48%"></div><div class="uma-other" id="umaOtherBar" style="width:27%"></div></div>
           <div class="s" id="swapVal" style="color:#10b981;">Swap: 0.0 / 0.0 GiB</div>
         </div>
         <div class="kpi">
-          <div class="k">GCLOCK Unit Cache</div>
-          <div class="v" id="hitVal" style="color:#22d3ee;">85.9% hit</div>
-          <div class="s">72 GiB (8.79M × 8 KB)</div>
-          <div class="s">M=768 / M_demand=256</div>
+          <div class="k">Elastic GCLOCK Arena</div>
+          <div class="v" id="hitVal" style="color:#22d3ee;">--% hit</div>
+          <div class="s" id="arenaSlotsLbl">56.0 GB (6.84M &times; 8 KB)</div>
+          <div class="s" id="arenaMLbl">M=448 / M_demand=160</div>
         </div>
         <div class="kpi">
-          <div class="k">Engram Direct (R841)</div>
-          <div class="v" id="engramVal" style="color:#a78bfa;">0.52 ms/tok</div>
-          <div class="s" id="engramHit">2-way hit: 62.7%</div>
-          <div class="s">64.5 GB O_DIRECT+io_uring</div>
+          <div class="k">KISN-CS Orchestra</div>
+          <div class="v" id="orchVal" style="color:#a78bfa;">Ready</div>
+          <div class="s" id="orchSub1">Prefix KV + KISN-CS</div>
+          <div class="s" id="orchSub2">0 orchestrated reqs</div>
         </div>
         <div class="kpi">
           <div class="k">Segmented Graphs</div>
           <div class="v" id="segVal" style="color:#f59e0b;">-- replays</div>
-          <div class="s" id="segCount">53 CUDA graph segs</div>
-          <div class="s">2-phase shexp overlap</div>
+          <div class="s" id="segCount">137 segs (69 graphs)</div>
+          <div class="s" id="rankLbl">SVD sketch rank=32 dp4a</div>
         </div>
       </div>
     </div>
@@ -583,6 +681,11 @@ function sendPreset(text) {
   document.getElementById('promptInput').value = text;
   sendMessage(text);
 }
+function sendPresetWithModel(modelId, text) {
+  const sel = document.getElementById('modelSelect');
+  if (sel) sel.value = modelId;
+  sendPreset(text);
+}
 function onSubmit(e) {
   e.preventDefault();
   const inp = document.getElementById('promptInput');
@@ -597,14 +700,15 @@ async function sendMessage(text) {
   isGenerating = true;
   const btn = document.getElementById('sendBtn');
   const stopBtn = document.getElementById('stopBtn');
-  const maxTokens = parseInt(document.getElementById('maxTokSelect').value, 10) || 4096;
+  const maxTokens = parseInt(document.getElementById('maxTokSelect').value, 10) || 512;
+  const selectedModel = (document.getElementById('modelSelect') && document.getElementById('modelSelect').value) || 'kisn-orchestra-debate';
   btn.disabled = true;
   stopBtn.style.display = 'inline-block';
 
   const log = document.getElementById('chatLog');
   const uDiv = document.createElement('div');
   uDiv.className = 'msg user';
-  uDiv.textContent = text;
+  uDiv.textContent = `[${selectedModel}] ${text}`;
   log.appendChild(uDiv);
 
   const aDiv = document.createElement('div');
@@ -612,7 +716,7 @@ async function sendMessage(text) {
   const bodySpan = document.createElement('span');
   const metaDiv = document.createElement('div');
   metaDiv.className = 'meta';
-  metaDiv.textContent = `Streaming from 510 GB MoE (max ${maxTokens} tokens)...`;
+  metaDiv.textContent = `Running ${selectedModel} (max ${maxTokens} tokens)...`;
   aDiv.appendChild(bodySpan);
   aDiv.appendChild(metaDiv);
   log.appendChild(aDiv);
@@ -631,7 +735,7 @@ async function sendMessage(text) {
       signal: activeAbort.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'KISNnoichigeki-GB10-DeepSeek-V4.1',
+        model: selectedModel,
         messages: reqMessages,
         stream: true,
         temperature: 0.0,
@@ -724,18 +828,53 @@ async function pollMetrics() {
       }
     }
 
+    const cacheGb = d.runtime.cache_gb || 56.0;
     document.getElementById('umaVal').textContent = `${d.mem.used_gib.toFixed(1)} / ${d.mem.total_gib.toFixed(1)} GiB`;
-    const cachePct = Math.min(100, (72.0 / Math.max(1, d.mem.total_gib)) * 100);
-    const otherPct = Math.max(0, ((d.mem.used_gib - 72.0) / Math.max(1, d.mem.total_gib)) * 100);
+    const cachePct = Math.min(100, (cacheGb / Math.max(1, d.mem.total_gib)) * 100);
+    const otherPct = Math.max(0, ((d.mem.used_gib - cacheGb) / Math.max(1, d.mem.total_gib)) * 100);
     document.getElementById('umaCacheBar').style.width = cachePct.toFixed(1) + '%';
     document.getElementById('umaOtherBar').style.width = otherPct.toFixed(1) + '%';
     document.getElementById('swapVal').textContent = `Swap: ${d.mem.swap_used_gib.toFixed(1)} / ${d.mem.swap_total_gib.toFixed(1)} GiB [FREE]`;
 
     document.getElementById('hitVal').textContent = (d.runtime.hit_rate * 100).toFixed(1) + '% hit';
-    document.getElementById('engramVal').textContent = d.runtime.engram_ms.toFixed(2) + ' ms/tok';
-    document.getElementById('engramHit').textContent = `2-way hit: ${(d.runtime.engram_hit * 100).toFixed(1)}%`;
+    const slotsM = ((d.runtime.slots || 6835937) / 1e6).toFixed(2);
+    document.getElementById('arenaSlotsLbl').textContent = `${cacheGb.toFixed(1)} GB (${slotsM}M × 8 KB)`;
+    document.getElementById('arenaMLbl').textContent = `M=${d.runtime.m || 448} / M_demand=${d.runtime.m_demand || 160}`;
     document.getElementById('segVal').textContent = d.runtime.seg_replays.toLocaleString() + ' replays';
-    document.getElementById('segCount').textContent = `${d.runtime.seg_count} CUDA graph segs`;
+    document.getElementById('segCount').textContent = `${d.runtime.seg_count || 137} segs (69 graphs)`;
+    document.getElementById('rankLbl').textContent = `SVD sketch rank=${d.runtime.sketch_rank || 32} dp4a`;
+
+    // Multi-model orchestra live status
+    if (d.orchestra) {
+      const strip = document.getElementById('orchStrip');
+      const models = d.orchestra.models || [];
+      const orch = d.orchestra.orchestrator || null;
+      let html = '<span style="color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:0.4px;">Orchestra:</span>';
+      if (d.orchestra.online && models.length > 0) {
+        models.forEach((m) => {
+          const isParked = m.arena_state === 'PARKED';
+          const isBusy = m.active_requests > 0;
+          const cls = 'orch-pill' + (isBusy ? ' busy' : '') + (isParked ? ' parked' : '');
+          const bCls = 'orch-badge' + (isParked ? ' parked' : '');
+          const tag = m.mode === 'elastic_standby' ? 'ELASTIC' : 'HOT';
+          html += `<span class="${cls}"><span>${m.id}</span><span class="${bCls}">${m.arena_state} · ${tag}</span><span style="color:var(--muted);">req:${m.total_requests}${isBusy ? ' (RUN)' : ''}</span></span>`;
+        });
+        if (orch && orch.last_orchestration) {
+          const lo = orch.last_orchestration;
+          const ratioTxt = lo.compression_ratio ? `${lo.compression_ratio.toFixed(2)}x (${lo.total_packet_bytes}B/${lo.total_raw_bytes}B)` : `${lo.route}`;
+          html += `<span class="orch-pill"><span class="orch-badge cs">KISN-CS</span><span>${ratioTxt}</span></span>`;
+          document.getElementById('orchVal').textContent = lo.compression_ratio ? `${lo.compression_ratio.toFixed(2)}x CS` : `${lo.route.toUpperCase()}`;
+          document.getElementById('orchSub1').textContent = lo.compression_ratio ? `${lo.total_packet_bytes}B / ${lo.total_raw_bytes}B (${lo.rounds}R KV)` : `${(lo.targets || []).join(' + ')}`;
+          document.getElementById('hdrCsRatio').innerHTML = lo.compression_ratio ? `${lo.compression_ratio.toFixed(2)} <span style="font-size:11px;font-weight:500;">x</span>` : `${lo.route}`;
+        }
+        if (orch) {
+          document.getElementById('orchSub2').textContent = `${orch.total_requests || 0} orchestrated reqs`;
+        }
+      } else {
+        html += '<span class="orch-pill parked">Router offline</span>';
+      }
+      strip.innerHTML = html;
+    }
 
     drawSpark('nvmeChart', nvmeHist, Math.max(400, ...nvmeHist) * 1.15, '#22d3ee', 'rgba(34,211,238,0.18)');
     drawSpark('gpuChart', gpuHist, 100, '#10b981', 'rgba(16,185,129,0.18)');
@@ -805,9 +944,9 @@ function drawPipeline() {
   }
 
   // Boxes geometry
-  const b1 = { x: 18,  y: 22, w: 200, h: 170 }; // NVMe SSD
-  const b2 = { x: 300, y: 22, w: 225, h: 170 }; // 72 GiB GCLOCK Arena
-  const b3 = { x: 605, y: 22, w: 217, h: 170 }; // GB10 GPU
+  const b1 = { x: 18,  y: 14, w: 200, h: 168 }; // NVMe SSD
+  const b2 = { x: 300, y: 14, w: 225, h: 168 }; // Elastic GCLOCK Arena
+  const b3 = { x: 605, y: 14, w: 217, h: 168 }; // GB10 GPU + Orchestra
 
   // Connectors
   function drawLink(x1, y1, x2, y2, color, label) {
@@ -826,10 +965,10 @@ function drawPipeline() {
     ctx.fillText(label, (x1 + x2) / 2, y1 - 8);
   }
 
-  drawLink(b1.x + b1.w, 85,  b2.x, 85,  'rgba(34,211,238,0.65)', '8 KB O_DIRECT DMA');
-  drawLink(b1.x + b1.w, 152, b2.x, 152, 'rgba(167,139,250,0.55)', 'Engram io_uring');
-  drawLink(b2.x + b2.w, 72,  b3.x, 72,  'rgba(16,185,129,0.75)', `Pass 0 Hits (${(hitR*100).toFixed(0)}%)`);
-  drawLink(b2.x + b2.w, 138, b3.x, 138, 'rgba(34,211,238,0.75)', 'Pass 1 Misses (M_demand)');
+  drawLink(b1.x + b1.w, 78,  b2.x, 78,  'rgba(34,211,238,0.65)', '8 KB O_DIRECT DMA');
+  drawLink(b1.x + b1.w, 144, b2.x, 144, 'rgba(167,139,250,0.55)', 'KISN-CS / Elastic SIG');
+  drawLink(b2.x + b2.w, 66,  b3.x, 66,  'rgba(16,185,129,0.75)', `Pass 0 Hits (${(hitR*100).toFixed(0)}%)`);
+  drawLink(b2.x + b2.w, 132, b3.x, 132, 'rgba(34,211,238,0.75)', 'Pass 1 Misses (M_demand)');
 
   // Animate particles
   function stepParticles(arr, x1, x2, yBase, color, radius) {
@@ -848,9 +987,9 @@ function drawPipeline() {
       ctx.shadowBlur = 0;
     }
   }
-  stepParticles(dmaParticles,  b1.x + b1.w, b2.x, 85,  '#22d3ee', 3.4);
-  stepParticles(hitParticles,  b2.x + b2.w, b3.x, 72,  '#10b981', 3.2);
-  stepParticles(missParticles, b2.x + b2.w, b3.x, 138, '#38bdf8', 3.2);
+  stepParticles(dmaParticles,  b1.x + b1.w, b2.x, 78,  '#22d3ee', 3.4);
+  stepParticles(hitParticles,  b2.x + b2.w, b3.x, 66,  '#10b981', 3.2);
+  stepParticles(missParticles, b2.x + b2.w, b3.x, 132, '#38bdf8', 3.2);
 
   // Draw Stage 1: NVMe SSD
   roundRect(ctx, b1.x, b1.y, b1.w, b1.h, 10);
@@ -860,31 +999,32 @@ function drawPipeline() {
   ctx.lineWidth = mbps > 5 ? 2 : 1.2;
   ctx.stroke();
   ctx.fillStyle = '#22d3ee'; ctx.font = 'bold 12px -apple-system, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('1. SINGLE 1 TB NVMe SSD', b1.x + 12, b1.y + 22);
+  ctx.fillText('1. NVMe SSD (560B MoE)', b1.x + 12, b1.y + 22);
   ctx.fillStyle = '#cbd5e1'; ctx.font = '11px -apple-system, sans-serif';
-  ctx.fillText('• 271 GiB 8 KB MXFP4 Pack', b1.x + 12, b1.y + 44);
-  ctx.fillText('  (4 KB × 2 page-aligned)', b1.x + 12, b1.y + 59);
-  ctx.fillText('• 62 GiB Engram (Q2_K)', b1.x + 12, b1.y + 80);
-  ctx.fillText('• 28 GiB SVD Sketch', b1.x + 12, b1.y + 98);
+  ctx.fillText('• 341 GiB 8 KB MXFP4 Pack', b1.x + 12, b1.y + 44);
+  ctx.fillText('  (68 MoE layers × 512 exp)', b1.x + 12, b1.y + 59);
+  ctx.fillText('• 16.6 GiB Q8_0 Spine', b1.x + 12, b1.y + 79);
+  ctx.fillText('• 11.8 GiB rank-32 Sketch', b1.x + 12, b1.y + 97);
   // Live badge inside box 1
-  roundRect(ctx, b1.x + 10, b1.y + 114, b1.w - 20, 44, 7);
+  roundRect(ctx, b1.x + 10, b1.y + 112, b1.w - 20, 44, 7);
   ctx.fillStyle = 'rgba(34,211,238,0.10)'; ctx.fill();
   ctx.fillStyle = '#22d3ee'; ctx.font = 'bold 13px monospace';
-  ctx.fillText(`${mbps.toFixed(1)} MB/s`, b1.x + 18, b1.y + 134);
+  ctx.fillText(`${mbps.toFixed(1)} MB/s`, b1.x + 18, b1.y + 132);
   ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace';
-  ctx.fillText(`${Math.round(iops).toLocaleString()} IOPS`, b1.x + 18, b1.y + 150);
+  ctx.fillText(`${Math.round(iops).toLocaleString()} IOPS`, b1.x + 18, b1.y + 148);
 
-  // Draw Stage 2: 72 GiB GCLOCK Arena (UMA)
+  // Draw Stage 2: Elastic GCLOCK Arena (UMA)
+  const cacheGbVal = (latest && latest.runtime && latest.runtime.cache_gb) ? latest.runtime.cache_gb : 56.0;
+  const mVal = (latest && latest.runtime && latest.runtime.m) ? latest.runtime.m : 448;
   roundRect(ctx, b2.x, b2.y, b2.w, b2.h, 10);
   ctx.fillStyle = '#111d35'; ctx.fill();
   ctx.strokeStyle = (mbps > 5 || gpuU > 12) ? '#14b8a6' : '#243a63';
   ctx.lineWidth = (mbps > 5 || gpuU > 12) ? 2 : 1.2;
   ctx.stroke();
   ctx.fillStyle = '#14b8a6'; ctx.font = 'bold 12px -apple-system, sans-serif';
-  ctx.fillText('2. 72 GiB GCLOCK ARENA (UMA)', b2.x + 12, b2.y + 22);
+  ctx.fillText(`2. ${cacheGbVal.toFixed(0)} GB ELASTIC ARENA`, b2.x + 12, b2.y + 22);
   ctx.fillStyle = '#cbd5e1'; ctx.font = '11px -apple-system, sans-serif';
-  ctx.fillText('2 MB Hugepage • Zero-Copy GPU Read', b2.x + 12, b2.y + 42);
-  // Draw miniature unit cache grid (8 x 5 cells showing live hits & DMA slots)
+  ctx.fillText('2 MB Hugepage • R854 SIGUSR1/2', b2.x + 12, b2.y + 42);
   const gx = b2.x + 14, gy = b2.y + 54, cols = 12, rows = 4, cw = 14, ch = 12, gap = 2.5;
   const hitCells = Math.round(cols * rows * hitR);
   for (let idx = 0; idx < cols * rows; idx++) {
@@ -900,26 +1040,26 @@ function drawPipeline() {
     ctx.fillRect(cx, cy, cw, ch);
   }
   ctx.fillStyle = '#94a3b8'; ctx.font = '10.5px -apple-system, sans-serif';
-  ctx.fillText('■ Teal: Cached Hits (M=768)   ■ Cyan: DMA Misses', b2.x + 12, b2.y + 130);
+  ctx.fillText(`■ Teal: Hits (M=${mVal})   ■ Cyan: DMA Misses`, b2.x + 12, b2.y + 128);
   ctx.fillStyle = '#10b981'; ctx.font = 'bold 11.5px monospace';
-  ctx.fillText(`Hit Rate: ${(hitR * 100).toFixed(1)}%  |  Swap: 0.0 GiB`, b2.x + 12, b2.y + 153);
+  ctx.fillText(`Hit Rate: ${(hitR * 100).toFixed(1)}%  |  Swap: 0.0 GiB`, b2.x + 12, b2.y + 151);
 
-  // Draw Stage 3: NVIDIA GB10 GPU Execution
+  // Draw Stage 3: NVIDIA GB10 GPU + Multi-Model Orchestra
   roundRect(ctx, b3.x, b3.y, b3.w, b3.h, 10);
   ctx.fillStyle = '#111d35'; ctx.fill();
   ctx.strokeStyle = gpuU > 15 ? '#10b981' : '#243a63';
   ctx.lineWidth = gpuU > 15 ? 2 : 1.2;
   ctx.stroke();
   ctx.fillStyle = '#10b981'; ctx.font = 'bold 12px -apple-system, sans-serif';
-  ctx.fillText('3. NVIDIA GB10 GPU (273 GB/s)', b3.x + 12, b3.y + 22);
+  ctx.fillText('3. GB10 GPU + 7× V100 ORCH', b3.x + 12, b3.y + 22);
   const stages = [
-    { name: 'SVD Sketch (dp4a, rank=64)', col: '#3b82f6' },
-    { name: 'Pass 0 Hits + ffn_shexp Overlap', col: '#10b981' },
-    { name: 'Pass 1 Misses (ug_down_mxfp4)', col: '#22d3ee' },
-    { name: '53 Segmented CUDA Graphs', col: '#f59e0b' },
+    { name: 'SVD Sketch (dp4a, rank=32)', col: '#3b82f6' },
+    { name: 'Pass 0 Hits + Pass 1 MXFP4', col: '#10b981' },
+    { name: '69 Segmented CUDA Graphs', col: '#f59e0b' },
+    { name: 'KISN-CS Compressed Debate', col: '#a78bfa' },
   ];
   stages.forEach((st, idx) => {
-    const sy = b3.y + 36 + idx * 29;
+    const sy = b3.y + 34 + idx * 29;
     roundRect(ctx, b3.x + 10, sy, b3.w - 20, 23, 5);
     const activeStage = gpuU > 15 && ((Math.floor(animTick / 8) % 4) === idx);
     ctx.fillStyle = activeStage ? 'rgba(16,185,129,0.22)' : 'rgba(30,41,59,0.75)';
@@ -932,7 +1072,7 @@ function drawPipeline() {
     ctx.fillText(st.name, b3.x + 18, sy + 15);
   });
   ctx.fillStyle = '#94a3b8'; ctx.font = '10.5px monospace';
-  ctx.fillText(`GPU: ${Math.round(gpuU)}% | ${latest ? latest.gpu.power_w.toFixed(1) : '0.0'}W | ${latest ? Math.round(latest.gpu.temp_c) : 0}C`, b3.x + 12, b3.y + 162);
+  ctx.fillText(`GPU: ${Math.round(gpuU)}% | ${latest ? latest.gpu.power_w.toFixed(1) : '0.0'}W | ${latest ? Math.round(latest.gpu.temp_c) : 0}C`, b3.x + 12, b3.y + 160);
 
   requestAnimationFrame(drawPipeline);
 }

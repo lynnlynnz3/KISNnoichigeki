@@ -83,6 +83,12 @@ class H(BaseHTTPRequestHandler):
                     content = json.dumps({"route": "single", "targets": ["lingsante-3.1"], "reason": "medical"})
             elif "Synthesize a single" in last_txt:
                 content = "SYNTHESIZED(" + ("DS" if "reply:deepseek-v4.1" in last_txt else "") + "+" + ("LS" if "reply:lingsante-3.1" in last_txt else "") + ")"
+            elif "moderating a compressed multi-model peer-review debate" in last_txt:
+                content = "DEBATE_CONSENSUS(KV=" + str(bool(body.get("cache_prompt"))) + ",CS=" + str("KISN-CS" in last_txt or '"m":' in last_txt) + ")"
+            elif "Peer compressed state packet" in last_txt:
+                content = json.dumps({"verdict": f"refined:{name}:turns={len(msgs)}:kv={bool(body.get('cache_prompt'))}", "facts": ["verified"], "caveat": "none", "confidence": 0.95})
+            elif "Debate clinical diagnosis" in last_txt:
+                content = "Verbose preliminary clinical prose " * 12 + json.dumps({"verdict": f"init:{name}", "facts": ["f1", "f2"], "caveat": "check dose", "confidence": 0.8})
             out = json.dumps({
                 "model": name,
                 "choices": [{"message": {"role": "assistant", "content": content}}],
@@ -167,10 +173,10 @@ def run_tests() -> None:
             th.start()
 
             try:
-                # 1. /v1/models チェック（オーケストレータ含む全 4 件）
+                # 1. /v1/models チェック（auto + debate + 3 モデル = 全 5 件）
                 m_list = http_get_json("http://127.0.0.1:19300/v1/models")
                 ids = [x["id"] for x in m_list["data"]]
-                assert ids == ["kisn-orchestra-auto", "qwen4-v100", "deepseek-v4.1", "lingsante-3.1"], ids
+                assert ids == ["kisn-orchestra-auto", "kisn-orchestra-debate", "qwen4-v100", "deepseek-v4.1", "lingsante-3.1"], ids
 
                 # 2. always_hot + elastic_standby の完全並列同時実行テスト（両方 0.20s、並列なら <0.35s）
                 t0 = time.monotonic()
@@ -206,6 +212,18 @@ def run_tests() -> None:
                 )
                 assert c_p == 200 and "SYNTHESIZED(DS+LS)" in b_p and "[DONE]" in b_p, (c_p, b_p)
 
+                # 4b. kisn-orchestra-debate: Prefix KV 保持 + KISN-CS 超圧縮パケット自律議論検証
+                c_d, b_d = http_post(
+                    "http://127.0.0.1:19300/v1/chat/completions",
+                    {"model": "kisn-orchestra-debate", "messages": [{"role": "user", "content": "Debate clinical diagnosis"}]},
+                )
+                d_json = json.loads(b_d)
+                assert c_d == 200 and "DEBATE_CONSENSUS(KV=True,CS=True)" in b_d, (c_d, b_d)
+                orch_meta = d_json["kisn_orchestration"]
+                tr = orch_meta["transcript"]
+                assert orch_meta["compressed_state_protocol"] == "KISN-CS" and orch_meta["compression_ratio"] > 1.5, orch_meta
+                assert len(tr) == 2 and all("turns=4:kv=True" in v for v in tr[1]["outputs"].values()), tr
+
                 # 5. MemAvailable 不足時のフェイルセーフ（HTTP 503）検証
                 fake_mem_gib[0] = 8.0  # min_free_gib=20.0 を下回る
                 # lingsante が現在 ACTIVE なので deepseek への切替を試みる（または逆）
@@ -218,10 +236,10 @@ def run_tests() -> None:
 
                 # 6. /kisn/status 構造確認
                 status = http_get_json("http://127.0.0.1:19300/kisn/status")
-                assert len(status["models"]) == 3 and status["orchestrator"]["total_requests"] == 2
+                assert len(status["models"]) == 3 and status["orchestrator"]["total_requests"] == 3
                 print(
                     f"PASS test_kisn_multimodel_router: parallel_dt={dt_par*1000:.1f}ms, "
-                    f"orch_single+parallel=PASS, mem_guard=503 PASS"
+                    f"orch_single+parallel+debate_kv=PASS, mem_guard=503 PASS"
                 )
             finally:
                 srv.shutdown()
