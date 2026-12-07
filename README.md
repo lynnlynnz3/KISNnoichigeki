@@ -51,7 +51,7 @@ Official **DeepSeek-V4.1-Flash-1017 (MXFP4, 510 GB)** on an unseen 12-question m
 > **Hardware Roofline (`prof-r846`, Nsight Systems)**: Pure-AR GPU busy time on GB10 (273 GB/s LPDDR5X) is **45.16 ms/tok** (22.1 tok/s hardware ceiling), plus 12–15.8 ms/tok unhidden single-NVMe tail latency. `R846a` reaches **70–80%** of the physical roofline with **9/9 exact accuracy**.
 
 ### 2. Heterogeneous Multi-GPU + DRAM & Single Discrete GPU
-Evaluated on **2× RTX 3090 (24 GB) + 9× Tesla V100-SXM2 (16 GB, PCIe Gen3 x4) + 123 GiB DRAM + RAID0 NVMe** (DeepSeek-V4.1-Flash-1017 IQ3-mixed):
+Evaluated on **AMD Ryzen Threadripper PRO 3945WX (12C/24T) + GIGABYTE MC62-G41-00 + 128 GiB DDR4 (123 GiB usable, 4/8 DIMMs) + 2× RTX 3090 (24 GB, PCIe x16) + 9× Tesla V100-SXM2 (16 GB, PCIe Gen3 x4 via OCuLink) + 2× NVMe RAID0 (7.3 TB)** (Ubuntu Linux 6.17, `pcie_aspm=off pci=pcie_bus_perf iommu=pt`; DeepSeek-V4.1-Flash-1017 IQ3-mixed):
 
 | Configuration | Mode | Single-Chat (`1 stream`) | Multi-User Concurrent Serving (aggregate) | Quality Gate (`391` / `水`) |
 |---|---|---:|---:|---|

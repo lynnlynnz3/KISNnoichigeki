@@ -64,7 +64,7 @@
 | 12 KB | 402k IOPS | 319 µs | 4.82 GB/s | R819 従来パック（境界整合時） |
 | **8 KB** | **468k IOPS** | **274 µs** | **3.74 GB/s** | **R844 8 KB 整列パック（8,192 B = 4 KB × 2）** |
 
-- **異種マルチ GPU ノード（Node-B、既存リソース活用構成）**：RTX 3090（24 GB, PCIe Gen4 x16）×2 ＋ Tesla V100-SXM2（16 GB, PCIe Gen3 x4 via OCuLink）×9（合計 VRAM 192 GB）、ホスト DRAM 123 GiB、NVMe ×2（RAID0 7.3 TB）。熱保護として NVMe 65℃/58℃・GPU 83℃/75℃ の自動 `SIGSTOP`/`SIGCONT` 監視を備える。
+- **異種マルチ GPU ノード（Node-B、既存リソース活用構成）**：**AMD Ryzen Threadripper PRO 3945WX（12 コア / 24 スレッド）＋ GIGABYTE MC62-G41-00（WRX80）＋ DDR4 128 GiB（実効 123 GiB・4/8 スロット）＋ RTX 3090（24 GB, PCIe x16）×2 ＋ Tesla V100-SXM2（16 GB, PCIe Gen3 x4 via OCuLink）×9（合計 VRAM 192 GB）＋ NVMe ×2（RAID0 7.3 TB）**。OS は Ubuntu Linux 6.17（カーネル引数 `pcie_aspm=off pci=pcie_bus_perf iommu=pt`）、熱保護として NVMe 65℃/58℃・GPU 83℃/75℃ の自動 `SIGSTOP`/`SIGCONT` 監視を備える。
 
 ---
 
