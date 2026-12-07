@@ -72,7 +72,7 @@ Official **DeepSeek-V4.1-Flash-1017** (**100% lossless FP8-down 12 KB pack + all
 | `R851b-v2` | 2× RTX 3090 (31 GB dynamic VRAM + 80 GB DRAM) | Lossless FP8-down / All `Q8_0` | 9/9 | 11/12 | 14.95 tok/s | 17.39 tok/s (18.52 win) | 83.0% |
 | **`R851c` (Best v2)** | **2× RTX 3090 (31 GB dyn VRAM + 105 GB DRAM + persistent 4-ring `io_uring` + `GAP=1`)** | **Lossless FP8-down / All `Q8_0`** | **9/9** | **12/12** | **15.77 tok/s** | **18.58 tok/s** | **85.3%** |
 
-> **Bottleneck Diagnosis (`R851c` telemetry)**: Dynamic Tier-1 VRAM GCLOCK dropped GPU + PCIe time from `47 ms/tok` (1× 3090) → `35 ms/tok` (2× 3090 static) → **`22 ms/tok` (~45 tok/s GPU+PCIe ceiling)**. On the existing 2× DRAM-less NVMe RAID0, exposed 12 KB random read time is `25–52 ms/tok` (`GAP=1` cut SSD I/O ops by **−25%**, `40.68M units -> 30.71M I/Os` with zero wasted bytes). Moving to DRAM-equipped Gen4 NVMe ×4 or cloud A100 80GB (65 GB Tier-1 VRAM @ 2,039 GB/s) directly targets **25–60+ tok/s** single-user chat.
+> **Bottleneck Diagnosis (`R851c` telemetry)**: Dynamic Tier-1 VRAM GCLOCK dropped GPU + PCIe time from `47 ms/tok` (1× 3090) → `35 ms/tok` (2× 3090 static) → **`22 ms/tok` (~45 tok/s GPU+PCIe ceiling)**. On the existing 2× DRAM-less NVMe RAID0, exposed 12 KB random read time is `25–52 ms/tok` (`GAP=1` cut SSD I/O ops by **−25%**, `40.68M units -> 30.71M I/Os` with zero wasted bytes). Pairing this engine with DRAM-equipped local Gen4/Gen5 NVMe arrays directly eliminates the FTL L2P bottleneck.
 
 ### 3. Heterogeneous Multi-GPU + DRAM & Legacy Single-GPU PC
 Evaluated on **AMD Ryzen Threadripper PRO 3945WX (12C/24T) + GIGABYTE MC62-G41-00 + 128 GiB DDR4 (123 GiB usable, 4/8 DIMMs) + 2× RTX 3090 (24 GB, PCIe x16) + 9× Tesla V100-SXM2 (16 GB, PCIe Gen3 x4 via OCuLink) + 2× NVMe RAID0 (7.3 TB)** (Ubuntu Linux 6.17, `pcie_aspm=off pci=pcie_bus_perf iommu=pt`; DeepSeek-V4.1-Flash-1017 IQ3-mixed):
@@ -134,11 +134,12 @@ Then open `http://<YOUR_HOST>:8097/` in your browser.
 
 ---
 
-## Roadmap (v2.1 / Cloud Scale-Out) / 次期ロードマップ
+## Roadmap (v2 Multi-Model Orchestration & Future Work) / ロードマップ（v2 複数モデル・オーケストレーション）
 
-- **Cloud Single-GPU A100 80GB / H100 Validation (`SM_80` / `SM_90`)**: Run `patches/v2_discrete/unit_gpu_r851.cu` on an 80 GB HBM GPU (~65 GB Tier-1 VRAM @ 2–3.35 TB/s + fast Local NVMe) targeting **50–70+ tok/s** pure-AR single-user chat at lossless FP8-down precision.
-- **NVLink `NV4` Dual-Slot PCIe / 3+3 Expert Parallelism & Fixed-$T$ DSpark Verification**: Overlap dual PCIe Gen4 x16 transfers across NVLink (`56.25 GB/s`) and pair `v2_discrete` with fixed-$T$ segmented CUDA Graphs for speculative single-user chat (`1.5–2.0×` boost).
-- **`Q8_0` Engram Upgrade**: Upgrade the 197B Engram lookup table from `Q2_K` (64.5 GB) to near-lossless `Q8_0` (~209 GB, 272 B/row — still fits in a single 4 KB `O_DIRECT` sector!).
+- **Multi-Specialist On-Demand MoE Orchestration (`KISNnoichigeki v2`)**: Run multiple domain-specialized 500 GB+ MoE models (e.g., general reasoning `DeepSeek-V4.1` + clinical/medical `LingSante-3.1-flash` + fast planner `Qwen4-35B`) behind a single OpenAI-compatible orchestrator (`kisn-orchestra-auto`), treating local RAM/UMA as a shared elastic working-set cache (`kisn_elastic_arena.cuh`) over an NVMe-backed specialist library.
+- **Cross-Architecture Sub-Expert Streaming (`bailingmoe3` / `deepseek41` / future MoEs)**: Extend 8 KB / 12 KB page-aligned zero-copy unit streaming and training-free SVD sketches across emerging hybrid linear-attention + sparse-MoE architectures (`apply_lingsante_r853.py`).
+- **NVLink `NV4` Dual-Slot PCIe & Fixed-$T$ Speculative Verification**: Overlap dual PCIe Gen4 x16 transfers across local NVLink and pair segmented CUDA Graphs with two-slot fixed-$T$ caching and batch-union unit deduplication.
+- **`Q8_0` Engram Upgrade**: Upgrade the 197B Engram lookup table from `Q2_K` (64.5 GB) to near-lossless `Q8_0` (~209 GB, 272 B/row — still fits in a single 4 KB `O_DIRECT` sector).
 
 ---
 
