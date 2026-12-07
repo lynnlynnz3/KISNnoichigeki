@@ -1,0 +1,33 @@
+{
+  "listen_host": "0.0.0.0",
+  "listen_port": 18306,
+  "models": [
+    {
+      "id": "deepseek-v4.1-flash",
+      "upstream": "http://127.0.0.1:18305",
+      "mode": "elastic_standby",
+      "elastic_group": "gb10-uma",
+      "state_file": "/tmp/kisn_deepseek_v41.state",
+      "min_free_gib": 20.0,
+      "strip_tools": true,
+      "default_disable_thinking": true
+    },
+    {
+      "id": "lingsante-3.1-flash",
+      "upstream": "http://127.0.0.1:18307",
+      "mode": "elastic_standby",
+      "elastic_group": "gb10-uma",
+      "state_file": "/tmp/kisn_lingsante_31.state",
+      "min_free_gib": 20.0,
+      "strip_tools": true,
+      "default_disable_thinking": false
+    },
+    {
+      "id": "qwen4-35b-a3b-fp16-v100",
+      "upstream": "http://<REMOTE_HOST_IP>:18325",
+      "mode": "always_hot",
+      "strip_tools": true,
+      "default_disable_thinking": true
+    }
+  ]
+}
