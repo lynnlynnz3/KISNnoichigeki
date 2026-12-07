@@ -83,6 +83,7 @@ Start with **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** for a newcomer-friendl
 - [`scripts/serve_gb10_webui.sh`](scripts/serve_gb10_webui.sh) — Verified `R846a` GB10 server launcher (swap-free memory guard).
 - [`scripts/serve_multigpu_webui.sh`](scripts/serve_multigpu_webui.sh) — Verified heterogeneous multi-GPU + DRAM server launcher (`USE_UNIT_MOE=0` pure AR / `USE_UNIT_MOE=1` `R850b` `int4` Unit-MoE).
 - [`scripts/kisn_webui_proxy.py`](scripts/kisn_webui_proxy.py) — Lightweight OpenAI-compatible proxy for Open WebUI (strips auto-injected built-in `tools` and optionally sets `enable_thinking=False`).
+- [`scripts/kisn_visualizer.py`](scripts/kisn_visualizer.py) / [`scripts/kisn_multigpu_visualizer.py`](scripts/kisn_multigpu_visualizer.py) / [`scripts/kisn_live_monitor.py`](scripts/kisn_live_monitor.py) — Zero-dependency real-time web & terminal telemetry visualizers (live NVMe 8 KB DMA / IOPS, UMA Swap=0 B, 11-GPU hardware deck, 24-thread CPU spectrum, and interactive streaming chat).
 - [`scripts/dspark_distill_r849.py`](scripts/dspark_distill_r849.py) & `scripts/dspark_*` — Complete single-node DSpark distillation suite (`dspark_torch_r768.py`, `dspark_data_r768.py`, `dspark_dump_r768.cpp`, `dspark_eval_r768.py`, `deepseek41_dspark_export_official_r830.py`).
 
 ---
