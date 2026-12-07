@@ -21,9 +21,12 @@ This guide is written so that any engineer or student opening **KISNnoichigeki**
    7. `repack_down_mxfp4_r844.py` + `test_down_mxfp4_r844.cu` — 8,192 B (4 KB × 2) page-aligned MXFP4-down repacker and exact CUDA unit test.
    8. `apply_r845_wdemand.py` + `unit_gpu_r845.cu` — Router-weight-proportional `M_demand`, `__dp4a` sketch projection, and zero-copy DMA runtime (`scripts/build_gb10_r845.sh` automates steps 1, 3, 4, 5, 8).
 5. **Heterogeneous Multi-GPU + DRAM (`patches/multi_gpu/`)**:
-   1. `gen_cold_inv_r850.py` — Builds the `[n_layer, 512]` inverse expert table for DRAM-resident cold experts.
-   2. `test_unit_moe_int4_r850.cu` — Standalone CPU-vs-GPU unit test (`rel_l2 = 2.336e-7`) for the `int4` symmetric SVD sketch (`__vsub4 + __dp4a`).
-   3. `unit_moe_r850.cu` — Full multi-GPU VRAM + DRAM cold unit-MoE CUDA engine.
+   1. `apply_cold_cache_r777.py` — VRAM cold-weight LRU cache for pinned host-DRAM experts (`GGML_CUDA_HOST_COLD_CACHE_MB`).
+   2. `apply_unit_moe_r817.py` + `unit_moe_r817.cuh` — Hooks `ggml_cuda_unit_moe_mul_mat_id` into `ggml-cuda.cu` (automatically installs `unit_moe_r850.cu`).
+   3. `gen_hot_inv_r817.py` & `gen_cold_inv_r850.py` — Build `[n_layer, 512]` inverse expert maps for VRAM hot experts and DRAM cold experts.
+   4. `test_unit_moe_int4_r850.cu` — Standalone CPU-vs-GPU unit test (`rel_l2 = 2.336e-7`) for the `int4` symmetric SVD sketch (`__vsub4 + __dp4a`).
+   5. `unit_moe_r850.cu` — Full multi-GPU VRAM + DRAM cold unit-MoE CUDA engine.
+   6. `dual/` (`dual_skip_pad.cpp`, `dual_multi.cpp`, `adapter.cu`, `baseline.inc`, `first_use.hpp`, `pinned.hpp`) — Dual primary-GPU concurrent scheduling preload library (`dual_skip_pad.so`).
 6. **Speculative Distillation (`scripts/dspark_*.py`, `dspark_dump_r768.cpp`)** — Complete DSpark parallel block drafter suite: teacher hidden-state/logit dumper (`dspark_dump_r768.cpp`), PyTorch differentiable model (`dspark_torch_r768.py`), dataset loader (`dspark_data_r768.py`), evaluator (`dspark_eval_r768.py`), official MTP exporter (`deepseek41_dspark_export_official_r830.py`), and end-to-end distillation driver (`dspark_distill_r849.py`).
 
 ---
