@@ -55,7 +55,7 @@
 
 ### 2.2 評価ハードウェアと NVMe 実測特性
 
-- **単一 UMA ノード（NVIDIA GB10）**：Blackwell 世代（CC 12.1a）、統合メモリ **117 GiB（LPDDR5X 実効上限 約 273 GB/s、Swap = 0 B）**、内蔵 NVMe 1 基（916 GiB）。Swap 不在のため、実行時は常時 `MemAvailable >= 20 GiB` を安全不変条件とした。
+- **単一 UMA ノード（Lenovo ThinkStation PGX 1 TB モデル / NVIDIA GB10）**：NVIDIA GB10（Blackwell 世代、CC 12.1a）、統合メモリ **117 GiB 実効（LPDDR5X 実効上限 約 273 GB/s、Swap = 0 B）**、内蔵 NVMe 1 TB（実効 916 GiB）。Swap 不在のため、実行時は常時 `MemAvailable >= 20 GiB` を安全不変条件とした。
 - **GB10 内蔵 NVMe ランダムリード特性（`O_DIRECT + io_uring`、QD=128）**：
 
 | 読込サイズ | IOPS | 平均レイテンシ | 実効帯域 | 対応フォーマット |

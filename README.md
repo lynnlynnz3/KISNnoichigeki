@@ -12,7 +12,7 @@
 
 Frontier sparse Mixture-of-Experts (MoE) models now exceed **500 GB** (e.g., official **DeepSeek-V4.1-Flash-1017**: 40 layers, 384 routed experts, top-6, $H=2304$, $D=5120$, plus a 64.5 GB Engram table). Serving them conventionally assumes homogeneous datacenter clusters (e.g., 8× H100 with 900 GB/s NVLink) and Tensor Parallelism (TP).
 
-**KISNnoichigeki (Kernel-Integrated Single-Node Inference)** takes the opposite path: **maximizing existing, memory-constrained, and heterogeneous hardware** — such as a single 117 GiB swap-free unified-memory workstation (**NVIDIA GB10** + single NVMe SSD) or a university-lab fleet of mixed-generation GPUs (**2× RTX 3090 + 9× Tesla V100 over PCIe Gen3 x4 + host DRAM**) — without retraining the base model.
+**KISNnoichigeki (Kernel-Integrated Single-Node Inference)** takes the opposite path: **maximizing existing, memory-constrained, and heterogeneous hardware** — such as a single swap-free unified-memory desktop workstation (**Lenovo ThinkStation PGX 1 TB model**, NVIDIA GB10, 117 GiB usable LPDDR5X UMA + single 1 TB NVMe SSD) or a university-lab fleet of mixed-generation GPUs (**2× RTX 3090 + 9× Tesla V100 over PCIe Gen3 x4 + host DRAM**) — without retraining the base model.
 
 - **Single-Node UMA + NVMe Streaming**: Decomposes MoE offloading from whole experts (2,304 neurons) down to **individual FFN neurons (units)**, co-designing quantization, 4 KB NVMe page alignment, zero-copy DMA, and segmented CUDA Graphs to reach **14.59 tok/s avg / 16.63 tok/s peak (9/9 exact accuracy)** on a single GB10 (70–80% of physical hardware roofline).
 - **Heterogeneous Multi-GPU + DRAM (No TP AllReduce Stall)**: Tensor Parallelism requires ~80 AllReduces per token and stalls on slow PCIe Gen3 x4 or mixed-generation GPUs. Layer + hot-expert placement transfers only **~10 KB/token** point-to-point across GPU boundaries, achieving **20.05–25.05 tok/s** single-user chat and **61.64–66.54 tok/s** multi-user concurrent serving (with full quality PASS) on recycled mixed GPUs, and extending naturally to small multi-node university lab clusters (10GbE / Thunderbolt / OCuLink).
@@ -31,7 +31,7 @@ Frontier sparse Mixture-of-Experts (MoE) models now exceed **500 GB** (e.g., off
 
 ## Verified Benchmark Results / 実測ベンチマーク
 
-### 1. Single-Node UMA + Single NVMe (NVIDIA GB10, 117 GiB LPDDR5X, Swap 0 B)
+### 1. Single-Node UMA + Single NVMe (Lenovo ThinkStation PGX 1 TB Model — NVIDIA GB10, 117 GiB Usable LPDDR5X, Swap 0 B)
 Official **DeepSeek-V4.1-Flash-1017 (MXFP4, 510 GB)** on an unseen 12-question mixed benchmark (GSM8K / MATH / Japanese open-ended, `temp=0`, `enable_thinking=False`):
 
 | Experiment | Key Configuration | Gold Accuracy | Natural Stop | Avg Speed | Peak Speed | Status / Notes |

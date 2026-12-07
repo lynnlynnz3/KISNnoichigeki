@@ -4,7 +4,7 @@ This guide walks through reproducing the **R846a** configuration (**14.59 tok/s 
 
 ## Prerequisites
 
-- Hardware: NVIDIA GB10 (CC 12.1a), 117 GiB UMA, NVMe SSD with >= 600 GiB free during conversion (final footprint ~420 GiB after 8 KB repacking).
+- Hardware: **Lenovo ThinkStation PGX (1 TB NVMe model)** — NVIDIA GB10 (CC 12.1a), 117 GiB usable UMA (Swap 0 B), single 1 TB NVMe SSD (916 GiB usable; >= 600 GiB free during conversion, final footprint ~420 GiB after 8 KB repacking).
 - Software: CUDA Toolkit 12.8+, `liburing-dev`, Python 3.10+ (`numpy`, `gguf`), CMake + Ninja, Docker (for Open WebUI).
 - Base `llama.cpp` tree supporting DeepSeek-V4.1 (`src/models/deepseek41.cpp`).
 
