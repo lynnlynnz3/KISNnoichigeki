@@ -257,7 +257,7 @@ v1 で実証した単一 RTX 3090（`R805`: 8.38 tok/s）は旧世代の CPU 駆
 
 ## 8. 結論（Conclusion）
 
-本研究では、既存ハードウェア資源の有効活用を目標に、510 GB 公式版 DeepSeek-V4.1-Flash-1017 を再学習なしで実用駆動する推論ランタイム **KISNnoichigeki** を設計・実装し、2 系統のローカル環境で体系的に評価した。
+本研究では、既存ハードウェア資源の有効活用を目標に、510 GB 級の DeepSeek-V4.1-Flash-1017（GB10 では公式 MXFP4 版、Node-B では同一構造の IQ3 量子化版）を再学習なしで実用駆動する推論ランタイム **KISNnoichigeki** を設計・実装し、2 系統のローカル環境で体系的に評価した。
 
 **単一 UMA ワークステーション（Lenovo ThinkStation PGX 1 TB / NVIDIA GB10）** では、ユニット単位ストリーミング・8 KB ページ整列 MXFP4-down ゼロコピー DMA・Engram Direct・2-phase 共有 Expert オーバーラップ・区間 CUDA Graph・境界層 Q8_0 維持の協調設計により、純 AR 速度を **3.3 tok/s → 14.59 tok/s 平均／16.63 tok/s 最高（9/9 正解、物理屋根線の 70〜80%）** まで引き上げた。
 
