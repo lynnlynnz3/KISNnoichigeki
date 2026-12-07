@@ -1,0 +1,130 @@
+# KISNnoichigeki
+
+**Kernel-Integrated Single-Node Inference for 510 GB Sparse MoE Models**
+
+*既存ハードウェア資源を最大限に活かす、510 GB 級スパース MoE モデル向けカーネル統合推論ランタイム（単一 UMA ノード NVMe ストリーミング ＆ 異種マルチ GPU + DRAM サービング）*
+
+![KISNnoichigeki Technical Poster](docs/KISNnoichigeki_Poster.png)
+
+---
+
+## Why KISNnoichigeki? / 既存リソースの有効活用というアプローチ
+
+Frontier sparse Mixture-of-Experts (MoE) models now exceed **500 GB** (e.g., official **DeepSeek-V4.1-Flash-1017**: 40 layers, 384 routed experts, top-6, $H=2304$, $D=5120$, plus a 64.5 GB Engram table). Serving them conventionally assumes homogeneous datacenter clusters (e.g., 8× H100 with 900 GB/s NVLink) and Tensor Parallelism (TP).
+
+**KISNnoichigeki (Kernel-Integrated Single-Node Inference)** takes the opposite path: **maximizing existing, memory-constrained, and heterogeneous hardware** — such as a single 117 GiB swap-free unified-memory workstation (**NVIDIA GB10** + single NVMe SSD) or a university-lab fleet of mixed-generation GPUs (**2× RTX 3090 + 9× Tesla V100 over PCIe Gen3 x4 + host DRAM**) — without retraining the base model.
+
+- **Single-Node UMA + NVMe Streaming**: Decomposes MoE offloading from whole experts (2,304 neurons) down to **individual FFN neurons (units)**, co-designing quantization, 4 KB NVMe page alignment, zero-copy DMA, and segmented CUDA Graphs to reach **14.59 tok/s avg / 16.63 tok/s peak (9/9 exact accuracy)** on a single GB10 (70–80% of physical hardware roofline).
+- **Heterogeneous Multi-GPU + DRAM (No TP AllReduce Stall)**: Tensor Parallelism requires ~80 AllReduces per token and stalls on slow PCIe Gen3 x4 or mixed-generation GPUs. Layer + hot-expert placement transfers only **~10 KB/token** point-to-point across GPU boundaries, achieving **20.05–25.05 tok/s** single-user chat and **61.64–66.54 tok/s** multi-user concurrent serving (with full quality PASS) on recycled mixed GPUs, and extending naturally to small multi-node university lab clusters (10GbE / Thunderbolt / OCuLink).
+
+---
+
+## Core Technical Innovations / 5つの技術的柱
+
+1. **Engram Direct (`O_DIRECT + io_uring` + 2-way in-app cache)**: Eliminates sequential CPU `mmap` page faults on the 64.5 GB `engram_embd` table (`15 ms -> 0.45–0.61 ms/tok`, ~30× faster, 64× byte-exact verified).
+2. **8,192 B (4 KB × 2 Page-Aligned) MXFP4-Down Zero-Copy DMA**: Repacks each unit (`gate + up + down`) from 10,576 B to exactly **8,192 B**, cutting NVMe read amplification by **−44%** (`14.3 KB -> 8.0 KB`), increasing cache slots by **+29%**, and DMA-ing directly into an `mlock`'d 2 MB-hugepage GPU arena (`7.27 µs/read`, 26% faster than registered-buffer + `memcpy`).
+3. **2-Phase Shared-Expert Overlap + Segmented CUDA Graphs**: Splits `GGML_OP_UNIT_MOE` into `BEGIN`/`END` so GPU shared-expert compute (`ffn_shexp`) overlaps background NVMe reads, while capturing/replaying CUDA Graphs between `UNIT_MOE` boundaries (**−21.0 ms/tok** host overhead, bit-exact).
+4. **Training-Free SVD Sketch (`__dp4a`) + Router-Weight-Proportional Two-Stage Fetching**: Computes all cache hits in top $M=768$ units while allocating NVMe miss reads proportionally to router weight $w_p$ ($M_{\text{demand}}=256, M_{\min}=64$), paired with sensitivity-aware mixed precision (`Q8_0` preserved on `attn_kv`, `attn_q_a`, and boundary layers `blk.0,1,38,39`; mid-36 dense matrices quantized to `Q4_K`).
+5. **Heterogeneous Multi-GPU `int4` Symmetric SVD Sketch (`__vsub4 + __dp4a`) + DRAM Cold Unit-MoE (`R850`)**: Halves sketch VRAM while preserving **98.8%** of `int8 rank=64` energy, restoring full quality on cramped 16 GB V100s and accelerating 64-stream concurrent serving to **61.64 tok/s (+5.3% vs `R781e`, Quality PASS)**.
+
+---
+
+## Verified Benchmark Results / 実測ベンチマーク
+
+### 1. Single-Node UMA + Single NVMe (NVIDIA GB10, 117 GiB LPDDR5X, Swap 0 B)
+Official **DeepSeek-V4.1-Flash-1017 (MXFP4, 510 GB)** on an unseen 12-question mixed benchmark (GSM8K / MATH / Japanese open-ended, `temp=0`, `enable_thinking=False`):
+
+| Experiment | Key Configuration | Gold Accuracy | Natural Stop | Avg Speed | Peak Speed | Status / Notes |
+|---|---|---:|---:|---:|---:|---|
+| Initial (`R822`) | Unit GPU prototype (FP8-down 10.6 KB) | — | — | 3.3 tok/s | 5.6 tok/s | Initial bring-up |
+| Baseline (`R837`) | GCLOCK(4) + 2 MB hugepage (FP8-down) | 9/9 | — | 6.5–7.9 tok/s | 7.9 tok/s | Pre-optimization baseline |
+| `R841` | + Engram Direct (`O_DIRECT + io_uring`) | 9/9 | 11/12 | 9.35 tok/s | 10.50 tok/s | Engram 15 ms → 0.45 ms |
+| `R842` | + 2-phase `ffn_shexp` overlap | 9/9 | 11/12 | 9.88 tok/s | 11.40 tok/s | Bit-exact vs `R841` |
+| `R843` | + Segmented CUDA Graph + `Q4_K` mix | 9/9 | 11/12 | 11.79 tok/s | 13.73 tok/s | −21.0 ms/tok host overhead |
+| **`R846a` (Best Pure AR)** | **+ 8 KB MXFP4-down Zero-Copy DMA + `W_DEMAND=1` (`M=768, D=256`, 72 GiB cache)** | **9/9** | **11/12** | **14.59 tok/s** | **16.63 tok/s** (17.86 window) | **Recommended (`2.0×` vs `R837`, `4.4×` vs `R822`)** |
+| `R847a` (Ablation) | Boundary 4 layers `Q4_K` + `M=512` | 6/9 ❌ | 6/12 | 14.45 tok/s | 17.24 tok/s | Rejected (quality collapse) |
+| `R847b` (Ablation) | `ngram-simple` speculation | 7/9 ❌ | 11/12 | 13.37 tok/s | 15.79 tok/s | Rejected (451 graph recaptures) |
+| `R847c` (Ablation) | `R846a` + `FAST_PASS1=1` per-miss `atomicAdd` | 9/9 | 12/12 | 12.10 tok/s | 13.98 tok/s | Proved block-reduce +20.6% faster |
+| `R848a` (Ablation) | `DIRECT_ARENA=0` + `M=640` | 7/9 ❌ | 9/12 | 14.11 tok/s | 15.46 tok/s | Proved zero-copy DMA 26% faster |
+| `R849a` (Ablation) | Distilled DSpark (`n_max=2`, 64 GiB cache) | 7/9 | 9/12 | 12.04 tok/s | 14.95 tok/s | Held-out `slot_top1` 27.3%→58.2%, but 1,666 recaptures + 3.5× SSD reads |
+
+> **Hardware Roofline (`prof-r846`, Nsight Systems)**: Pure-AR GPU busy time on GB10 (273 GB/s LPDDR5X) is **45.16 ms/tok** (22.1 tok/s hardware ceiling), plus 12–15.8 ms/tok unhidden single-NVMe tail latency. `R846a` reaches **70–80%** of the physical roofline with **9/9 exact accuracy**.
+
+### 2. Heterogeneous Multi-GPU + DRAM & Single Discrete GPU
+Evaluated on **2× RTX 3090 (24 GB) + 9× Tesla V100-SXM2 (16 GB, PCIe Gen3 x4) + 123 GiB DRAM + RAID0 NVMe** (DeepSeek-V4.1-Flash-1017 IQ3-mixed):
+
+| Configuration | Mode | Single-Chat (`1 stream`) | Multi-User Concurrent Serving (aggregate) | Quality Gate (`391` / `水`) |
+|---|---|---:|---:|---|
+| 11-GPU + DRAM (`R781e` / `r817-b1-nodraft`) | Pure AR (hot VRAM + cold DRAM) | **20.05–25.05 tok/s** (`C=4`: 30.57) | `C=16 / 64 / 128`: **57.46 / 58.56 / 66.54 tok/s** | **PASS** |
+| **11-GPU + DRAM + `R850b` Conc (`int4 r=32, K=768`)** | **`int4` SVD sketch (VRAM + DRAM Cold Unit-MoE)** | **18.93 tok/s** (`C=4`: 30.58) | **`C=16 / 64`: 49.41 / 61.64 tok/s (+5.3% vs `R781e`)** | **PASS** |
+| 11-GPU + DRAM + `R850a` (`VRAM DSpark, n_max=2`) | 100% 3090×2 VRAM DSpark (`COLD_CACHE=256 MiB`) | **22.80–23.67 tok/s** (`width_real`; 16.31 long JP) | `C=4`: 22.19 tok/s | **PASS** |
+| 11-GPU + DRAM + `R850b` Chat (`int4 r=32 + VRAM DSpark`) | `int4` Unit-MoE + 3090×2 VRAM DSpark | **21.20–22.61 tok/s** (`width_real`; 16.45 long JP) | `C=4`: 22.51 tok/s | **PASS** |
+| 11-GPU + DRAM + `R817` (`int8 r=16, K=256`) | Legacy low-rank `int8` hot Unit-MoE | — | `C=16 / 64 / 128`: 61.96 / 68.98 / 76.59 tok/s | **FAIL** (`r=16` too low) |
+| Single RTX 3090 + 55 GB DRAM + SSD (`R805`) | CPU-driven unit streaming (no DSpark) | **8.38 tok/s avg** (9.70 peak) | — | **10/10 exact** |
+| Single RTX 3090 + 55 GB DRAM + SSD + DSpark (`R806`) | CPU-driven unit streaming + 3090 VRAM DSpark | **4.33 tok/s avg** (6.9 peak) | — | **9/9 exact** |
+
+---
+
+## Repository Structure / リポジトリ構成
+
+Start with **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** for a newcomer-friendly reading order, glossary, data-flow diagrams, and unit-test commands.
+
+- [`docs/KISNnoichigeki_Poster.png`](docs/KISNnoichigeki_Poster.png) — 1-page visual architecture & benchmark poster.
+- [`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md) — Human-readable codebase map, glossary, data flow, and verification checklist.
+- [`docs/REPRODUCTION_GB10.md`](docs/REPRODUCTION_GB10.md) — End-to-end GB10 build, 8 KB MXFP4-down repacking, benchmarking, and Open WebUI guide.
+- [`paper/KISNnoichigeki_Paper.md`](paper/KISNnoichigeki_Paper.md) — Full technical paper (Japanese + English Abstract, `nsys` roofline, heterogeneous multi-GPU analysis, negative results, related work vs. PHOTON / PowerInfer-2 / Strata / vLLM).
+- [`patches/gb10/`](patches/gb10/) — Opt-in single-node UMA streaming patches, CUDA engine (`unit_gpu_r845.cu`), 8 KB repacker, mixed-precision requantizer, and standalone unit test (`test_down_mxfp4_r844.cu`, `rel_l2 = 1.960e-7`).
+- [`patches/multi_gpu/`](patches/multi_gpu/) — Heterogeneous multi-GPU `int4`-sketch VRAM + DRAM cold Unit-MoE kernel (`unit_moe_r850.cu`), cold inverse map generator (`gen_cold_inv_r850.py`), and standalone unit test (`test_unit_moe_int4_r850.cu`, `rel_l2 = 2.336e-7`).
+- [`scripts/serve_gb10_webui.sh`](scripts/serve_gb10_webui.sh) — Verified `R846a` GB10 server launcher (swap-free memory guard).
+- [`scripts/serve_multigpu_webui.sh`](scripts/serve_multigpu_webui.sh) — Verified heterogeneous multi-GPU + DRAM server launcher (`USE_UNIT_MOE=0` pure AR / `USE_UNIT_MOE=1` `R850b` `int4` Unit-MoE).
+- [`scripts/kisn_webui_proxy.py`](scripts/kisn_webui_proxy.py) — Lightweight OpenAI-compatible proxy for Open WebUI (strips auto-injected built-in `tools` and optionally sets `enable_thinking=False`).
+- [`scripts/dspark_distill_r849.py`](scripts/dspark_distill_r849.py) — Single-node DSpark parallel block drafter distillation & GGUF exporter.
+
+---
+
+## Quick Start (Single-Node GB10 + Open WebUI) / クイックスタート
+
+See [`docs/REPRODUCTION_GB10.md`](docs/REPRODUCTION_GB10.md) for full build and 8 KB repacking steps. Once built:
+
+```bash
+# 1. Start the R846a GB10 inference server (72 GiB unit cache, ~24 GiB RAM free on 117 GiB UMA)
+KISN_WORKDIR=/path/to/deepseek41-work PORT=18305 bash scripts/serve_gb10_webui.sh
+
+# 2. Start the lightweight Open WebUI proxy (strips auto-injected tools, instant replies)
+KISN_UPSTREAM=http://127.0.0.1:18305 KISN_LISTEN_PORT=18306 python3 scripts/kisn_webui_proxy.py
+
+# 3. Start Open WebUI (no login, background auto-tasks disabled for -np 1)
+docker run -d --name kisn-open-webui --network host \
+  -e PORT=8097 -e WEBUI_AUTH=False -e ENABLE_OLLAMA_API=False \
+  -e ENABLE_TITLE_GENERATION=False -e ENABLE_TAGS_GENERATION=False \
+  -e ENABLE_FOLLOW_UP_GENERATION=False -e ENABLE_AUTOCOMPLETE_GENERATION=False \
+  -e OPENAI_API_BASE_URL=http://127.0.0.1:18306/v1 -e OPENAI_API_KEY=none \
+  ghcr.io/open-webui/open-webui:main
+```
+
+Then open `http://<YOUR_HOST>:8097/` in your browser.
+
+---
+
+## Roadmap (v2) / 次期ロードマップ
+
+- **KISNnoichigeki v2 — High-Speed NVMe 3-Tier Streaming on Discrete GPUs**: Port the GPU-direct `unit_gpu` 8 KB MXFP4-down engine + Engram Direct + Segmented CUDA Graphs to discrete consumer GPUs (e.g., single RTX 3090 936 GB/s) using a 3-tier hierarchy (**VRAM Hot Unit Cache → Pinned Host DRAM Unit Cache → High-Speed Gen5 / RAID0 NVMe**), paired with batch-union deduplicated `ug_gate_up`/`ug_down` kernels and fixed-$T$ segmented graph caching for speculative verification.
+
+---
+
+## Development Provenance & Acknowledgements / 開発体制と謝辞
+
+This entire software system was built **100% through vibe coding** — under the human author's architectural direction, hardware constraints, experimental hypotheses, and strict correctness/quality verification — in collaboration with three generations of AI coding agents. We gratefully acknowledge each collaborator's contribution in chronological order:
+
+*本ソフトウェアシステムは、著者のアーキテクチャ方針・実験設計・品質検証のもと、完全に **vibe coding** によって開発されました。開発初期から公開に至るまで協働した 3 つの AI コーディングエージェント、および基盤オープンソースコミュニティに深く感謝いたします。*
+
+1. **OpenAI Codex**: Authored the majority of the foundational system — Strata host/CPU/GPU offloading, heterogeneous multi-GPU placement and cold-weight caching, early unit-level SVD streaming kernels, Engram Direct foundations, and extensive experimental harnesses.
+2. **Anthropic Claude**: Contributed intermediate architecture exploration, multi-GPU pipeline refinement, debugging, and optimization iterations.
+3. **Google DeepMind Antigravity (Gemini)**: Carried out the final integration, profiling, and release phase — GB10 8 KB zero-copy DMA (`R846a`), official DSpark distillation and bottleneck diagnosis (`R849a`), heterogeneous 11-GPU `int4` symmetric SVD sketch + DRAM cold Unit-MoE (`R850a`/`R850b`), live Open WebUI integration, technical poster, paper authoring, readability cleanup, and open-source packaging.
+4. **Upstream Open-Source Community**: Built upon [`llama.cpp` / `ggml`](https://github.com/ggml-org/llama.cpp) and evaluated on the open-weights **DeepSeek-V4.1-Flash-1017** model.
+
+---
+
+## License
+
+MIT License — see [`LICENSE`](LICENSE).
