@@ -472,11 +472,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <form class="composer" onsubmit="onSubmit(event)">
       <input id="promptInput" type="text" placeholder="Ask DeepSeek-V4.1 (510 GB MoE on single NVMe)..." autocomplete="off" />
       <select id="maxTokSelect" title="Max output tokens" style="background:#131f38;border:1px solid #273d66;color:#cbd5e1;border-radius:8px;padding:0 8px;font-size:12px;">
-        <option value="512">512 tok</option>
         <option value="1024">1024 tok</option>
-        <option value="2048" selected>2048 tok</option>
-        <option value="4096">4096 tok</option>
-        <option value="6144">6144 tok</option>
+        <option value="2048">2048 tok</option>
+        <option value="4096" selected>4096 tok</option>
+        <option value="8192">8192 tok</option>
+        <option value="16384">16384 tok</option>
+        <option value="32768">32768 tok</option>
       </select>
       <button id="sendBtn" type="submit">Send</button>
       <button id="stopBtn" type="button" onclick="stopGen()" style="display:none;background:#dc2626;">Stop</button>
@@ -596,7 +597,7 @@ async function sendMessage(text) {
   isGenerating = true;
   const btn = document.getElementById('sendBtn');
   const stopBtn = document.getElementById('stopBtn');
-  const maxTokens = parseInt(document.getElementById('maxTokSelect').value, 10) || 2048;
+  const maxTokens = parseInt(document.getElementById('maxTokSelect').value, 10) || 4096;
   btn.disabled = true;
   stopBtn.style.display = 'inline-block';
 
