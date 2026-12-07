@@ -19,13 +19,17 @@ Frontier sparse Mixture-of-Experts (MoE) models now exceed **500 GB** (e.g., off
 
 ---
 
-## Core Technical Innovations / 5つの技術的柱
+## Core Technical Innovations / 技術的柱（GB10 単一 UMA と 異種マルチ GPU PC）
 
+### A. Single-Node UMA Workstation (Lenovo ThinkStation PGX 1 TB / NVIDIA GB10)
 1. **Engram Direct (`O_DIRECT + io_uring` + 2-way in-app cache)**: Eliminates sequential CPU `mmap` page faults on the 64.5 GB `engram_embd` table (`15 ms -> 0.45–0.61 ms/tok`, ~30× faster, 64× byte-exact verified).
 2. **8,192 B (4 KB × 2 Page-Aligned) MXFP4-Down Zero-Copy DMA**: Repacks each unit (`gate + up + down`) from 10,576 B to exactly **8,192 B**, cutting NVMe read amplification by **−44%** (`14.3 KB -> 8.0 KB`), increasing cache slots by **+29%**, and DMA-ing directly into an `mlock`'d 2 MB-hugepage GPU arena (`7.27 µs/read`, 26% faster than registered-buffer + `memcpy`).
 3. **2-Phase Shared-Expert Overlap + Segmented CUDA Graphs**: Splits `GGML_OP_UNIT_MOE` into `BEGIN`/`END` so GPU shared-expert compute (`ffn_shexp`) overlaps background NVMe reads, while capturing/replaying CUDA Graphs between `UNIT_MOE` boundaries (**−21.0 ms/tok** host overhead, bit-exact).
 4. **Training-Free SVD Sketch (`__dp4a`) + Router-Weight-Proportional Two-Stage Fetching**: Computes all cache hits in top $M=768$ units while allocating NVMe miss reads proportionally to router weight $w_p$ ($M_{\text{demand}}=256, M_{\min}=64$), paired with sensitivity-aware mixed precision (`Q8_0` preserved on `attn_kv`, `attn_q_a`, and boundary layers `blk.0,1,38,39`; mid-36 dense matrices quantized to `Q4_K`).
-5. **Heterogeneous Multi-GPU `int4` Symmetric SVD Sketch (`__vsub4 + __dp4a`) + DRAM Cold Unit-MoE (`R850`)**: Halves sketch VRAM while preserving **98.8%** of `int8 rank=64` energy, restoring full quality on cramped 16 GB V100s and accelerating 64-stream concurrent serving to **61.64 tok/s (+5.3% vs `R781e`, Quality PASS)**.
+
+### B. Heterogeneous Multi-GPU & Discrete-GPU PC (Threadripper PRO 3945WX + Mixed GPUs)
+5. **Layer + Hot-Expert Placement (`~10 KB/tok` Boundary Transfer) + Host DRAM Cold Cache**: Avoids Tensor-Parallel AllReduce stalls across PCIe Gen3 x4 OCuLink and mixed-generation GPUs, delivering **20.05–25.05 tok/s** single-user chat and **66.54 tok/s** at 128 streams (`R781e`).
+6. **`int4` Symmetric SVD Sketch (`__vsub4 + __dp4a`) + DRAM Cold Unit-MoE (`R850`)**: Halves sketch VRAM while preserving **98.8%** of `int8 rank=64` energy, restoring full quality on cramped 16 GB V100s and accelerating 64-stream concurrent serving to **61.64 tok/s (+5.3% vs `R781e`, Quality PASS)**.
 
 ---
 

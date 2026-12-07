@@ -9,17 +9,30 @@
 
 ## 要旨（Abstract）
 
-総パラメータ容量約 510 GB を有する超大規模スパース Mixture-of-Experts（MoE）モデル **DeepSeek-V4.1-Flash-1017**（40 層、384 expert 中 6 expert 活性、中間次元 $H=2304$、隠れ次元 $D=5120$、および 64.5 GB の Engram 埋め込みテーブル）は、従来のデータセンター型推論では均質な高帯域クラスタ（例：8×H100 + NVLink）を前提としてきた。一方、大学研究室や小規模開発チームが現実に保有する計算資源は、単一ノードの統合メモリ機（例：NVIDIA GB10・117 GiB・Swap なし・内蔵 NVMe 1 基）や、世代の異なる既存 GPU を混載した異種マシン（例：RTX 3090 ×2 + Tesla V100 ×9・PCIe Gen3 x4 + ホスト DRAM）である。
+総パラメータ容量約 510 GB を有する超大規模スパース Mixture-of-Experts（MoE）モデル **DeepSeek-V4.1-Flash-1017**（40 層、384 expert 中 6 expert 活性、中間次元 $H=2304$、隠れ次元 $D=5120$、および 64.5 GB の Engram 埋め込みテーブル）は、従来のデータセンター型推論では均質な高帯域クラスタ（例：8×H100 + NVLink）を前提としてきた。本研究は**「既存リソースの有効活用」**を設計目標とし、公開済み 510 GB モデルを一切再学習せずに実用速度へ引き上げる推論ランタイム **KISNnoichigeki（Kernel-Integrated Single-Node Inference）** を、性質の異なる 2 つのローカル環境それぞれに最適化して設計・実測評価した。
 
-本研究は**「既存リソースの有効活用」**を設計目標とし、公開済み 510 GB モデルを一切再学習せずに実用対話速度（14〜25 tok/s）および多ユーザー同時サービング（61〜66 tok/s）へ引き上げる推論ランタイム **KISNnoichigeki（Kernel-Integrated Single-Node Inference）** を提案・実装した。主な技術的貢献は以下の 5 点である：
+### A. 単一 UMA ワークステーション（Lenovo ThinkStation PGX 1 TB モデル / NVIDIA GB10）
+
+117 GiB 統合メモリ（Swap なし）・内蔵 NVMe 1 基の単一ノード上で、routed expert の計算を FFN ニューロン（ユニット）単位へ分解し、以下 4 点を協調設計した：
 
 1. **Engram Direct（R841）**：64.5 GB の `engram_embd` テーブルに対する CPU グラフノードの逐次ページフォールト（14〜15 ms/token）を、`set_input()` 内の `O_DIRECT + io_uring` 並列リードとアプリ内 2-way キャッシュで置換し、元 mmap との 64 回全バイト一致を維持したまま **0.45〜0.61 ms/token**（約 25〜32 倍高速化）へ圧縮した。
-2. **2-phase 共有 Expert オーバーラップと区間 CUDA Graph（R842・R843）**：`GGML_OP_UNIT_MOE` を `BEGIN`／`END` の 2 フェーズに分割して共有 expert（`ffn_shexp`）の GPU 計算と SSD 読み込みを重ね合わせ、さらに `UNIT_MOE` 間の全 GPU 処理を区間ごとに CUDA Graph 化することで、完全ビット同一のままホスト起動オーバーヘッドを **−21.0 ms/token** 削減した。
+2. **2-phase 共有 Expert オーバーラップと区間 CUDA Graph（R842・R843）**：`GGML_OP_UNIT_MOE` を `BEGIN`／`END` の 2 フェーズに分割して共有 expert（`ffn_shexp`）の GPU 計算と SSD 読み込みを重ね合わせ、`UNIT_MOE` 間の全 GPU 処理を区間ごとに CUDA Graph 化することで、完全ビット同一のままホスト起動オーバーヘッドを **−21.0 ms/token** 削減した。
 3. **8,192 B（4 KB × 2 ページ完全整列）MXFP4-down パックとゼロコピー DMA（R844・R846）**：ユニット記録中の `down` 列（FP8、5,121 B）を 32 要素ブロック MXFP4（2,720 B）へ再量子化し、1 レコードを **10,576 B → 8,192 B** に圧縮した。単発 `O_DIRECT` 読込量を平均 14.3 KB → 8.0 KB（**−44%**）、キャッシュ収容数を **+29%** 拡大し、2 MB 巨大ページ GPU アリーナへの直接ゼロコピー DMA（`7.27 µs/read`、固定バッファ＋`memcpy` 比 26% 高速）を実現した。
-4. **Router 重み比例の 2 段階 `M_demand` 配分と境界層 Q8_0 維持の混合精度 GGUF（R843・R845・R846a）**：キャッシュヒットは上位 $M=768$ 本すべてを計算しつつ SSD ミスのみ Router 重み比例（$M_{\text{demand}}=256, M_{\min}=64$）で取得し、MLA 圧縮ボトルネック（`attn_kv`, `attn_q_a`）と境界 4 層（`blk.0, 1, 38, 39`）を **Q8_0** に維持・中間 36 層の密行列のみ **Q4_K** 化した。単一 GB10（117 GiB・Swap なし）上で、初回 R822 の 3.3 tok/s・R837 基準の 6.5〜7.9 tok/s から **R846a で 12 問平均 14.59 tok/s・最高 16.63 tok/s（区間最大 17.86 tok/s）・9/9 全問正解（11/12 自然停止）** を達成し、Nsight Systems 解析で得た純 AR 計算天井（45.16 ms/tok = 22.1 tok/s）の **70〜80%** に到達した。
-5. **異種 11-GPU + DRAM 向け `int4` 対称 SVD スケッチ + DRAM Cold Unit-MoE（R850）および体系的な陰性結果解析**：Tensor Parallelism（約 80 回の AllReduce/tok）を避け、層＋Hot Expert 配置（GPU 境界転送 約 10 KB/tok）を基盤とし、`__vsub4 + __dp4a` による `int4` 対称 SVD スケッチ（VRAM 半減・`int8 rank=64` エネルギー **98.8%** 保持）と DRAM 側 Cold Expert のユニット単位 MoE を統合した。これにより、従来の `int8 rank=16`（R817）で品質崩壊していた狭小 16 GB V100 環境において品質ゲート（`391` / `水`）を完全回復しつつ、64 ストリーム同時サービングで **61.64 tok/s（R781e 比 +5.3%、品質 PASS）**、単一対話 **20.05〜25.05 tok/s**（100% 3090×2 VRAM DSpark `R850a` で `width_real` **22.80〜23.67 tok/s**）、RTX 3090 単体＋55 GB DRAM＋SSD（`R805`）で **8.38 tok/s 平均（10/10 全問正解）** を実証した。あわせて、GB10 上での公式版 DSpark 再蒸留（`R849`: `slot_top1` 27.3% → 58.2%）と実推論ボトルネック（`R849a`: 1,666 回の区間 Graph 再キャプチャ・SSD リード 3.5 倍増）を含む陰性結果を定量報告する。
+4. **Router 重み比例の 2 段階 `M_demand` 配分と境界層 Q8_0 維持の混合精度 GGUF（R843・R845・R846a）**：キャッシュヒットは上位 $M=768$ 本すべてを計算しつつ SSD ミスのみ Router 重み比例（$M_{\text{demand}}=256, M_{\min}=64$）で取得し、MLA 圧縮ボトルネック（`attn_kv`, `attn_q_a`）と境界 4 層（`blk.0, 1, 38, 39`）を **Q8_0** に維持・中間 36 層の密行列のみ **Q4_K** 化した。
 
-> **English Abstract**: Frontier 510 GB sparse Mixture-of-Experts (MoE) models such as official DeepSeek-V4.1-Flash-1017 (40 layers, 384 routed experts, top-6, $H=2304$, $D=5120$, plus a 64.5 GB Engram table) are typically assumed to require homogeneous NVLink datacenter clusters. We present **KISNnoichigeki (Kernel-Integrated Single-Node Inference)**, a systems-for-ML runtime designed to maximize existing local and university-lab hardware—including a single 117 GiB swap-free unified-memory workstation (NVIDIA GB10 + single NVMe) and heterogeneous multi-GPU servers (2× RTX 3090 + 9× Tesla V100 over PCIe Gen3 x4 + host DRAM)—without retraining the base model. By decomposing MoE offloading to the FFN neuron (unit) level, KISNnoichigeki co-designs (i) `O_DIRECT + io_uring` parallel Engram loading (`15 ms -> 0.45–0.61 ms/tok`, byte-exact verified), (ii) two-phase shared-expert overlap and segmented CUDA Graphs (`-21.0 ms/tok` host overhead), (iii) 8,192-byte (4 KB × 2 page-aligned) MXFP4-down unit repacking with zero-copy DMA into a 2 MB-hugepage GCLOCK arena (`-44%` read bytes, `+29%` cache slots, 26% faster DMA), (iv) training-free SVD sketch selection (`__dp4a`) with router-weight-proportional demand fetching ($M=768, M_{\text{demand}}=256$) and boundary-layer `Q8_0` preservation, and (v) heterogeneous multi-GPU `int4` symmetric SVD sketches (`__vsub4 + __dp4a`, 50% VRAM, 98.8% energy) with DRAM cold-expert unit interception. On a single GB10, pure autoregressive decoding improves from 3.3 tok/s (`R822`) and 6.5–7.9 tok/s (`R837`) to **14.59 tok/s avg / 16.63 tok/s peak (17.86 tok/s window, 9/9 exact)**—reaching 70–80% of the Nsight-measured hardware roofline (22.1 tok/s). On heterogeneous 11-GPU + DRAM hardware, layer + hot-expert placement (~10 KB/tok boundary transfer, avoiding TP AllReduce stalls) reaches **20.05–25.05 tok/s** single-chat and **61.64–66.54 tok/s** multi-user serving with full quality PASS (`R850b` +5.3% over `R781e` at 64 streams), while a single RTX 3090 + DRAM + SSD reaches **8.38 tok/s avg (10/10 exact)**. We also report negative results—including prefetch contention, `FAST_PASS1` atomic contention (`-20.6%`), boundary-layer quantization collapse, and single-node DSpark verification bottlenecks (`R849a`)—to guide v2 discrete-GPU 3-tier NVMe streaming.
+この結果、ThinkStation PGX（GB10）単体での純 AR 推論速度を初回 R822 の 3.3 tok/s・R837 基準の 6.5〜7.9 tok/s から **R846a で 12 問平均 14.59 tok/s・最高 16.63 tok/s（区間最大 17.86 tok/s）・9/9 全問正解（11/12 自然停止）** へ引き上げ、Nsight Systems 解析で得た純 AR 計算天井（45.16 ms/tok = 22.1 tok/s）の **70〜80%** に到達した。あわせて公式版 DSpark 再蒸留（`R849`: `slot_top1` 27.3% → 58.2%）と GB10 実推論ボトルネック（`R849a`: 1,666 回の区間 Graph 再キャプチャ・SSD リード 3.5 倍増）を定量診断した。
+
+### B. 異種マルチ GPU ＆ 単体ディスクリート GPU PC（Threadripper PRO 3945WX + 混載 GPU）
+
+世代・帯域が異なる既存 GPU を混載したワークステーション PC（RTX 3090 ×2 + Tesla V100 ×9・PCIe Gen3 x4 via OCuLink + DDR4 128 GiB）では、Tensor Parallelism（毎トークン約 80 回の AllReduce）を避けて **層＋Hot Expert 配置（GPU 境界転送 約 10 KB/tok）＋ホスト DRAM コールドキャッシュ** を採用した。さらに `R850` において、`__vsub4 + __dp4a` による **`int4` 対称 SVD スケッチ**（VRAM 半減・`int8 rank=64` エネルギー **98.8%** 保持）と **DRAM 側 Cold Expert のユニット単位 MoE** を統合した。
+
+これにより、従来の `int8 rank=16`（R817）で品質崩壊していた狭小 16 GB V100 環境において品質ゲート（`391` / `水`）を完全回復しつつ、64 ストリーム同時サービングで **61.64 tok/s（R781e 比 +5.3%、品質 PASS）**、128 ストリームで **66.54 tok/s（R781e、品質 PASS）**、単一対話で **20.05〜25.05 tok/s**（100% 3090×2 VRAM DSpark `R850a` で `width_real` **22.80〜23.67 tok/s**）を達成した。また同一 PC 上の **RTX 3090 単体＋55 GB DRAM＋SSD（`R805`）** でも **8.38 tok/s 平均（最高 9.70 tok/s、10/10 全問正解）** を実証した。
+
+> **English Abstract**: Frontier 510 GB sparse Mixture-of-Experts (MoE) models such as official DeepSeek-V4.1-Flash-1017 (40 layers, 384 routed experts, top-6, $H=2304$, $D=5120$, plus a 64.5 GB Engram table) are typically assumed to require homogeneous NVLink datacenter clusters. We present **KISNnoichigeki (Kernel-Integrated Single-Node Inference)**, a systems-for-ML runtime that maximizes existing local and university-lab hardware across two distinct platforms without retraining the base model.
+>
+> **Single-Node UMA Workstation (Lenovo ThinkStation PGX 1 TB / NVIDIA GB10)**: On a 117 GiB swap-free unified-memory workstation with a single NVMe SSD, KISNnoichigeki decomposes MoE offloading to the FFN neuron (unit) level, co-designing (i) `O_DIRECT + io_uring` parallel Engram loading (`15 ms -> 0.45–0.61 ms/tok`, byte-exact verified), (ii) two-phase shared-expert overlap and segmented CUDA Graphs (`-21.0 ms/tok` host overhead), (iii) 8,192-byte (4 KB × 2 page-aligned) MXFP4-down unit repacking with zero-copy DMA into a 2 MB-hugepage GCLOCK arena (`-44%` read bytes, `+29%` cache slots, 26% faster DMA), and (iv) training-free SVD sketch selection (`__dp4a`) with router-weight-proportional demand fetching ($M=768, M_{\text{demand}}=256$) and boundary-layer `Q8_0` preservation. Pure autoregressive decoding improves from 3.3 tok/s (`R822`) and 6.5–7.9 tok/s (`R837`) to **14.59 tok/s avg / 16.63 tok/s peak (17.86 tok/s window, 9/9 exact)**—reaching 70–80% of the Nsight-measured hardware roofline (22.1 tok/s).
+>
+> **Heterogeneous Multi-GPU & Discrete-GPU PC (Threadripper PRO 3945WX + Mixed GPUs)**: On a mixed-generation PC (2× RTX 3090 + 9× Tesla V100 over PCIe Gen3 x4 via OCuLink + 128 GiB DDR4), layer + hot-expert placement (~10 KB/tok boundary transfer, avoiding TP AllReduce stalls) combined with `int4` symmetric SVD sketches (`__vsub4 + __dp4a`, 50% VRAM, 98.8% energy) and DRAM cold-expert unit interception reaches **20.05–25.05 tok/s** single-chat and **61.64–66.54 tok/s** multi-user serving with full quality PASS (`R850b` +5.3% over `R781e` at 64 streams), while a single RTX 3090 + DRAM + SSD reaches **8.38 tok/s avg (10/10 exact)**. We also report negative results—including prefetch contention, `FAST_PASS1` atomic contention (`-20.6%`), boundary-layer quantization collapse, and single-node DSpark verification bottlenecks (`R849a`)—to guide v2 discrete-GPU 3-tier NVMe streaming.
 
 ---
 
@@ -27,16 +40,17 @@
 
 大規模言語モデルのフロンティアは、総パラメータ数を 500 GB 規模へ拡張しつつ、1 トークンあたりの活性化パラメータを抑える超細粒度スパース MoE へと移行している。公式版 **DeepSeek-V4.1-Flash-1017** は 40 層・各層 384 expert（うち 6 expert 活性、共有 expert 1 基）・隠れ次元 $D=5120$・expert 中間次元 $H=2304$ に加え、層 1・層 14 に巨大な n-gram 参照テーブル **Engram**（計 64.5 GB）を備え、重み総量は約 510 GB に達する。
 
-この規模のモデルを実用化する際、現行の主要推論エンジンは均質な最新 GPU クラスタ（例：8×H100 + 900 GB/s NVLink）上の Tensor Parallelism（TP）を前提としている。しかし大学研究室や独立開発者が実際に手元に持つのは、**(a) 単一ノードの統合メモリ機（NVIDIA GB10、117 GiB UMA・Swap なし・内蔵 NVMe 1 基）** や、**(b) 世代・VRAM 容量・PCIe 帯域が異なる既存 GPU の寄せ集め（例：RTX 3090 ×2 + 旧世代 Tesla V100 ×9・PCIe Gen3 x4 + ホスト DRAM）** である。
+この規模のモデルを実用化する際、現行の主要推論エンジンは均質な最新 GPU クラスタ（例：8×H100 + 900 GB/s NVLink）上の Tensor Parallelism（TP）を前提としている。しかし大学研究室や独立開発者が実際に手元に持つ計算資源は、大きく次の 2 系統に分かれる。
 
-こうした既存ハードウェア資源上で 510 GB モデルを実用対話速度で動かすには、以下の 4 つの構造的障壁を同時に解く必要がある：
-
+**1) 単一 UMA ワークステーション（Lenovo ThinkStation PGX 1 TB モデル / NVIDIA GB10）**：117 GiB 統合メモリ（Swap なし）と内蔵 NVMe 1 基だけで 510 GB モデルを扱う場合、以下の 3 つの構造的障壁がある：
 1. **Expert 単位オフロードの帯域浪費**：1 層で 6 expert 全体（2,304 ニューロン/expert）を読むと 1 トークンあたり数 GB の転送となり、単一 NVMe（実効 5〜6.6 GB/s）では 1〜2 tok/s で頭打ちになる。一方、実際の FFN 活性化では各 expert 内の上位一部のニューロン（ユニット）が出力ノルムの大半を占める。
 2. **ストレージ I/O と計算の直列化・ページ境界水増し**：1 ユニットが 4 KB ページ境界を跨ぐ配置（10,576 B）では単発 `O_DIRECT` 読込が平均 14.3 KB に膨らみ、さらに `engram_embd` の mmap ページフォールトと CPU/GPU 同期が毎トークン十数ミリ秒の停止を生む。
 3. **カスタムストリーミング演算による CUDA Graph 無効化**：層ごとに CPU の SSD 読み込みを挟むカスタム op（`GGML_OP_UNIT_MOE`）が存在すると、llama.cpp 既存のグラフ全体 CUDA Graph 化が無効になり、毎トークン数千回のカーネル起動オーバーヘッドが発生する。
+
+**2) 異種マルチ GPU ＆ 単体ディスクリート GPU PC（Threadripper PRO 3945WX + 混載 GPU）**：世代・VRAM 容量・PCIe 帯域が異なる既存 GPU の寄せ集め（RTX 3090 ×2 + 旧世代 Tesla V100 ×9・PCIe Gen3 x4 + ホスト DRAM）や、RTX 3090 単体＋DRAM＋SSD では、まったく別のボトルネックが支配的になる：
 4. **異種・狭帯域マルチ GPU における TP AllReduce 停滞と狭小 VRAM 制約**：PCIe Gen3 x4 接続の異種 GPU 群に TP を適用すると毎トークン約 80 回の AllReduce が PCIe 帯域を飽和させる。また旧世代 16 GB GPU（V100）では空き VRAM が数百 MB しか残らず、従来の `int8` スケッチでは高品質な rank（32〜64）を常駐できない。
 
-本論文では、これらを段階的に解決した推論ランタイム **KISNnoichigeki**（R768〜R850）の設計、品質・速度・マイクロ秒プロファイルの実測評価、および陰性結果から得られた設計法則を報告する。
+本論文では、これら 2 環境それぞれのボトルネックを段階的に解決した推論ランタイム **KISNnoichigeki**（R768〜R850）の設計、品質・速度・マイクロ秒プロファイルの実測評価、および陰性結果から得られた設計法則を報告する。
 
 ---
 
@@ -55,8 +69,9 @@
 
 ### 2.2 評価ハードウェアと NVMe 実測特性
 
-- **単一 UMA ノード（Lenovo ThinkStation PGX 1 TB モデル / NVIDIA GB10）**：NVIDIA GB10（Blackwell 世代、CC 12.1a）、統合メモリ **117 GiB 実効（LPDDR5X 実効上限 約 273 GB/s、Swap = 0 B）**、内蔵 NVMe 1 TB（実効 916 GiB）。Swap 不在のため、実行時は常時 `MemAvailable >= 20 GiB` を安全不変条件とした。
-- **GB10 内蔵 NVMe ランダムリード特性（`O_DIRECT + io_uring`、QD=128）**：
+#### 2.2.1 単一 UMA ノード（Lenovo ThinkStation PGX 1 TB モデル / NVIDIA GB10）
+
+NVIDIA GB10（Blackwell 世代、CC 12.1a）、統合メモリ **117 GiB 実効（LPDDR5X 実効上限 約 273 GB/s、Swap = 0 B）**、内蔵 NVMe 1 TB（実効 916 GiB）。Swap 不在のため、実行時は常時 `MemAvailable >= 20 GiB` を安全不変条件とした。内蔵 NVMe ランダムリード特性（`O_DIRECT + io_uring`、QD=128）の実測値は次の通りである：
 
 | 読込サイズ | IOPS | 平均レイテンシ | 実効帯域 | 対応フォーマット |
 |---:|---:|---:|---:|---|
@@ -64,13 +79,17 @@
 | 12 KB | 402k IOPS | 319 µs | 4.82 GB/s | R819 従来パック（境界整合時） |
 | **8 KB** | **468k IOPS** | **274 µs** | **3.74 GB/s** | **R844 8 KB 整列パック（8,192 B = 4 KB × 2）** |
 
-- **異種マルチ GPU ノード（Node-B、既存リソース活用構成）**：**AMD Ryzen Threadripper PRO 3945WX（12 コア / 24 スレッド）＋ GIGABYTE MC62-G41-00（WRX80）＋ DDR4 128 GiB（実効 123 GiB・4/8 スロット）＋ RTX 3090（24 GB, PCIe x16）×2 ＋ Tesla V100-SXM2（16 GB, PCIe Gen3 x4 via OCuLink）×9（合計 VRAM 192 GB）＋ NVMe ×2（RAID0 7.3 TB）**。OS は Ubuntu Linux 6.17（カーネル引数 `pcie_aspm=off pci=pcie_bus_perf iommu=pt`）、熱保護として NVMe 65℃/58℃・GPU 83℃/75℃ の自動 `SIGSTOP`/`SIGCONT` 監視を備える。
+#### 2.2.2 異種マルチ GPU ＆ 単体 GPU PC（Node-B）
+
+**AMD Ryzen Threadripper PRO 3945WX（12 コア / 24 スレッド）＋ GIGABYTE MC62-G41-00（WRX80）＋ DDR4 128 GiB（実効 123 GiB・4/8 スロット）＋ RTX 3090（24 GB, PCIe x16）×2 ＋ Tesla V100-SXM2（16 GB, PCIe Gen3 x4 via OCuLink）×9（合計 VRAM 192 GB）＋ NVMe ×2（RAID0 7.3 TB）**。OS は Ubuntu Linux 6.17（カーネル引数 `pcie_aspm=off pci=pcie_bus_perf iommu=pt`）、熱保護として NVMe 65℃/58℃・GPU 83℃/75℃ の自動 `SIGSTOP`/`SIGCONT` 監視を備える。同一 PC 上で 11-GPU + DRAM 構成と RTX 3090 単体＋55 GB DRAM＋SSD 構成の双方を評価した。
 
 ---
 
 ## 3. システム設計と最適化手法（System Architecture & Optimizations）
 
-### 3.1 単一 UMA ノードの全体実行フロー（2-phase オーバーラップ＋区間 CUDA Graph＋ゼロコピー DMA）
+### Part A：単一 UMA ノード向け（ThinkStation PGX / GB10）
+
+#### 3.1 全体実行フロー（2-phase オーバーラップ＋区間 CUDA Graph＋ゼロコピー DMA）
 
 R822 の初期設計では各層で `lookup -> pass 0 -> [CPU I/O 直列待ち] -> pass 1 -> ffn_shexp` と実行し、全グラフの CUDA Graph が無効化されていた。R841〜R846 では以下の並列パイプラインへ再構成した：
 
@@ -85,7 +104,7 @@ flowchart LR
     F --> G["HC Post + 次層 Attention (CUDA Graph 区間)"]
 ```
 
-### 3.2 ユニット単位ストリーミングと学習不要 SVD スケッチ選択（R819〜R845）
+#### 3.2 ユニット単位ストリーミングと学習不要 SVD スケッチ選択（R819〜R845）
 
 各 expert の中間ニューロン $u \in \{0,\dots,2303\}$ について、`gate` 行・`up` 行・`down` 列を 1 つの連続レコードへまとめ、頻度順に並べたパックファイル `hot-LL.bin` を構築する。推論時は重みからオフライン計算した低ランク SVD スケッチ（ファイル rank 128、実行時 `rank=64` へ切出し）を用い、GPU 上で `ug_quantize_x` の int8 量子化入力を共有した `__dp4a` 版 `ug_project_dp4a` により
 
@@ -95,7 +114,7 @@ $$
 
 を高速推定して上位 $M$ 本を選択する。キャッシュ領域（`s.arena`）は `mmap` + `madvise(MADV_HUGEPAGE)`（2 MB ページ）+ `mlock` で確保し、GB10 の UMA 上で GPU がホストメモリを直接参照する。置換には GCLOCK（`ref_max=4`）を用い、高頻度コアユニット 225 万本（`core.bin`）は起動時にピン留めする。
 
-### 3.3 8 KB ページ完全整列 MXFP4-down パックとゼロコピー DMA（R844・R846）
+#### 3.3 8 KB ページ完全整列 MXFP4-down パックとゼロコピー DMA（R844・R846）
 
 従来の R819 パックでは 1 ユニットが `gate`（MXFP4, 2,720 B）+ `up`（MXFP4, 2,720 B）+ `down`（FP8 E4M3 5,120 B + 列 scale 1 B + パディング 15 B）= **10,576 B** であり、4 KB ページ境界を跨ぐため平均 3.5 ページ（約 14.3 KB）の I/O と中間バッファからの `memcpy` が必要だった。
 
@@ -104,13 +123,13 @@ R844（`repack_down_mxfp4_r844.py`）では `gate`/`up`（5,440 B）を無改変
 - **精度検証**：オフライン評価で全ユニット相対 L2 誤差は 2.77%（Q4_0 の 8.26% より大幅に高精度）、全 40 層変換時の `mean_rel_l2` は **0.0246〜0.0309**。専用カーネル `ug_down_mxfp4` の CPU 参照一致テスト（`test_down_mxfp4_r844.cu`）は `rel_l2 = 1.960e-7` で合格。
 - **I/O・メモリ効果**：パック総容量 **349 GiB → 270 GiB（−79 GiB）**、単発 `O_DIRECT` 読込量 **14.3 KB → 8.0 KB（−44%）**、同一 RAM 容量でのキャッシュ収容数 **+29%**（72 GiB で 879 万スロット）。ファイルオフセット・長さ・`s.arena` スロット先頭のすべてが 4 KB 整数倍となり、単発 miss を **`s.arena` へ直接 `O_DIRECT` DMA** するゼロコピー経路（`7.27 µs/read`、固定バッファ＋`memcpy` 比 26% 高速）を実現した。
 
-### 3.4 Engram Direct（R841）・2-phase オーバーラップ（R842）・区間 CUDA Graph（R843）
+#### 3.4 Engram Direct（R841）・2-phase オーバーラップ（R842）・区間 CUDA Graph（R843）
 
 - **Engram Direct（R841、`LLAMA_ENGRAM_DIRECT=1`）**：層 1・層 14 の `engram_embd`（計 64.5 GB）に対し、`set_input()` 時点で確定した行 ID 群を `/proc/self/maps` 経由で `O_DIRECT + io_uring`（QD=64）並列取得し、アプリ内 2-way キャッシュ（256 MB）へ保持する。`LLAMA_ENGRAM_DIRECT_VERIFY=64` にて元 mmap と 64 回全バイト一致を確認し、処理時間を **14〜15 ms → 0.45〜0.61 ms/token**（約 25〜32 倍高速化）へ短縮した。
 - **2-phase 共有 Expert オーバーラップ（R842、`LLAMA_UNIT_GPU_OVERLAP_SHEXP=1`）**：共有 expert（`ffn_shexp`）と routed expert の数学的独立性を利用し、`UNIT_MOE_BEGIN`（lookup + pass 0 + BG I/O 起動）→ `ffn_shexp` → `UNIT_MOE_END`（I/O 完了待ち + pass 1 合流）へ展開した。
 - **区間 CUDA Graph（R843、`GGML_CUDA_GRAPH_SEGMENTS=1`）**：`ggml-cuda.cu` で `GGML_OP_UNIT_MOE` ノードを境界に非 `UNIT_MOE` 区間を個別にキャプチャ／リプレイし、全ノード属性が 1 バイトでも変化すれば安全フォールバックする。外周ホスト時間は **34.6 ms → 13.6 ms（−21.0 ms/token）** に激減した。
 
-### 3.5 Router 重み比例 2 段階 `M_demand` と混合精度 GGUF（R843・R845）
+#### 3.5 Router 重み比例 2 段階 `M_demand` と混合精度 GGUF（R843・R845）
 
 - **Router 重み比例 2 段階 `M_demand`（R845、`LLAMA_UNIT_GPU_W_DEMAND=1`）**：キャッシュヒットは上位 $M=768$ 本すべてを計算しつつ、SSD ミスは Router 重み $w_p$ に比例配分する：
   $$
@@ -119,7 +138,9 @@ R844（`repack_down_mxfp4_r844.py`）では `gate`/`up`（5,440 B）を無改変
   均一 $D=256$（R841b: 7/9）では重要 expert の取りこぼしが生じたが、重み比例＋下限 $M_{\min}=64$ により同じ平均 SSD 読込予算のまま **9/9 全問正解** を回復した。
 - **サイズ実測に基づく混合精度 GGUF（R843、`gguf-r843-q4k-mix`）**：`attn_kv`（112 MB）・`attn_q_a`（278 MB）と境界 4 層（`blk.0, 1, 38, 39`）を **Q8_0** に維持し、帯域の 94.4% を占める中間 36 層の大行列 6 種のみ **Q4_K** 化した。
 
-### 3.6 異種マルチ GPU 向け Layer + Hot-Expert 配置・`int4` 対称 SVD スケッチ・DRAM Cold Unit-MoE（R781e・R850）
+### Part B：異種マルチ GPU PC 向け（Node-B：Threadripper PRO 3945WX + 11 GPU）
+
+#### 3.6 Layer + Hot-Expert 配置・`int4` 対称 SVD スケッチ・DRAM Cold Unit-MoE（R781e・R850）
 
 異種 GPU 混載マシン（2× RTX 3090 + 9× V100 PCIe Gen3 x4 + 123 GiB DRAM）では、TP のように毎層 AllReduce を行うと狭帯域 PCIe で深刻に停滞する。代わりに **層分割＋Hot Expert の VRAM 配置＋Cold Expert の Pinned DRAM 配置** を採用すると、GPU 境界を跨ぐ転送は 1 トークンあたり hidden vector（$5120 \times 2\text{ B} \approx 10\text{ KB}$）の point-to-point 送信のみで済む。この特性は単一ノード内だけでなく、大学研究室等で複数世代の異なる PC／GPU マシンを 10GbE・Thunderbolt・OCuLink で繋ぐ小規模異種クラスタ（2〜16 ノード）へもそのまま拡張可能である。
 
@@ -175,7 +196,7 @@ GB10 上で `nsys`（`--cuda-graph-trace=node`）により定常デコード 36 
 
 ### 5.3 アブレーションと陰性結果（Negative Results）
 
-実用システムの設計判断において、以下 8 件の陰性結果が明確な境界条件を与えた：
+#### 5.3.1 単一 UMA ノード（ThinkStation PGX / GB10）での陰性結果
 
 1. **単一 NVMe 先読みの逆効果（R826〜R835）**：ルーター予測精度は 1 層先 0.93 あるが、単一 NVMe では先読み I/O が本番 I/O とキュー競合を起こし、先読みなしが最速だった。
 2. **`||down||` ノルムによるスケッチ重み付け（R842）**：相対 L2 誤差差が `0.0005` に留まり不採用。
@@ -184,7 +205,11 @@ GB10 上で `nsys`（`--cuda-graph-trace=node`）により定常デコード 36 
 5. **Pass 1 における `atomicAdd` 競合（R847c）**：miss 1 本ごとのグローバル `atomicAdd`（`FAST_PASS1=1`）は L2 競合を招き `12.10 tok/s` へ低下。従来のブロック縮約（`R846a`, `14.59 tok/s`）が **+20.6% 高速**。
 6. **n-gram 投機デコードの不適合（R847b）**：受理率 26.0%・区間 CUDA Graph 再キャプチャ 451 回により `14.59 -> 13.37 tok/s` へ悪化。
 7. **公式版 DSpark 再蒸留と GB10 実推論ボトルネック（R849・R849a）**：`dspark_distill_r849.py` による 7.7 分の単一ノード蒸留（GPU 42.8 GB）で held-out `slot_top1` は **27.3% → 58.2%**、`mean_accepted` は **0.359 → 1.180** へ大幅改善した。しかし GB10 単体での実推論（`R849a`, `n_max=2`, 64 GB キャッシュ）は **12.04 tok/s（最高 14.95 tok/s）** に留まった。プロファイルにより原因を 3 点に完全特定した：(a) draft と verify が交互に走ることで区間 CUDA Graph が **1,666 回再キャプチャ＋6,259 回直接実行**（`R846a` は 73/211 回）された、(b) 3 トークン検証で層あたり SSD リードが **63 → 220 本（3.5 倍）** に増加した、(c) `unit_gpu` カーネルが $T=3$ 間で同一ユニットの LPDDR5X 重み読込を重複排除していない。
-8. **異種 11-GPU での CPU-Expert DSpark および低ランク `int8 r=16`（R817）**：11-GPU で DSpark の expert を CPU に逃がすと `14.86 tok/s` と純 AR（`20.05 tok/s`）より遅く、また `int8 r=16, K=256` は 76.59 tok/s に達する一方で品質ゲートに失敗した。
+
+#### 5.3.2 異種マルチ GPU PC（Node-B）での陰性結果
+
+8. **CPU-Expert DSpark および低ランク `int8 r=16`（R817）**：11-GPU で DSpark の expert を CPU に逃がすと `14.86 tok/s` と純 AR（`20.05 tok/s`）より遅く、また `int8 r=16, K=256` は 76.59 tok/s に達する一方で品質ゲートに失敗した。
+9. **OCuLink 混載環境での 128 ストリーム同時ピーク電力耐性（R850b）**：`R850b` は `1/4/16/64` ストリームで全問 PASS・安定動作したが、128 ストリーム同時処理の連続フル負荷時には特定ポートの V100 で `Xid 79 (GPU has fallen off the bus)` が再現した。異種 OCuLink 構成では電力上限・配線余裕を踏まえた運用並列度設計（例：64 ストリーム以下または電力制限併用）が重要である。
 
 ### 5.4 異種 11-GPU + DRAM（Node-B）および RTX 3090 単体 + DRAM + SSD の最終結果
 
@@ -232,7 +257,11 @@ v1 で実証した単一 RTX 3090（`R805`: 8.38 tok/s）は旧世代の CPU 駆
 
 ## 8. 結論（Conclusion）
 
-本研究では、既存ハードウェア資源の有効活用を目標に、510 GB 公式版 DeepSeek-V4.1-Flash-1017 を単一 117 GiB UMA ノード（NVIDIA GB10）、異種 11-GPU + DRAM ノード（2× RTX 3090 + 9× V100 PCIe Gen3 x4）、および単一 RTX 3090 + DRAM + SSD で実用駆動する推論システム **KISNnoichigeki** を設計・実装し、体系的に評価した。単一 GB10 では **3.3 tok/s → 14.59 tok/s 平均／16.63 tok/s 最高（9/9 正解、物理屋根線の 70〜80%）** を、異種 11-GPU + DRAM では **単一対話 20.05〜25.05 tok/s・64 ストリーム 61.64 tok/s（`R850b` +5.3%、品質 PASS）・128 ストリーム 66.54 tok/s** を、単一 RTX 3090 + SSD でも **8.38 tok/s 平均（10/10 正解）** を実証した。
+本研究では、既存ハードウェア資源の有効活用を目標に、510 GB 公式版 DeepSeek-V4.1-Flash-1017 を再学習なしで実用駆動する推論ランタイム **KISNnoichigeki** を設計・実装し、2 系統のローカル環境で体系的に評価した。
+
+**単一 UMA ワークステーション（Lenovo ThinkStation PGX 1 TB / NVIDIA GB10）** では、ユニット単位ストリーミング・8 KB ページ整列 MXFP4-down ゼロコピー DMA・Engram Direct・2-phase 共有 Expert オーバーラップ・区間 CUDA Graph・境界層 Q8_0 維持の協調設計により、純 AR 速度を **3.3 tok/s → 14.59 tok/s 平均／16.63 tok/s 最高（9/9 正解、物理屋根線の 70〜80%）** まで引き上げた。
+
+**異種マルチ GPU ＆ 単体 GPU PC（Threadripper PRO 3945WX + 2× RTX 3090 + 9× V100 PCIe Gen3 x4 + 128 GiB DDR4）** では、層＋Hot Expert 配置と `int4` 対称 SVD スケッチ＋DRAM Cold Unit-MoE により **単一対話 20.05〜25.05 tok/s・64 ストリーム 61.64 tok/s（`R850b` +5.3%、品質 PASS）・128 ストリーム 66.54 tok/s（`R781e`）** を、また同一 PC 上の **RTX 3090 単体＋55 GB DRAM＋SSD** でも **8.38 tok/s 平均（10/10 正解）** を実証した。
 
 ---
 
