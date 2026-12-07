@@ -11,18 +11,20 @@ This guide is written so that any engineer or student opening **KISNnoichigeki**
 1. **[`README.md`](../README.md) & [`docs/KISNnoichigeki_Poster.png`](KISNnoichigeki_Poster.png)** — High-level motivation (maximizing existing hardware), 4-stage pipeline, and verified benchmark numbers.
 2. **[`scripts/serve_gb10_webui.sh`](../scripts/serve_gb10_webui.sh) & [`scripts/serve_multigpu_webui.sh`](../scripts/serve_multigpu_webui.sh)** — The exact runtime entrypoints and every environment knob with units and safety invariants.
 3. **[`scripts/kisn_webui_proxy.py`](../scripts/kisn_webui_proxy.py)** — Smallest self-contained Python file (160 lines): Open WebUI tool-stripping and SSE streaming proxy.
-4. **Single-Node UMA Streaming (`patches/gb10/`)** — Read in chronological optimization order:
-   1. `apply_engram_direct_r841.py` — `O_DIRECT + io_uring` parallel loader for the 64.5 GB Engram table.
-   2. `apply_overlap_shexp_r842.py` — 2-phase split (`UNIT_MOE_BEGIN` → `ffn_shexp` → `UNIT_MOE_END`).
-   3. `apply_segment_graph_r843.py` — Segmented CUDA Graph capture/replay between `UNIT_MOE` boundaries.
-   4. `requant_mix_r843.py` — Sensitivity-aware Q4_K / Q8_0 mixed-precision GGUF converter.
-   5. `repack_down_mxfp4_r844.py` + `test_down_mxfp4_r844.cu` — 8,192 B (4 KB × 2) page-aligned MXFP4-down repacker and exact CUDA unit test.
-   6. `apply_r845_wdemand.py` + `unit_gpu_r845.cu` — Router-weight-proportional `M_demand`, `__dp4a` sketch projection, and zero-copy DMA runtime.
+4. **Single-Node UMA Streaming (`patches/gb10/`)** — Read in chronological build/optimization order:
+   1. `apply_unit_gpu_r822.py` + `unit-gpu-r822.cuh` — Registers `GGML_OP_UNIT_MOE` in `ggml`/`llama.cpp` (base hook).
+   2. `convert_official_r819.py` + `build_mxfp4_pack_r819.py` + `build_sketches_r823.py` — Offline GGUF, unit-pack, and rank-128 SVD sketch builders.
+   3. `apply_engram_direct_r841.py` — `O_DIRECT + io_uring` parallel loader for the 64.5 GB Engram table.
+   4. `apply_overlap_shexp_r842.py` — 2-phase split (`UNIT_MOE_BEGIN` → `ffn_shexp` → `UNIT_MOE_END`).
+   5. `apply_segment_graph_r843.py` — Segmented CUDA Graph capture/replay between `UNIT_MOE` boundaries.
+   6. `requant_mix_r843.py` — Sensitivity-aware Q4_K / Q8_0 mixed-precision GGUF converter.
+   7. `repack_down_mxfp4_r844.py` + `test_down_mxfp4_r844.cu` — 8,192 B (4 KB × 2) page-aligned MXFP4-down repacker and exact CUDA unit test.
+   8. `apply_r845_wdemand.py` + `unit_gpu_r845.cu` — Router-weight-proportional `M_demand`, `__dp4a` sketch projection, and zero-copy DMA runtime (`scripts/build_gb10_r845.sh` automates steps 1, 3, 4, 5, 8).
 5. **Heterogeneous Multi-GPU + DRAM (`patches/multi_gpu/`)**:
    1. `gen_cold_inv_r850.py` — Builds the `[n_layer, 512]` inverse expert table for DRAM-resident cold experts.
    2. `test_unit_moe_int4_r850.cu` — Standalone CPU-vs-GPU unit test (`rel_l2 = 2.336e-7`) for the `int4` symmetric SVD sketch (`__vsub4 + __dp4a`).
    3. `unit_moe_r850.cu` — Full multi-GPU VRAM + DRAM cold unit-MoE CUDA engine.
-6. **Speculative Distillation (`scripts/dspark_distill_r849.py`)** — Single-node parallel block drafter distillation & GGUF exporter.
+6. **Speculative Distillation (`scripts/dspark_*.py`, `dspark_dump_r768.cpp`)** — Complete DSpark parallel block drafter suite: teacher hidden-state/logit dumper (`dspark_dump_r768.cpp`), PyTorch differentiable model (`dspark_torch_r768.py`), dataset loader (`dspark_data_r768.py`), evaluator (`dspark_eval_r768.py`), official MTP exporter (`deepseek41_dspark_export_official_r830.py`), and end-to-end distillation driver (`dspark_distill_r849.py`).
 
 ---
 

@@ -73,12 +73,13 @@ Start with **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** for a newcomer-friendl
 - [`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md) — Human-readable codebase map, glossary, data flow, and verification checklist.
 - [`docs/REPRODUCTION_GB10.md`](docs/REPRODUCTION_GB10.md) — End-to-end GB10 build, 8 KB MXFP4-down repacking, benchmarking, and Open WebUI guide.
 - [`paper/KISNnoichigeki_Paper.md`](paper/KISNnoichigeki_Paper.md) — Full technical paper (Japanese + English Abstract, `nsys` roofline, heterogeneous multi-GPU analysis, negative results, related work vs. PHOTON / PowerInfer-2 / Strata / vLLM).
-- [`patches/gb10/`](patches/gb10/) — Opt-in single-node UMA streaming patches, CUDA engine (`unit_gpu_r845.cu`), 8 KB repacker, mixed-precision requantizer, and standalone unit test (`test_down_mxfp4_r844.cu`, `rel_l2 = 1.960e-7`).
-- [`patches/multi_gpu/`](patches/multi_gpu/) — Heterogeneous multi-GPU `int4`-sketch VRAM + DRAM cold Unit-MoE kernel (`unit_moe_r850.cu`), cold inverse map generator (`gen_cold_inv_r850.py`), and standalone unit test (`test_unit_moe_int4_r850.cu`, `rel_l2 = 2.336e-7`).
+- [`patches/gb10/`](patches/gb10/) — Complete single-node UMA streaming patch chain (`R822` base hook + header, offline GGUF/pack/SVD-sketch builders `R819`/`R823`, `R841`–`R845` optimizations, 8 KB repacker, mixed-precision requantizer, `unit_gpu_r845.cu`, and standalone unit test `test_down_mxfp4_r844.cu`, `rel_l2 = 1.960e-7`).
+- [`patches/multi_gpu/`](patches/multi_gpu/) — Heterogeneous multi-GPU `int4`-sketch VRAM + DRAM cold Unit-MoE kernel (`unit_moe_r850.cu`), cold inverse map generator (`gen_cold_inv_r850.py`), and standalone unit test (`test_unit_moe_int4_r850.cu`, `rel_l2 = 2.336e-7`). *(Base multi-GPU Strata host-cold hook & header will be added alongside the final 128-stream validation.)*
+- [`scripts/build_gb10_r845.sh`](scripts/build_gb10_r845.sh) — One-shot GB10 patch-and-build script (`R822 -> R841 -> R842 -> R843 -> R845`).
 - [`scripts/serve_gb10_webui.sh`](scripts/serve_gb10_webui.sh) — Verified `R846a` GB10 server launcher (swap-free memory guard).
 - [`scripts/serve_multigpu_webui.sh`](scripts/serve_multigpu_webui.sh) — Verified heterogeneous multi-GPU + DRAM server launcher (`USE_UNIT_MOE=0` pure AR / `USE_UNIT_MOE=1` `R850b` `int4` Unit-MoE).
 - [`scripts/kisn_webui_proxy.py`](scripts/kisn_webui_proxy.py) — Lightweight OpenAI-compatible proxy for Open WebUI (strips auto-injected built-in `tools` and optionally sets `enable_thinking=False`).
-- [`scripts/dspark_distill_r849.py`](scripts/dspark_distill_r849.py) — Single-node DSpark parallel block drafter distillation & GGUF exporter.
+- [`scripts/dspark_distill_r849.py`](scripts/dspark_distill_r849.py) & `scripts/dspark_*` — Complete single-node DSpark distillation suite (`dspark_torch_r768.py`, `dspark_data_r768.py`, `dspark_dump_r768.cpp`, `dspark_eval_r768.py`, `deepseek41_dspark_export_official_r830.py`).
 
 ---
 

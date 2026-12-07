@@ -6,35 +6,66 @@ This guide walks through reproducing the **R846a** configuration (**14.59 tok/s 
 
 - Hardware: NVIDIA GB10 (CC 12.1a), 117 GiB UMA, NVMe SSD with >= 600 GiB free during conversion (final footprint ~420 GiB after 8 KB repacking).
 - Software: CUDA Toolkit 12.8+, `liburing-dev`, Python 3.10+ (`numpy`, `gguf`), CMake + Ninja, Docker (for Open WebUI).
-- Base `llama.cpp` tree supporting DeepSeek-V4.1 (`GGML_OP_UNIT_MOE` base).
+- Base `llama.cpp` tree supporting DeepSeek-V4.1 (`src/models/deepseek41.cpp`).
 
 > **Swap-Free Memory Safety Rule**: On swap-free 117 GiB nodes, keep `MemAvailable >= 20 GiB`. With the 8 KB MXFP4-down pack, `UNIT_CACHE_GB=72` stores 8.79M units while maintaining ~24 GiB free RAM.
 
 ---
 
-## Step 1: Apply Opt-In Patches & Build
+## Step 1: Apply Opt-In Patches (`R822 -> R845`) & Build
+
+You can run the all-in-one build script [`scripts/build_gb10_r845.sh`](../scripts/build_gb10_r845.sh):
 
 ```bash
 export KISN_WORKDIR=/path/to/deepseek41-work
-export LLAMA_SRC=$KISN_WORKDIR/src-kisn
+KISN_LLAMA_SRC=/path/to/llama.cpp-deepseek41 \
+KISN_BUILD_DIR="$KISN_WORKDIR/build-r845" \
+CUDA_ARCH=121a \
+CUDATOOLKIT_ROOT=/usr/local/cuda-13.0 \
+  bash scripts/build_gb10_r845.sh
+```
 
-# 1. Apply Engram Direct (O_DIRECT + io_uring + 2-way cache)
+Or apply each stage step by step:
+
+```bash
+export LLAMA_SRC=/path/to/llama.cpp-deepseek41
+
+# 1. Base R822 unit_gpu op registration + header
+cp patches/gb10/unit-gpu-r822.cuh "$LLAMA_SRC/ggml/src/ggml-cuda/unit-gpu-r822.cuh"
+python3 patches/gb10/apply_unit_gpu_r822.py "$LLAMA_SRC"
+
+# 2. Engram Direct (O_DIRECT + io_uring + 2-way cache)
 python3 patches/gb10/apply_engram_direct_r841.py "$LLAMA_SRC"
 
-# 2. Apply 2-phase shared-expert overlap (UNIT_MOE_BEGIN -> ffn_shexp -> UNIT_MOE_END)
+# 3. 2-phase shared-expert overlap (UNIT_MOE_BEGIN -> ffn_shexp -> UNIT_MOE_END)
 python3 patches/gb10/apply_overlap_shexp_r842.py "$LLAMA_SRC"
 
-# 3. Apply Segmented CUDA Graph capture/replay
+# 4. Segmented CUDA Graph capture/replay
 python3 patches/gb10/apply_segment_graph_r843.py "$LLAMA_SRC"
 
-# 4. Install unit_gpu kernel and router-weight-proportional M_demand wiring
-cp patches/gb10/unit_gpu_r845.cu "$LLAMA_SRC/ggml/src/ggml-cuda/unit-gpu.cu"
+# 5. Router-weight-proportional M_demand + 8 KB zero-copy DMA kernel
 python3 patches/gb10/apply_r845_wdemand.py "$LLAMA_SRC"
+cp patches/gb10/unit_gpu_r845.cu "$LLAMA_SRC/ggml/src/ggml-cuda/unit-gpu-r822.cu"
 
-# 5. Build with CUDA Graphs + liburing enabled
-cmake -S "$LLAMA_SRC" -B "$KISN_WORKDIR/build-kisn" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON -DGGML_CUDA_GRAPHS=ON
-cmake --build "$KISN_WORKDIR/build-kisn" --target llama-server -j
+# 6. Build with liburing + CUDA
+cmake -S "$LLAMA_SRC" -B "$KISN_WORKDIR/build-r845" \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_CUDA=ON \
+  -DCMAKE_CUDA_ARCHITECTURES=121a -DGGML_NATIVE=ON \
+  -DCMAKE_CXX_STANDARD_LIBRARIES=-luring -DCMAKE_CUDA_STANDARD_LIBRARIES=-luring
+cmake --build "$KISN_WORKDIR/build-r845" --target llama-server llama-cli -j
+```
+
+## Step 2: Offline Data Preparation (GGUF, Unit Pack, SVD Sketches)
+
+If starting from official DeepSeek-V4.1-Flash-1017 safetensors:
+
+```bash
+# 1. Convert official safetensors -> 44-shard GGUF (expert holes for unit-pack runtime)
+python3 patches/gb10/convert_official_r819.py "$OFFICIAL_DIR" "$KISN_WORKDIR/gguf" --expert-holes
+
+# 2. Build initial per-layer unit pack + SVD rank-128 sketches
+python3 patches/gb10/build_mxfp4_pack_r819.py "$OFFICIAL_DIR" "$ORDER_PACK_DIR" "$KISN_WORKDIR/pack"
+python3 patches/gb10/build_sketches_r823.py "$OFFICIAL_DIR" "$KISN_WORKDIR/sketch"
 ```
 
 ## Step 2: Unit-Test the 8 KB MXFP4-Down Kernel (Before Full Model)
