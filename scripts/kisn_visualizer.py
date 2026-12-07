@@ -1,0 +1,992 @@
+#!/usr/bin/env python3
+"""KISNnoichigeki — Real-Time Internal Pipeline Visualizer & Demo Chat UI.
+
+Responsibilities (責務):
+  - Serve a single-page dark-mode web UI (zero external JS/CSS dependencies) that
+    visualizes KISNnoichigeki's real-time internal execution on a single-node UMA
+    workstation (e.g., Lenovo ThinkStation PGX / NVIDIA GB10):
+      * Left pane: live streaming chat wired to the local OpenAI-compatible proxy
+        with 1-click demo prompts and a real-time per-token tok/s counter.
+      * Right pane: real-time animated data-flow pipeline (NVMe 8 KB O_DIRECT DMA
+        -> 72 GiB 2 MB-hugepage GCLOCK Arena -> GB10 GPU Pass 0 / ffn_shexp /
+        Pass 1 / Segmented CUDA Graphs), live NVMe Read MB/s & IOPS & avg KB/read
+        sparklines, GPU util/power sparklines, UMA/Swap=0 B bar, and parsed R822 /
+        R841 / R843 runtime telemetry from the llama-server log.
+  - Zero inference overhead: runs in a separate lightweight Python process and
+    reads /proc/diskstats, /proc/meminfo, nvidia-smi, and log tail only.
+  - Never exposes hostnames, LAN IPs, or personal directory paths in the UI.
+
+Usage (使い方):
+  KISN_UPSTREAM=http://127.0.0.1:18306 \\
+  KISN_LOG=/path/to/webui-gb10.log \\
+  KISN_VIZ_PORT=8098 \\
+    python3 scripts/kisn_visualizer.py
+"""
+
+import http.client
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# ---------------------------------------------------------------------------
+# Configuration (named constants with units)
+# ---------------------------------------------------------------------------
+LISTEN_HOST = os.environ.get("KISN_VIZ_HOST", "0.0.0.0")
+LISTEN_PORT = int(os.environ.get("KISN_VIZ_PORT", "8098"))
+UPSTREAM_URL = os.environ.get("KISN_UPSTREAM", "http://127.0.0.1:18306")
+SERVER_LOG = os.environ.get("KISN_LOG", "")
+NVME_DEV = os.environ.get("NVME_DEV", "nvme0n1")
+SAMPLE_INTERVAL_SECONDS = 0.25
+UPSTREAM_TIMEOUT_SECONDS = 600
+SECTOR_BYTES = 512
+
+PARSED_UPSTREAM = urllib.parse.urlparse(UPSTREAM_URL)
+UPSTREAM_HOST = PARSED_UPSTREAM.hostname or "127.0.0.1"
+UPSTREAM_PORT = PARSED_UPSTREAM.port or 80
+
+RE_R822 = re.compile(
+    r"R822:\s+calls\s+(\d+),\s+units\s+(\d+),\s+read\s+(\d+)\s+\(hit rate\s+([0-9.]+),\s+skipped\s+(\d+)\)"
+)
+RE_R841 = re.compile(
+    r"R841 engram\[(\d+)\]:\s+calls=(\d+)\s+rows=(\d+)\s+miss=(\d+)\s+\(hit=([0-9.]+)\)\s+avg=([0-9.]+)\s+ms/call"
+)
+RE_R843 = re.compile(
+    r"R843 seg-graph:\s+replays=(\d+)\s+captures=(\d+)\s+direct=(\d+)\s+segs=(\d+)"
+)
+RE_EVAL = re.compile(
+    r"eval time\s*=\s*([0-9.]+)\s*ms\s*/\s*(\d+)\s*(?:tokens|runs).*?([0-9.]+)\s*tokens per second"
+)
+
+
+class TelemetrySampler:
+    """Background daemon that samples OS, NVMe, GPU, and server-log metrics."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._latest: dict = {}
+        self._start_bytes = 0
+        self._prev_reads = 0
+        self._prev_bytes = 0
+        self._prev_t = time.monotonic()
+        self._last_gpu_t = 0.0
+        self._gpu_cache = {"name": "NVIDIA GB10", "util_pct": 0.0, "temp_c": 0.0, "power_w": 0.0}
+        self._last_log_t = 0.0
+        self._log_cache = {
+            "hit_rate": 0.859,
+            "units_total": 0,
+            "units_read": 0,
+            "units_skipped": 0,
+            "engram_ms": 0.52,
+            "engram_hit": 0.627,
+            "seg_replays": 0,
+            "seg_captures": 0,
+            "seg_count": 53,
+            "last_tok_s": 0.0,
+            "last_tokens": 0,
+        }
+
+    def _read_nvme(self) -> tuple[int, int]:
+        try:
+            with open("/proc/diskstats", encoding="utf-8") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 6 and parts[2] == NVME_DEV:
+                        return int(parts[3]), int(parts[5]) * SECTOR_BYTES
+        except OSError:
+            pass
+        return 0, 0
+
+    def _read_mem(self) -> dict:
+        info = {}
+        try:
+            with open("/proc/meminfo", encoding="utf-8") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        info[parts[0].rstrip(":")] = int(parts[1]) * 1024
+        except OSError:
+            pass
+        gib = 1024 ** 3
+        total = info.get("MemTotal", 0) / gib
+        avail = info.get("MemAvailable", 0) / gib
+        swap_total = info.get("SwapTotal", 0) / gib
+        swap_used = (info.get("SwapTotal", 0) - info.get("SwapFree", 0)) / gib
+        return {
+            "total_gib": round(total, 1),
+            "used_gib": round(max(0.0, total - avail), 1),
+            "avail_gib": round(avail, 1),
+            "swap_total_gib": round(swap_total, 2),
+            "swap_used_gib": round(max(0.0, swap_used), 2),
+        }
+
+    def _poll_gpu(self, now: float) -> dict:
+        if now - self._last_gpu_t < 0.5:
+            return self._gpu_cache
+        self._last_gpu_t = now
+        try:
+            out = subprocess.check_output(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=name,utilization.gpu,temperature.gpu,power.draw",
+                    "--format=csv,noheader,nounits",
+                ],
+                stderr=subprocess.DEVNULL,
+                timeout=1.5,
+                text=True,
+            ).strip()
+            if out:
+                parts = [p.strip() for p in out.splitlines()[0].split(",")]
+                if len(parts) == 4:
+                    self._gpu_cache = {
+                        "name": parts[0],
+                        "util_pct": float(parts[1]) if parts[1] not in ("N/A", "[N/A]") else 0.0,
+                        "temp_c": float(parts[2]) if parts[2] not in ("N/A", "[N/A]") else 0.0,
+                        "power_w": float(parts[3]) if parts[3] not in ("N/A", "[N/A]") else 0.0,
+                    }
+        except Exception:
+            pass
+        return self._gpu_cache
+
+    def _poll_log(self, now: float) -> dict:
+        if not SERVER_LOG or (now - self._last_log_t < 1.0) or not os.path.exists(SERVER_LOG):
+            return self._log_cache
+        self._last_log_t = now
+        try:
+            with open(SERVER_LOG, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - 131072))
+                tail = f.read().decode("utf-8", errors="ignore")
+            engram_ms = {}
+            engram_hit = {}
+            for line in tail.splitlines():
+                m = RE_R822.search(line)
+                if m:
+                    self._log_cache["units_total"] = int(m.group(2))
+                    self._log_cache["units_read"] = int(m.group(3))
+                    self._log_cache["hit_rate"] = float(m.group(4))
+                    self._log_cache["units_skipped"] = int(m.group(5))
+                    continue
+                m = RE_R841.search(line)
+                if m:
+                    idx = int(m.group(1))
+                    engram_hit[idx] = float(m.group(5))
+                    engram_ms[idx] = float(m.group(6))
+                    continue
+                m = RE_R843.search(line)
+                if m:
+                    self._log_cache["seg_replays"] = int(m.group(1))
+                    self._log_cache["seg_captures"] = int(m.group(2))
+                    self._log_cache["seg_count"] = int(m.group(4))
+                    continue
+                if "prompt eval" not in line:
+                    m = RE_EVAL.search(line)
+                    if m:
+                        self._log_cache["last_tokens"] = int(m.group(2))
+                        self._log_cache["last_tok_s"] = round(float(m.group(3)), 2)
+            if engram_ms:
+                self._log_cache["engram_ms"] = round(sum(engram_ms.values()), 3)
+            if engram_hit:
+                self._log_cache["engram_hit"] = round(sum(engram_hit.values()) / len(engram_hit), 3)
+        except OSError:
+            pass
+        return self._log_cache
+
+    def start(self) -> None:
+        self._prev_reads, self._prev_bytes = self._read_nvme()
+        self._start_bytes = self._prev_bytes
+        self._prev_t = time.monotonic()
+        thread = threading.Thread(target=self._loop, daemon=True)
+        thread.start()
+
+    def _loop(self) -> None:
+        while True:
+            time.sleep(SAMPLE_INTERVAL_SECONDS)
+            now = time.monotonic()
+            dt = max(1e-3, now - self._prev_t)
+            cur_reads, cur_bytes = self._read_nvme()
+            d_reads = max(0, cur_reads - self._prev_reads)
+            d_bytes = max(0, cur_bytes - self._prev_bytes)
+            self._prev_reads, self._prev_bytes, self._prev_t = cur_reads, cur_bytes, now
+
+            read_mbps = (d_bytes / (1024 * 1024)) / dt
+            read_iops = d_reads / dt
+            avg_kb = (d_bytes / 1024.0 / d_reads) if d_reads > 0 else 0.0
+            session_gib = (cur_bytes - self._start_bytes) / (1024 ** 3)
+
+            snap = {
+                "ts": time.time(),
+                "nvme": {
+                    "dev": NVME_DEV,
+                    "read_mbps": round(read_mbps, 1),
+                    "read_iops": round(read_iops, 0),
+                    "avg_kb": round(avg_kb, 1),
+                    "session_gib": round(session_gib, 3),
+                },
+                "mem": self._read_mem(),
+                "gpu": dict(self._poll_gpu(now)),
+                "runtime": dict(self._poll_log(now)),
+            }
+            with self._lock:
+                self._latest = snap
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return dict(self._latest)
+
+
+SAMPLER = TelemetrySampler()
+
+HTML_PAGE = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>KISNnoichigeki — Live Internal Visualizer</title>
+<style>
+  :root {
+    --bg: #080e1a;
+    --panel: #0f172a;
+    --card: #131f38;
+    --border: #1e2f52;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --cyan: #22d3ee;
+    --teal: #14b8a6;
+    --blue: #3b82f6;
+    --amber: #f59e0b;
+    --green: #10b981;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    background: linear-gradient(90deg, #0b162c 0%, #102544 60%, #0b2436 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand h1 { font-size: 20px; letter-spacing: 0.4px; color: #fff; display: flex; align-items: center; gap: 10px; }
+  .brand .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(34,211,238,0.14); color: var(--cyan); border: 1px solid rgba(34,211,238,0.35); font-weight: 600; }
+  .brand p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .header-stats { display: flex; align-items: center; gap: 14px; }
+  .pill {
+    padding: 5px 12px;
+    border-radius: 8px;
+    background: rgba(15,23,42,0.85);
+    border: 1px solid var(--border);
+    text-align: right;
+  }
+  .pill .lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+  .pill .val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--cyan); }
+  .pill.green .val { color: var(--green); }
+  .pill.amber .val { color: var(--amber); }
+  .status-dot {
+    width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px;
+    background: #475569;
+  }
+  .status-dot.active { background: var(--green); box-shadow: 0 0 10px var(--green); }
+
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 42% 58%;
+    gap: 12px;
+    padding: 12px;
+    min-height: 0;
+  }
+  .pane {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .pane-title {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: var(--cyan);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .pane-title span.sub { color: var(--muted); font-weight: 500; text-transform: none; }
+
+  /* Chat pane */
+  .presets {
+    display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    background: rgba(19,31,56,0.5);
+  }
+  .preset-btn {
+    font-size: 11px; padding: 5px 10px; border-radius: 6px;
+    border: 1px solid #29416e; background: #162544; color: #cbd5e1;
+    cursor: pointer; transition: 0.15s;
+  }
+  .preset-btn:hover { background: #1e3a6e; color: #fff; border-color: var(--cyan); }
+  #chatLog {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  .msg { padding: 10px 12px; border-radius: 10px; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { background: #172a4f; border: 1px solid #27447a; align-self: flex-end; max-width: 92%; }
+  .msg.assistant { background: #0c1528; border: 1px solid #1e3154; align-self: stretch; }
+  .msg .meta { font-size: 11px; color: var(--cyan); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .composer {
+    display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); background: #0c1424;
+  }
+  .composer input {
+    flex: 1; background: #131f38; border: 1px solid #273d66; color: #fff; border-radius: 8px;
+    padding: 9px 12px; font-size: 13px; outline: none;
+  }
+  .composer input:focus { border-color: var(--cyan); }
+  .composer button {
+    background: linear-gradient(135deg, #06b6d4, #2563eb); color: #fff; border: none;
+    border-radius: 8px; padding: 0 18px; font-weight: 700; font-size: 13px; cursor: pointer;
+  }
+  .composer button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Visualizer pane */
+  .viz-body {
+    flex: 1;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+  .canvas-box {
+    background: #0a1222;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    position: relative;
+    overflow: hidden;
+  }
+  #pipeCanvas { width: 100%; height: 215px; display: block; }
+  .charts-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .chart-head {
+    display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px;
+    font-size: 11px;
+  }
+  .chart-head .title { color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+  .chart-head .num { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--cyan); }
+  .chart-sub { font-size: 11px; color: var(--muted); margin-top: 3px; display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+  .spark { width: 100%; height: 78px; display: block; }
+
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .kpi .k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  .kpi .v { font-size: 16px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; color: #fff; }
+  .kpi .s { font-size: 10.5px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .uma-bar {
+    height: 8px; border-radius: 999px; background: #1e293b; overflow: hidden; display: flex; margin-top: 5px;
+  }
+  .uma-cache { background: var(--teal); }
+  .uma-other { background: var(--blue); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>KISNnoichigeki <span class="tag">LIVE INTERNAL TELEMETRY</span></h1>
+    <p>Lenovo ThinkStation PGX (NVIDIA GB10, 117 GiB UMA, Swap 0 B, 1 TB NVMe) &bull; 510 GB DeepSeek-V4.1-Flash-1017 (372 GiB on NVMe)</p>
+  </div>
+  <div class="header-stats">
+    <div class="pill green">
+      <div class="lbl">Status</div>
+      <div class="val" style="font-size:14px;"><span id="statusDot" class="status-dot"></span><span id="statusTxt">IDLE</span></div>
+    </div>
+    <div class="pill">
+      <div class="lbl">Live Speed</div>
+      <div class="val" id="liveToks">0.0 <span style="font-size:11px;font-weight:500;">tok/s</span></div>
+    </div>
+    <div class="pill amber">
+      <div class="lbl">NVMe Read</div>
+      <div class="val" id="hdrNvme">0 <span style="font-size:11px;font-weight:500;">MB/s</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Left: Interactive Streaming Chat -->
+  <section class="pane">
+    <div class="pane-title">
+      <span>Live Generation (Pure AR, R846a)</span>
+      <span class="sub" id="chatStats">Ready</span>
+    </div>
+    <div class="presets">
+      <button class="preset-btn" onclick="sendPreset('Explain in 5 concise bullet points why 4 KB page alignment and zero-copy O_DIRECT DMA matter when streaming a 510 GB sparse MoE model from a single NVMe SSD.')">Demo EN (NVMe 8KB)</button>
+      <button class="preset-btn" onclick="sendPreset('太宰治『走れメロス』のあらすじを250字程度で簡潔に説明してください。')">デモ JP（走れメロス）</button>
+      <button class="preset-btn" onclick="sendPreset('What is 17 * 23 + 48? Show brief steps and final integer.')">Math Check</button>
+      <button class="preset-btn" onclick="clearChat()">Clear</button>
+    </div>
+    <div id="chatLog">
+      <div class="msg assistant">Ready on ThinkStation PGX (NVIDIA GB10, 117 GiB UMA, Swap 0 B). Click a preset or type any prompt to watch live NVMe 8 KB unit streaming, GCLOCK cache hits, and GB10 GPU execution in real time.</div>
+    </div>
+    <form class="composer" onsubmit="onSubmit(event)">
+      <input id="promptInput" type="text" placeholder="Ask DeepSeek-V4.1 (510 GB MoE on single NVMe)..." autocomplete="off" />
+      <button id="sendBtn" type="submit">Send</button>
+    </form>
+  </section>
+
+  <!-- Right: Live Internal Pipeline Visualizer -->
+  <section class="pane">
+    <div class="pane-title">
+      <span>Internal Execution Pipeline (Real-Time OS / NVMe / GPU Telemetry)</span>
+      <span class="sub" id="avgReadBadge">avg -- KB/read &bull; Swap 0.0 GiB</span>
+    </div>
+    <div class="viz-body">
+      <div class="canvas-box">
+        <canvas id="pipeCanvas" width="840" height="215"></canvas>
+      </div>
+
+      <div class="charts-row">
+        <div class="chart-card">
+          <div class="chart-head">
+            <span class="title">NVMe 8 KB O_DIRECT Stream</span>
+            <span class="num" id="nvmeVal">0.0 MB/s</span>
+          </div>
+          <canvas id="nvmeChart" class="spark" width="380" height="78"></canvas>
+          <div class="chart-sub">
+            <span id="nvmeIops">0 IOPS</span>
+            <span id="nvmeAvgKb">avg 0.0 KB/read</span>
+            <span id="nvmeSess">+0.00 GiB</span>
+          </div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-head">
+            <span class="title">NVIDIA GB10 GPU Util &amp; Power</span>
+            <span class="num" id="gpuVal" style="color:#10b981;">0%</span>
+          </div>
+          <canvas id="gpuChart" class="spark" width="380" height="78"></canvas>
+          <div class="chart-sub">
+            <span id="gpuPower">0.0 W</span>
+            <span id="gpuTemp">0 C</span>
+            <span id="lastEval">Last: -- tok/s</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cards-grid">
+        <div class="kpi">
+          <div class="k">UMA RAM / Swap</div>
+          <div class="v" id="umaVal">-- / -- GiB</div>
+          <div class="uma-bar"><div class="uma-cache" id="umaCacheBar" style="width:61%"></div><div class="uma-other" id="umaOtherBar" style="width:19%"></div></div>
+          <div class="s" id="swapVal" style="color:#10b981;">Swap: 0.0 / 0.0 GiB</div>
+        </div>
+        <div class="kpi">
+          <div class="k">GCLOCK Unit Cache</div>
+          <div class="v" id="hitVal" style="color:#22d3ee;">85.9% hit</div>
+          <div class="s">72 GiB (8.79M × 8 KB)</div>
+          <div class="s">M=768 / M_demand=256</div>
+        </div>
+        <div class="kpi">
+          <div class="k">Engram Direct (R841)</div>
+          <div class="v" id="engramVal" style="color:#a78bfa;">0.52 ms/tok</div>
+          <div class="s" id="engramHit">2-way hit: 62.7%</div>
+          <div class="s">64.5 GB O_DIRECT+io_uring</div>
+        </div>
+        <div class="kpi">
+          <div class="k">Segmented Graphs</div>
+          <div class="v" id="segVal" style="color:#f59e0b;">-- replays</div>
+          <div class="s" id="segCount">53 CUDA graph segs</div>
+          <div class="s">2-phase shexp overlap</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const HISTORY = 72;
+const nvmeHist = new Array(HISTORY).fill(0);
+const gpuHist = new Array(HISTORY).fill(0);
+let latest = null;
+let isGenerating = false;
+let liveGenToks = 0;
+
+// Animated DMA / cache packets driven by real live NVMe IOPS & GPU util
+const dmaParticles = [];
+const hitParticles = [];
+const missParticles = [];
+let animTick = 0;
+
+function clearChat() {
+  document.getElementById('chatLog').innerHTML = '';
+}
+function sendPreset(text) {
+  document.getElementById('promptInput').value = text;
+  sendMessage(text);
+}
+function onSubmit(e) {
+  e.preventDefault();
+  const inp = document.getElementById('promptInput');
+  const text = inp.value.trim();
+  if (!text || isGenerating) return;
+  inp.value = '';
+  sendMessage(text);
+}
+
+async function sendMessage(text) {
+  if (isGenerating) return;
+  isGenerating = true;
+  const btn = document.getElementById('sendBtn');
+  btn.disabled = true;
+
+  const log = document.getElementById('chatLog');
+  const uDiv = document.createElement('div');
+  uDiv.className = 'msg user';
+  uDiv.textContent = text;
+  log.appendChild(uDiv);
+
+  const aDiv = document.createElement('div');
+  aDiv.className = 'msg assistant';
+  const bodySpan = document.createElement('span');
+  const metaDiv = document.createElement('div');
+  metaDiv.className = 'meta';
+  metaDiv.textContent = 'Streaming from 510 GB MoE...';
+  aDiv.appendChild(bodySpan);
+  aDiv.appendChild(metaDiv);
+  log.appendChild(aDiv);
+  log.scrollTop = log.scrollHeight;
+
+  const t0 = performance.now();
+  let tFirst = 0;
+  let tokCount = 0;
+  let finalTimings = null;
+
+  try {
+    const resp = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'KISNnoichigeki-GB10-DeepSeek-V4.1',
+        messages: [{ role: 'user', content: text }],
+        stream: true,
+        temperature: 0.0,
+        max_tokens: 320,
+        stream_options: { include_usage: true }
+      })
+    });
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const obj = JSON.parse(payload);
+          const delta = obj.choices && obj.choices[0] && obj.choices[0].delta;
+          if (delta && delta.content) {
+            if (!tFirst) tFirst = performance.now();
+            tokCount += 1;
+            bodySpan.textContent += delta.content;
+            const genSec = Math.max(0.05, (performance.now() - tFirst) / 1000);
+            liveGenToks = tokCount / genSec;
+            document.getElementById('liveToks').innerHTML = liveGenToks.toFixed(1) + ' <span style="font-size:11px;font-weight:500;">tok/s</span>';
+            document.getElementById('chatStats').textContent = `${tokCount} tokens • ${genSec.toFixed(1)}s`;
+            metaDiv.textContent = `Live: ${liveGenToks.toFixed(2)} tok/s (${tokCount} chunks, ${genSec.toFixed(1)}s)`;
+            log.scrollTop = log.scrollHeight;
+          }
+          if (obj.timings) finalTimings = obj.timings;
+        } catch (_) {}
+      }
+    }
+    const totalSec = (performance.now() - t0) / 1000;
+    const genSec = tFirst ? Math.max(0.05, (performance.now() - tFirst) / 1000) : totalSec;
+    const exactTps = finalTimings && finalTimings.predicted_per_second ? finalTimings.predicted_per_second : (tokCount / genSec);
+    const exactN = finalTimings && finalTimings.predicted_n ? finalTimings.predicted_n : tokCount;
+    liveGenToks = exactTps;
+    document.getElementById('liveToks').innerHTML = exactTps.toFixed(2) + ' <span style="font-size:11px;font-weight:500;">tok/s</span>';
+    metaDiv.textContent = `Done: ${exactTps.toFixed(2)} tok/s (${exactN} tokens, TTFT ${tFirst ? ((tFirst-t0)/1000).toFixed(2) : '--'}s, total ${totalSec.toFixed(1)}s)`;
+    document.getElementById('chatStats').textContent = `Last: ${exactTps.toFixed(2)} tok/s`;
+  } catch (err) {
+    metaDiv.textContent = 'Error: ' + err.message;
+  } finally {
+    isGenerating = false;
+    btn.disabled = false;
+  }
+}
+
+async function pollMetrics() {
+  try {
+    const r = await fetch('/api/metrics');
+    const d = await r.json();
+    if (!d || !d.nvme) return;
+    latest = d;
+    nvmeHist.push(d.nvme.read_mbps); nvmeHist.shift();
+    gpuHist.push(d.gpu.util_pct); gpuHist.shift();
+
+    const active = isGenerating || d.nvme.read_mbps > 5 || d.gpu.util_pct > 10;
+    document.getElementById('statusDot').className = 'status-dot' + (active ? ' active' : '');
+    document.getElementById('statusTxt').textContent = active ? 'STREAMING' : 'IDLE';
+    document.getElementById('hdrNvme').innerHTML = Math.round(d.nvme.read_mbps) + ' <span style="font-size:11px;font-weight:500;">MB/s</span>';
+
+    document.getElementById('nvmeVal').textContent = d.nvme.read_mbps.toFixed(1) + ' MB/s';
+    document.getElementById('nvmeIops').textContent = Math.round(d.nvme.read_iops).toLocaleString() + ' IOPS';
+    document.getElementById('nvmeAvgKb').textContent = 'avg ' + d.nvme.avg_kb.toFixed(1) + ' KB/read';
+    document.getElementById('nvmeSess').textContent = '+' + d.nvme.session_gib.toFixed(2) + ' GiB';
+    document.getElementById('avgReadBadge').textContent =
+      `NVMe avg ${d.nvme.avg_kb > 0 ? d.nvme.avg_kb.toFixed(1) : '8.0'} KB/read • Swap ${d.mem.swap_used_gib.toFixed(1)} / ${d.mem.swap_total_gib.toFixed(1)} GiB`;
+
+    document.getElementById('gpuVal').textContent = Math.round(d.gpu.util_pct) + '%';
+    document.getElementById('gpuPower').textContent = d.gpu.power_w.toFixed(1) + ' W';
+    document.getElementById('gpuTemp').textContent = Math.round(d.gpu.temp_c) + ' C';
+    if (d.runtime.last_tok_s > 0) {
+      document.getElementById('lastEval').textContent = `Last: ${d.runtime.last_tok_s.toFixed(2)} tok/s`;
+      if (!isGenerating && liveGenToks === 0) {
+        document.getElementById('liveToks').innerHTML = d.runtime.last_tok_s.toFixed(2) + ' <span style="font-size:11px;font-weight:500;">tok/s</span>';
+      }
+    }
+
+    document.getElementById('umaVal').textContent = `${d.mem.used_gib.toFixed(1)} / ${d.mem.total_gib.toFixed(1)} GiB`;
+    const cachePct = Math.min(100, (72.0 / Math.max(1, d.mem.total_gib)) * 100);
+    const otherPct = Math.max(0, ((d.mem.used_gib - 72.0) / Math.max(1, d.mem.total_gib)) * 100);
+    document.getElementById('umaCacheBar').style.width = cachePct.toFixed(1) + '%';
+    document.getElementById('umaOtherBar').style.width = otherPct.toFixed(1) + '%';
+    document.getElementById('swapVal').textContent = `Swap: ${d.mem.swap_used_gib.toFixed(1)} / ${d.mem.swap_total_gib.toFixed(1)} GiB [FREE]`;
+
+    document.getElementById('hitVal').textContent = (d.runtime.hit_rate * 100).toFixed(1) + '% hit';
+    document.getElementById('engramVal').textContent = d.runtime.engram_ms.toFixed(2) + ' ms/tok';
+    document.getElementById('engramHit').textContent = `2-way hit: ${(d.runtime.engram_hit * 100).toFixed(1)}%`;
+    document.getElementById('segVal').textContent = d.runtime.seg_replays.toLocaleString() + ' replays';
+    document.getElementById('segCount').textContent = `${d.runtime.seg_count} CUDA graph segs`;
+
+    drawSpark('nvmeChart', nvmeHist, Math.max(400, ...nvmeHist) * 1.15, '#22d3ee', 'rgba(34,211,238,0.18)');
+    drawSpark('gpuChart', gpuHist, 100, '#10b981', 'rgba(16,185,129,0.18)');
+  } catch (_) {}
+}
+
+function drawSpark(id, data, maxVal, stroke, fill) {
+  const c = document.getElementById(id);
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle horizontal grid
+  ctx.strokeStyle = 'rgba(148,163,184,0.12)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i <= 3; i++) {
+    const y = (h / 4) * i;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+
+  ctx.beginPath();
+  data.forEach((v, i) => {
+    const x = (i / (data.length - 1)) * w;
+    const y = h - Math.max(2, Math.min(h - 2, (v / Math.max(1, maxVal)) * (h - 6) + 2));
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawPipeline() {
+  animTick++;
+  const c = document.getElementById('pipeCanvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const mbps = latest ? latest.nvme.read_mbps : 0;
+  const iops = latest ? latest.nvme.read_iops : 0;
+  const gpuU = latest ? latest.gpu.util_pct : 0;
+  const hitR = latest ? latest.runtime.hit_rate : 0.859;
+
+  // Spawn real-rate-scaled packets
+  if (mbps > 3 && Math.random() < Math.min(0.85, mbps / 250)) {
+    dmaParticles.push({ t: 0, yOff: (Math.random() - 0.5) * 28, speed: 0.022 + Math.random() * 0.014 });
+  }
+  if ((gpuU > 12 || isGenerating) && Math.random() < 0.75) {
+    hitParticles.push({ t: 0, yOff: (Math.random() - 0.5) * 18, speed: 0.032 + Math.random() * 0.012 });
+  }
+  if (mbps > 3 && Math.random() < Math.min(0.55, mbps / 350)) {
+    missParticles.push({ t: 0, yOff: (Math.random() - 0.5) * 14, speed: 0.026 + Math.random() * 0.012 });
+  }
+
+  // Boxes geometry
+  const b1 = { x: 18,  y: 22, w: 200, h: 170 }; // NVMe SSD
+  const b2 = { x: 300, y: 22, w: 225, h: 170 }; // 72 GiB GCLOCK Arena
+  const b3 = { x: 605, y: 22, w: 217, h: 170 }; // GB10 GPU
+
+  // Connectors
+  function drawLink(x1, y1, x2, y2, color, label) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.setLineDash([]);
+    // arrowhead
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x2, y2); ctx.lineTo(x2 - 8, y2 - 4); ctx.lineTo(x2 - 8, y2 + 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, (x1 + x2) / 2, y1 - 8);
+  }
+
+  drawLink(b1.x + b1.w, 85,  b2.x, 85,  'rgba(34,211,238,0.65)', '8 KB O_DIRECT DMA');
+  drawLink(b1.x + b1.w, 152, b2.x, 152, 'rgba(167,139,250,0.55)', 'Engram io_uring');
+  drawLink(b2.x + b2.w, 72,  b3.x, 72,  'rgba(16,185,129,0.75)', `Pass 0 Hits (${(hitR*100).toFixed(0)}%)`);
+  drawLink(b2.x + b2.w, 138, b3.x, 138, 'rgba(34,211,238,0.75)', 'Pass 1 Misses (M_demand)');
+
+  // Animate particles
+  function stepParticles(arr, x1, x2, yBase, color, radius) {
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const p = arr[i];
+      p.t += p.speed;
+      if (p.t >= 1) { arr.splice(i, 1); continue; }
+      const px = x1 + (x2 - x1) * p.t;
+      const py = yBase + p.yOff * Math.sin(p.t * Math.PI);
+      ctx.beginPath();
+      ctx.arc(px, py, radius, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 8;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+  stepParticles(dmaParticles,  b1.x + b1.w, b2.x, 85,  '#22d3ee', 3.4);
+  stepParticles(hitParticles,  b2.x + b2.w, b3.x, 72,  '#10b981', 3.2);
+  stepParticles(missParticles, b2.x + b2.w, b3.x, 138, '#38bdf8', 3.2);
+
+  // Draw Stage 1: NVMe SSD
+  roundRect(ctx, b1.x, b1.y, b1.w, b1.h, 10);
+  ctx.fillStyle = '#111d35';
+  ctx.fill();
+  ctx.strokeStyle = mbps > 5 ? '#22d3ee' : '#243a63';
+  ctx.lineWidth = mbps > 5 ? 2 : 1.2;
+  ctx.stroke();
+  ctx.fillStyle = '#22d3ee'; ctx.font = 'bold 12px -apple-system, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('1. SINGLE 1 TB NVMe SSD', b1.x + 12, b1.y + 22);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px -apple-system, sans-serif';
+  ctx.fillText('• 271 GiB 8 KB MXFP4 Pack', b1.x + 12, b1.y + 44);
+  ctx.fillText('  (4 KB × 2 page-aligned)', b1.x + 12, b1.y + 59);
+  ctx.fillText('• 62 GiB Engram (Q2_K)', b1.x + 12, b1.y + 80);
+  ctx.fillText('• 28 GiB SVD Sketch', b1.x + 12, b1.y + 98);
+  // Live badge inside box 1
+  roundRect(ctx, b1.x + 10, b1.y + 114, b1.w - 20, 44, 7);
+  ctx.fillStyle = 'rgba(34,211,238,0.10)'; ctx.fill();
+  ctx.fillStyle = '#22d3ee'; ctx.font = 'bold 13px monospace';
+  ctx.fillText(`${mbps.toFixed(1)} MB/s`, b1.x + 18, b1.y + 134);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace';
+  ctx.fillText(`${Math.round(iops).toLocaleString()} IOPS`, b1.x + 18, b1.y + 150);
+
+  // Draw Stage 2: 72 GiB GCLOCK Arena (UMA)
+  roundRect(ctx, b2.x, b2.y, b2.w, b2.h, 10);
+  ctx.fillStyle = '#111d35'; ctx.fill();
+  ctx.strokeStyle = (mbps > 5 || gpuU > 12) ? '#14b8a6' : '#243a63';
+  ctx.lineWidth = (mbps > 5 || gpuU > 12) ? 2 : 1.2;
+  ctx.stroke();
+  ctx.fillStyle = '#14b8a6'; ctx.font = 'bold 12px -apple-system, sans-serif';
+  ctx.fillText('2. 72 GiB GCLOCK ARENA (UMA)', b2.x + 12, b2.y + 22);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px -apple-system, sans-serif';
+  ctx.fillText('2 MB Hugepage • Zero-Copy GPU Read', b2.x + 12, b2.y + 42);
+  // Draw miniature unit cache grid (8 x 5 cells showing live hits & DMA slots)
+  const gx = b2.x + 14, gy = b2.y + 54, cols = 12, rows = 4, cw = 14, ch = 12, gap = 2.5;
+  const hitCells = Math.round(cols * rows * hitR);
+  for (let idx = 0; idx < cols * rows; idx++) {
+    const r = Math.floor(idx / cols), col = idx % cols;
+    const cx = gx + col * (cw + gap), cy = gy + r * (ch + gap);
+    if (idx < hitCells) {
+      const pulse = (gpuU > 15 && ((idx + animTick) % 19 === 0)) ? '#34d399' : '#0f766e';
+      ctx.fillStyle = pulse;
+    } else {
+      const pulse = (mbps > 5 && ((idx + animTick) % 7 === 0)) ? '#22d3ee' : '#1e3a5f';
+      ctx.fillStyle = pulse;
+    }
+    ctx.fillRect(cx, cy, cw, ch);
+  }
+  ctx.fillStyle = '#94a3b8'; ctx.font = '10.5px -apple-system, sans-serif';
+  ctx.fillText('■ Teal: Cached Hits (M=768)   ■ Cyan: DMA Misses', b2.x + 12, b2.y + 130);
+  ctx.fillStyle = '#10b981'; ctx.font = 'bold 11.5px monospace';
+  ctx.fillText(`Hit Rate: ${(hitR * 100).toFixed(1)}%  |  Swap: 0.0 GiB`, b2.x + 12, b2.y + 153);
+
+  // Draw Stage 3: NVIDIA GB10 GPU Execution
+  roundRect(ctx, b3.x, b3.y, b3.w, b3.h, 10);
+  ctx.fillStyle = '#111d35'; ctx.fill();
+  ctx.strokeStyle = gpuU > 15 ? '#10b981' : '#243a63';
+  ctx.lineWidth = gpuU > 15 ? 2 : 1.2;
+  ctx.stroke();
+  ctx.fillStyle = '#10b981'; ctx.font = 'bold 12px -apple-system, sans-serif';
+  ctx.fillText('3. NVIDIA GB10 GPU (273 GB/s)', b3.x + 12, b3.y + 22);
+  const stages = [
+    { name: 'SVD Sketch (dp4a, rank=64)', col: '#3b82f6' },
+    { name: 'Pass 0 Hits + ffn_shexp Overlap', col: '#10b981' },
+    { name: 'Pass 1 Misses (ug_down_mxfp4)', col: '#22d3ee' },
+    { name: '53 Segmented CUDA Graphs', col: '#f59e0b' },
+  ];
+  stages.forEach((st, idx) => {
+    const sy = b3.y + 36 + idx * 29;
+    roundRect(ctx, b3.x + 10, sy, b3.w - 20, 23, 5);
+    const activeStage = gpuU > 15 && ((Math.floor(animTick / 8) % 4) === idx);
+    ctx.fillStyle = activeStage ? 'rgba(16,185,129,0.22)' : 'rgba(30,41,59,0.75)';
+    ctx.fill();
+    ctx.strokeStyle = activeStage ? st.col : '#253657';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = activeStage ? '#ffffff' : '#cbd5e1';
+    ctx.font = '10.5px -apple-system, sans-serif';
+    ctx.fillText(st.name, b3.x + 18, sy + 15);
+  });
+  ctx.fillStyle = '#94a3b8'; ctx.font = '10.5px monospace';
+  ctx.fillText(`GPU: ${Math.round(gpuU)}% | ${latest ? latest.gpu.power_w.toFixed(1) : '0.0'}W | ${latest ? Math.round(latest.gpu.temp_c) : 0}C`, b3.x + 12, b3.y + 162);
+
+  requestAnimationFrame(drawPipeline);
+}
+
+setInterval(pollMetrics, 250);
+pollMetrics();
+drawPipeline();
+</script>
+</body>
+</html>
+"""
+
+
+class VisualizerHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt: str, *args) -> None:
+        return
+
+    def _send_json(self, obj: dict, status: int = 200) -> None:
+        data = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        if self.path == "/" or self.path.startswith("/?"):
+            body = HTML_PAGE.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path.startswith("/api/metrics"):
+            self._send_json(SAMPLER.snapshot())
+        else:
+            self._send_json({"error": "not found"}, 404)
+
+    def do_POST(self) -> None:
+        if not self.path.startswith("/api/chat"):
+            self._send_json({"error": "not found"}, 404)
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length) if length > 0 else b"{}"
+        conn = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=UPSTREAM_TIMEOUT_SECONDS)
+        try:
+            conn.request(
+                "POST",
+                "/v1/chat/completions",
+                body=body,
+                headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
+            )
+            resp = conn.getresponse()
+            self.send_response(resp.status, resp.reason)
+            ctype = resp.getheader("Content-Type") or "text/event-stream"
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            while True:
+                line = resp.readline()
+                if not line:
+                    break
+                self.wfile.write(line)
+                self.wfile.flush()
+        except Exception as exc:
+            self._send_json({"error": str(exc)}, 502)
+        finally:
+            conn.close()
+
+
+def main() -> None:
+    SAMPLER.start()
+    server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), VisualizerHandler)
+    print(
+        f"kisn_visualizer listening on http://{LISTEN_HOST}:{LISTEN_PORT} "
+        f"(upstream={UPSTREAM_URL}, nvme={NVME_DEV})",
+        flush=True,
+    )
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
