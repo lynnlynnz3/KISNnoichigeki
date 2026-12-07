@@ -20,7 +20,12 @@ This guide is written so that any engineer or student opening **KISNnoichigeki**
    6. `requant_mix_r843.py` — Sensitivity-aware Q4_K / Q8_0 mixed-precision GGUF converter.
    7. `repack_down_mxfp4_r844.py` + `test_down_mxfp4_r844.cu` — 8,192 B (4 KB × 2) page-aligned MXFP4-down repacker and exact CUDA unit test.
    8. `apply_r845_wdemand.py` + `unit_gpu_r845.cu` — Router-weight-proportional `M_demand`, `__dp4a` sketch projection, and zero-copy DMA runtime (`scripts/build_gb10_r845.sh` automates steps 1, 3, 4, 5, 8).
-5. **Heterogeneous Multi-GPU + DRAM (`patches/multi_gpu/`)**:
+5. **Discrete-GPU 3-Tier NVMe Streaming (`patches/v2_discrete/` — KISNnoichigeki v2 / `R851c`)**:
+   1. `build_fp8down_12k_pack_r851.py` — Builds 12,288 B (4 KB × 3 page-aligned) lossless FP8-down packs from official safetensors with built-in layer-0 exactness verification (`max_gate = max_up = max_down = 0.0`, `lossy = 0`).
+   2. `test_unit_gpu_v2_r851.cu` — Standalone 3-in-1 CUDA unit test for Ampere (`SM_86`): exact 256-entry FP8 E4M3 LUT (`0` mismatches), mixed Tier-1 VRAM (10,576 B) + Tier-2 Mapped DRAM (12,288 B) GEMV (`rel_l2 = 3.85e-7`), and `int4` symmetric SVD `__vsub4 + __dp4a` (`rel_l2 = 2.70e-7`).
+   3. `unit_gpu_r851.cu` — Drop-in replacement for `ggml/src/ggml-cuda/unit-gpu-r822.cu` on discrete GPUs (1×/2× RTX 3090, A100, H100): disjoint static-core + dynamic GCLOCK Tier-1 VRAM (`UG_SLOT_VRAM_BIT`), zero-copy demotion to Tier-2 prefaulted `cudaHostRegisterMapped` DRAM, SM_86 shared-memory FP8 LUT, `int4` SVD sketches, and a persistent multi-ring `io_uring` worker pool.
+   4. `run_quality_r851.py` — Deterministic 12-question quality gate & throughput harness (`CUDA_DEVICE_ORDER=PCI_BUS_ID`, single or multi-GPU `-sm layer`).
+6. **Heterogeneous Multi-GPU + DRAM (`patches/multi_gpu/`)**:
    1. `apply_cold_cache_r777.py` — VRAM cold-weight LRU cache for pinned host-DRAM experts (`GGML_CUDA_HOST_COLD_CACHE_MB`).
    2. `apply_unit_moe_r817.py` + `unit_moe_r817.cuh` — Hooks `ggml_cuda_unit_moe_mul_mat_id` into `ggml-cuda.cu` (automatically installs `unit_moe_r850.cu`).
    3. `gen_hot_inv_r817.py` & `gen_cold_inv_r850.py` — Build `[n_layer, 512]` inverse expert maps for VRAM hot experts and DRAM cold experts.
@@ -101,7 +106,13 @@ All runtime optimizations follow a **correctness-first, opt-in** contract:
    ./test_unit_moe_int4
    # Expected: rel_l2 = 2.336e-7 (< 1e-5 PASS)
    ```
-3. **Engram Direct Byte-Exact Check**:
+3. **Discrete-GPU v2 3-Tier + FP8 LUT + `int4` Sketch Unit Test (`SM_86`+)**:
+   ```bash
+   nvcc -O3 -arch=sm_86 patches/v2_discrete/test_unit_gpu_v2_r851.cu -o test_unit_gpu_v2
+   CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0 ./test_unit_gpu_v2 /path/to/pack-12k-fp8down/hot-00.bin
+   # Expected: FP8 LUT mismatches=0, 3-tier rel_l2=3.85e-7, int4 SVD rel_l2=2.70e-7 (ALL 3 PASS)
+   ```
+4. **Engram Direct Byte-Exact Check**:
    Run with `LLAMA_ENGRAM_DIRECT=1 LLAMA_ENGRAM_DIRECT_VERIFY=64` to `memcmp` every fetched row against the original `mmap` table (0 mismatches across 64 checks).
 4. **End-to-End Quality Gate**:
    Every throughput configuration must pass deterministic quality gates (`temp=0`):

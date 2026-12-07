@@ -27,9 +27,13 @@ Frontier sparse Mixture-of-Experts (MoE) models now exceed **500 GB** (e.g., off
 3. **2-Phase Shared-Expert Overlap + Segmented CUDA Graphs**: Splits `GGML_OP_UNIT_MOE` into `BEGIN`/`END` so GPU shared-expert compute (`ffn_shexp`) overlaps background NVMe reads, while capturing/replaying CUDA Graphs between `UNIT_MOE` boundaries (**−21.0 ms/tok** host overhead, bit-exact).
 4. **Training-Free SVD Sketch (`__dp4a`) + Router-Weight-Proportional Two-Stage Fetching**: Computes all cache hits in top $M=768$ units while allocating NVMe miss reads proportionally to router weight $w_p$ ($M_{\text{demand}}=256, M_{\min}=64$), paired with sensitivity-aware mixed precision (`Q8_0` preserved on `attn_kv`, `attn_q_a`, and boundary layers `blk.0,1,38,39`; mid-36 dense matrices quantized to `Q4_K`).
 
-### B. Heterogeneous Multi-GPU & Discrete-GPU PC (Threadripper PRO 3945WX + Mixed GPUs)
-5. **Layer + Hot-Expert Placement (`~10 KB/tok` Boundary Transfer) + Host DRAM Cold Cache**: Avoids Tensor-Parallel AllReduce stalls across PCIe Gen3 x4 OCuLink and mixed-generation GPUs, delivering **20.05–25.05 tok/s** single-user chat and **66.54 tok/s** at 128 streams (`R781e`).
-6. **`int4` Symmetric SVD Sketch (`__vsub4 + __dp4a`) + DRAM Cold Unit-MoE (`R850`)**: Halves sketch VRAM while preserving **98.8%** of `int8 rank=64` energy, restoring full quality on cramped 16 GB V100s and accelerating 64-stream concurrent serving to **61.64 tok/s (+5.3% vs `R781e`, Quality PASS)**.
+### B. Discrete-GPU 3-Tier NVMe Streaming (`KISNnoichigeki v2 / R851c` — Official Lossless FP8-Down, No V100s)
+5. **12,288 B (4 KB × 3 Page-Aligned) Lossless FP8-Down Pack + Compact Tier-1 VRAM**: Preserves **100% lossless official MXFP4 (`gate`/`up`) + FP8 E4M3 (`down`)** (`lossy = 0` across all 40 layers, layer-0 self-verify `max_gate = max_up = max_down = 0.0`) with zero-copy `O_DIRECT + io_uring` DMA into prefaulted 2 MB-hugepage `cudaHostRegisterMapped` DRAM (Tier-2), while storing compact **10,576 B** slots (zero wasted padding) inside discrete GPU VRAM (Tier-1).
+6. **Dynamic Tier-1 VRAM GCLOCK + Zero-Copy DRAM Demotion + SM_86 FP8 LUT + Persistent Multi-Ring `io_uring`**: Dynamically promotes hot working-set units into Tier-1 VRAM (`31 GB` across 2× RTX 3090) via 1-shot bulk `cudaMemcpyAsync` + scatter kernel, demotes evicted VRAM units back to Tier-2 DRAM (`105 GB`) with zero copy, decodes FP8 E4M3 on Ampere (`SM_86`) via a 1 KB shared-memory 256-entry LUT (`0` mismatches, `rel_l2 = 3.85e-7`), and drives 2× NVMe RAID0 with a persistent 4-ring `io_uring` pool + `GAP=1` zero-waste coalescing (**15.77 tok/s avg / 18.58 tok/s peak, 9/9 exact, 12/12 natural stop** on 2× RTX 3090 with zero V100s!).
+
+### C. Heterogeneous Multi-GPU + DRAM PC (Threadripper PRO 3945WX + Mixed GPUs)
+7. **Layer + Hot-Expert Placement (`~10 KB/tok` Boundary Transfer) + Host DRAM Cold Cache**: Avoids Tensor-Parallel AllReduce stalls across PCIe Gen3 x4 OCuLink and mixed-generation GPUs, delivering **20.05–25.05 tok/s** single-user chat and **66.54 tok/s** at 128 streams (`R781e`).
+8. **`int4` Symmetric SVD Sketch (`__vsub4 + __dp4a`) + DRAM Cold Unit-MoE (`R850`)**: Halves sketch VRAM while preserving **98.8%** of `int8 rank=64` energy, restoring full quality on cramped 16 GB V100s and accelerating 64-stream concurrent serving to **61.64 tok/s (+5.3% vs `R781e`, Quality PASS)**.
 
 ---
 
@@ -54,7 +58,18 @@ Official **DeepSeek-V4.1-Flash-1017 (MXFP4, 510 GB)** on an unseen 12-question m
 
 > **Hardware Roofline (`prof-r846`, Nsight Systems)**: Pure-AR GPU busy time on GB10 (273 GB/s LPDDR5X) is **45.16 ms/tok** (22.1 tok/s hardware ceiling), plus 12–15.8 ms/tok unhidden single-NVMe tail latency. `R846a` reaches **70–80%** of the physical roofline with **9/9 exact accuracy**.
 
-### 2. Heterogeneous Multi-GPU + DRAM & Single Discrete GPU
+### 2. Discrete-GPU 3-Tier NVMe Streaming (`KISNnoichigeki v2 / R851` — RTX 3090 ×1–2, No V100s)
+Official **DeepSeek-V4.1-Flash-1017** (**100% lossless FP8-down 12 KB pack + all-layer `Q8_0` Dense/Attention** — higher precision than GB10 `R846a`!) on the exact same 12-question unseen benchmark (`temp=0`, `enable_thinking=False`), running on **Threadripper PRO 3945WX + 128 GiB DDR4 (123 GiB usable) + RTX 3090 ×1–2 (PCIe Gen4 x16, NVLink `NV4`) + 2× Lexar NM790 RAID0 (DRAM-less)**:
+
+| Experiment | Hardware & Cache Config | Precision (Expert / Dense) | Gold Accuracy | Natural Stop | Avg Speed | Peak Speed | Total Hit |
+|---|---|---|---:|---:|---:|---:|---:|
+| `R851` (2Q smoke) | 1× RTX 3090 (7.5 GB static VRAM + 80 GB DRAM) | Lossless FP8-down / All `Q8_0` | 2/2 | 2/2 | 12.73 tok/s | 13.12 tok/s | 84.0% |
+| `R851b-v2` | 2× RTX 3090 (31 GB dynamic VRAM + 80 GB DRAM) | Lossless FP8-down / All `Q8_0` | 9/9 | 11/12 | 14.95 tok/s | 17.39 tok/s (18.52 win) | 83.0% |
+| **`R851c` (Best v2)** | **2× RTX 3090 (31 GB dyn VRAM + 105 GB DRAM + persistent 4-ring `io_uring` + `GAP=1`)** | **Lossless FP8-down / All `Q8_0`** | **9/9** | **12/12** | **15.77 tok/s** | **18.58 tok/s** | **85.3%** |
+
+> **Bottleneck Diagnosis (`R851c` telemetry)**: Dynamic Tier-1 VRAM GCLOCK dropped GPU + PCIe time from `47 ms/tok` (1× 3090) → `35 ms/tok` (2× 3090 static) → **`22 ms/tok` (~45 tok/s GPU+PCIe ceiling)**. On the existing 2× DRAM-less NVMe RAID0, exposed 12 KB random read time is `25–52 ms/tok` (`GAP=1` cut SSD I/O ops by **−25%**, `40.68M units -> 30.71M I/Os` with zero wasted bytes). Moving to DRAM-equipped Gen4 NVMe ×4 or cloud A100 80GB (65 GB Tier-1 VRAM @ 2,039 GB/s) directly targets **25–60+ tok/s** single-user chat.
+
+### 3. Heterogeneous Multi-GPU + DRAM & Legacy Single-GPU PC
 Evaluated on **AMD Ryzen Threadripper PRO 3945WX (12C/24T) + GIGABYTE MC62-G41-00 + 128 GiB DDR4 (123 GiB usable, 4/8 DIMMs) + 2× RTX 3090 (24 GB, PCIe x16) + 9× Tesla V100-SXM2 (16 GB, PCIe Gen3 x4 via OCuLink) + 2× NVMe RAID0 (7.3 TB)** (Ubuntu Linux 6.17, `pcie_aspm=off pci=pcie_bus_perf iommu=pt`; DeepSeek-V4.1-Flash-1017 IQ3-mixed):
 
 | Configuration | Mode | Single-Chat (`1 stream`) | Multi-User Concurrent Serving (aggregate) | Quality Gate (`391` / `水`) |
@@ -78,6 +93,7 @@ Start with **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** for a newcomer-friendl
 - [`docs/REPRODUCTION_GB10.md`](docs/REPRODUCTION_GB10.md) — End-to-end GB10 build, 8 KB MXFP4-down repacking, benchmarking, and Open WebUI guide.
 - [`paper/KISNnoichigeki_Paper.md`](paper/KISNnoichigeki_Paper.md) — Full technical paper (Japanese + English Abstract, `nsys` roofline, heterogeneous multi-GPU analysis, negative results, related work vs. PHOTON / PowerInfer-2 / Strata / vLLM).
 - [`patches/gb10/`](patches/gb10/) — Complete single-node UMA streaming patch chain (`R822` base hook + header, offline GGUF/pack/SVD-sketch builders `R819`/`R823`, `R841`–`R845` optimizations, 8 KB repacker, mixed-precision requantizer, `unit_gpu_r845.cu`, and standalone unit test `test_down_mxfp4_r844.cu`, `rel_l2 = 1.960e-7`).
+- [`patches/v2_discrete/`](patches/v2_discrete/) — **KISNnoichigeki v2 (`R851c`) discrete-GPU 3-tier NVMe streaming engine**: 12 KB page-aligned lossless FP8-down pack builder (`build_fp8down_12k_pack_r851.py`, `lossy=0` across all 40 layers), multi-GPU discrete 3-tier CUDA runtime (`unit_gpu_r851.cu`: compact 10,576 B dynamic Tier-1 VRAM GCLOCK + zero-copy DRAM demotion + SM_86 256-entry FP8 LUT + `int4` symmetric SVD sketch + persistent multi-ring `io_uring` pool), standalone 3-in-1 CUDA unit test (`test_unit_gpu_v2_r851.cu`, `rel_l2 = 3.85e-7` & `2.70e-7`), and 12-question evaluation harness (`run_quality_r851.py`).
 - [`patches/multi_gpu/`](patches/multi_gpu/) — Complete heterogeneous multi-GPU + DRAM patch set: host-cold VRAM cache (`apply_cold_cache_r777.py`), `ggml-cuda` hook & header (`apply_unit_moe_r817.py`, `unit_moe_r817.cuh`), hot/cold inverse map generators (`gen_hot_inv_r817.py`, `gen_cold_inv_r850.py`), `int4`-sketch VRAM + DRAM cold Unit-MoE kernel (`unit_moe_r850.cu`), standalone unit test (`test_unit_moe_int4_r850.cu`, `rel_l2 = 2.336e-7`), and dual-GPU scheduler preload sources (`dual/`).
 - [`scripts/build_gb10_r845.sh`](scripts/build_gb10_r845.sh) — One-shot GB10 patch-and-build script (`R822 -> R841 -> R842 -> R843 -> R845`).
 - [`scripts/serve_gb10_webui.sh`](scripts/serve_gb10_webui.sh) — Verified `R846a` GB10 server launcher (swap-free memory guard).
@@ -112,9 +128,11 @@ Then open `http://<YOUR_HOST>:8097/` in your browser.
 
 ---
 
-## Roadmap (v2) / 次期ロードマップ
+## Roadmap (v2.1 / Cloud Scale-Out) / 次期ロードマップ
 
-- **KISNnoichigeki v2 — High-Speed NVMe 3-Tier Streaming on Discrete GPUs**: Port the GPU-direct `unit_gpu` 8 KB MXFP4-down engine + Engram Direct + Segmented CUDA Graphs to discrete consumer GPUs (e.g., single RTX 3090 936 GB/s) using a 3-tier hierarchy (**VRAM Hot Unit Cache → Pinned Host DRAM Unit Cache → High-Speed Gen5 / RAID0 NVMe**), paired with batch-union deduplicated `ug_gate_up`/`ug_down` kernels and fixed-$T$ segmented graph caching for speculative verification.
+- **Cloud Single-GPU A100 80GB / H100 Validation (`SM_80` / `SM_90`)**: Run `patches/v2_discrete/unit_gpu_r851.cu` on an 80 GB HBM GPU (~65 GB Tier-1 VRAM @ 2–3.35 TB/s + fast Local NVMe) targeting **50–70+ tok/s** pure-AR single-user chat at lossless FP8-down precision.
+- **NVLink `NV4` Dual-Slot PCIe / 3+3 Expert Parallelism & Fixed-$T$ DSpark Verification**: Overlap dual PCIe Gen4 x16 transfers across NVLink (`56.25 GB/s`) and pair `v2_discrete` with fixed-$T$ segmented CUDA Graphs for speculative single-user chat (`1.5–2.0×` boost).
+- **`Q8_0` Engram Upgrade**: Upgrade the 197B Engram lookup table from `Q2_K` (64.5 GB) to near-lossless `Q8_0` (~209 GB, 272 B/row — still fits in a single 4 KB `O_DIRECT` sector!).
 
 ---
 
