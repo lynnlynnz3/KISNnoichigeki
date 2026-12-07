@@ -471,7 +471,15 @@ HTML_PAGE = r"""<!DOCTYPE html>
     </div>
     <form class="composer" onsubmit="onSubmit(event)">
       <input id="promptInput" type="text" placeholder="Ask DeepSeek-V4.1 (510 GB MoE on single NVMe)..." autocomplete="off" />
+      <select id="maxTokSelect" title="Max output tokens" style="background:#131f38;border:1px solid #273d66;color:#cbd5e1;border-radius:8px;padding:0 8px;font-size:12px;">
+        <option value="512">512 tok</option>
+        <option value="1024">1024 tok</option>
+        <option value="2048" selected>2048 tok</option>
+        <option value="4096">4096 tok</option>
+        <option value="6144">6144 tok</option>
+      </select>
       <button id="sendBtn" type="submit">Send</button>
+      <button id="stopBtn" type="button" onclick="stopGen()" style="display:none;background:#dc2626;">Stop</button>
     </form>
   </section>
 
@@ -550,6 +558,8 @@ const gpuHist = new Array(HISTORY).fill(0);
 let latest = null;
 let isGenerating = false;
 let liveGenToks = 0;
+let activeAbort = null;
+const chatHistory = [];
 
 // Animated DMA / cache packets driven by real live NVMe IOPS & GPU util
 const dmaParticles = [];
@@ -558,7 +568,15 @@ const missParticles = [];
 let animTick = 0;
 
 function clearChat() {
+  stopGen();
+  chatHistory.length = 0;
   document.getElementById('chatLog').innerHTML = '';
+}
+function stopGen() {
+  if (activeAbort) {
+    activeAbort.abort();
+    activeAbort = null;
+  }
 }
 function sendPreset(text) {
   document.getElementById('promptInput').value = text;
@@ -577,7 +595,10 @@ async function sendMessage(text) {
   if (isGenerating) return;
   isGenerating = true;
   const btn = document.getElementById('sendBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const maxTokens = parseInt(document.getElementById('maxTokSelect').value, 10) || 2048;
   btn.disabled = true;
+  stopBtn.style.display = 'inline-block';
 
   const log = document.getElementById('chatLog');
   const uDiv = document.createElement('div');
@@ -590,7 +611,7 @@ async function sendMessage(text) {
   const bodySpan = document.createElement('span');
   const metaDiv = document.createElement('div');
   metaDiv.className = 'meta';
-  metaDiv.textContent = 'Streaming from 510 GB MoE...';
+  metaDiv.textContent = `Streaming from 510 GB MoE (max ${maxTokens} tokens)...`;
   aDiv.appendChild(bodySpan);
   aDiv.appendChild(metaDiv);
   log.appendChild(aDiv);
@@ -600,17 +621,20 @@ async function sendMessage(text) {
   let tFirst = 0;
   let tokCount = 0;
   let finalTimings = null;
+  activeAbort = new AbortController();
+  const reqMessages = chatHistory.concat([{ role: 'user', content: text }]);
 
   try {
     const resp = await fetch('/api/chat', {
       method: 'POST',
+      signal: activeAbort.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: 'KISNnoichigeki-GB10-DeepSeek-V4.1',
-        messages: [{ role: 'user', content: text }],
+        messages: reqMessages,
         stream: true,
         temperature: 0.0,
-        max_tokens: 320,
+        max_tokens: maxTokens,
         stream_options: { include_usage: true }
       })
     });
@@ -653,11 +677,18 @@ async function sendMessage(text) {
     document.getElementById('liveToks').innerHTML = exactTps.toFixed(2) + ' <span style="font-size:11px;font-weight:500;">tok/s</span>';
     metaDiv.textContent = `Done: ${exactTps.toFixed(2)} tok/s (${exactN} tokens, TTFT ${tFirst ? ((tFirst-t0)/1000).toFixed(2) : '--'}s, total ${totalSec.toFixed(1)}s)`;
     document.getElementById('chatStats').textContent = `Last: ${exactTps.toFixed(2)} tok/s`;
+    chatHistory.push({ role: 'user', content: text }, { role: 'assistant', content: bodySpan.textContent });
   } catch (err) {
-    metaDiv.textContent = 'Error: ' + err.message;
+    if (err.name === 'AbortError') {
+      metaDiv.textContent = `Stopped (${tokCount} chunks)`;
+    } else {
+      metaDiv.textContent = 'Error: ' + err.message;
+    }
   } finally {
+    activeAbort = null;
     isGenerating = false;
     btn.disabled = false;
+    stopBtn.style.display = 'none';
   }
 }
 
