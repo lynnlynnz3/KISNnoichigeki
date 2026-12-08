@@ -87,10 +87,23 @@ class H(BaseHTTPRequestHandler):
                 content = "DEBATE_CONSENSUS(KV=" + str(bool(body.get("cache_prompt"))) + ",CS=" + str("KISN-CS" in last_txt or '"m":' in last_txt) + ")"
             elif "Peer compressed state packet" in last_txt:
                 content = json.dumps({"verdict": f"refined:{name}:turns={len(msgs)}:kv={bool(body.get('cache_prompt'))}", "facts": ["verified"], "caveat": "none", "confidence": 0.95})
+            elif "outline planner for parallel section generation" in last_txt:
+                if "SOT_DIRECT_TEST" in last_txt:
+                    content = json.dumps({"mode": "direct", "sections": []})
+                else:
+                    content = json.dumps({
+                        "mode": "parallel",
+                        "sections": ["Architecture", "Memory Bandwidth", "Parallelism", "Tradeoffs"],
+                    })
+            elif 'Write ONLY the body for Section ' in last_txt:
+                m_idx = last_txt.split("Section ", 1)[1].split(":", 1)[0].strip()
+                m_title = last_txt.split('"', 2)[1] if '"' in last_txt else f"Sec{m_idx}"
+                content = f"### {m_idx}. {m_title}\nBody content for section {m_idx} from {name}."
             elif "Debate clinical diagnosis" in last_txt:
                 content = "Verbose preliminary clinical prose " * 12 + json.dumps({"verdict": f"init:{name}", "facts": ["f1", "f2"], "caveat": "check dose", "confidence": 0.8})
             out = json.dumps({
                 "model": name,
+                "usage": {"completion_tokens": 64},
                 "choices": [{"message": {"role": "assistant", "content": content}}],
             }).encode()
             self.send_response(200)
@@ -173,10 +186,17 @@ def run_tests() -> None:
             th.start()
 
             try:
-                # 1. /v1/models チェック（auto + debate + 3 モデル = 全 5 件）
+                # 1. /v1/models チェック（auto + debate + parallel-sot + 3 モデル = 全 6 件）
                 m_list = http_get_json("http://127.0.0.1:19300/v1/models")
                 ids = [x["id"] for x in m_list["data"]]
-                assert ids == ["kisn-orchestra-auto", "kisn-orchestra-debate", "qwen4-v100", "deepseek-v4.1", "lingsante-3.1"], ids
+                assert ids == [
+                    "kisn-orchestra-auto",
+                    "kisn-orchestra-debate",
+                    "kisn-parallel-sot",
+                    "qwen4-v100",
+                    "deepseek-v4.1",
+                    "lingsante-3.1",
+                ], ids
 
                 # 2. always_hot + elastic_standby の完全並列同時実行テスト（両方 0.20s、並列なら <0.35s）
                 t0 = time.monotonic()
@@ -224,6 +244,43 @@ def run_tests() -> None:
                 assert orch_meta["compressed_state_protocol"] == "KISN-CS" and orch_meta["compression_ratio"] > 1.5, orch_meta
                 assert len(tr) == 2 and all("turns=4:kv=True" in v for v in tr[1]["outputs"].values()), tr
 
+                # 4c. kisn-parallel-sot: 4 セクション並列生成（0.20s x 4 を並列 < 0.75s）+ 見出し重複除去 + 順序維持 + SSE
+                t_sot0 = time.monotonic()
+                c_sot, b_sot = http_post(
+                    "http://127.0.0.1:19300/v1/chat/completions",
+                    {
+                        "model": "kisn-parallel-sot",
+                        "messages": [{"role": "user", "content": "Explain Sparse MoE vs Dense FP16 in detail"}],
+                    },
+                )
+                dt_sot = time.monotonic() - t_sot0
+                sot_json = json.loads(b_sot)
+                assert c_sot == 200, (c_sot, b_sot)
+                sot_text = sot_json["choices"][0]["message"]["content"]
+                # 計画 0.20s + 並列 4 セクション 0.20s ≒ 0.40s（直列なら 1.00s 超）
+                assert dt_sot < 0.78, f"Expected parallel SoT execution, got {dt_sot:.3f}s"
+                assert sot_text.count("### 1. Architecture") == 1, sot_text
+                assert sot_text.index("### 1. Architecture") < sot_text.index("### 2. Memory Bandwidth") < sot_text.index("### 3. Parallelism") < sot_text.index("### 4. Tradeoffs")
+                assert sot_json["usage"]["completion_tokens"] == 256, sot_json["usage"]
+                assert sot_json["kisn_orchestration"]["route"] == "parallel_sot", sot_json["kisn_orchestration"]
+                assert sot_json["timings"]["predicted_per_second"] > 200.0, sot_json["timings"]
+
+                # 4d. kisn-parallel-sot: 単純質問での direct フォールバック + SSE keep-alive 検証
+                orig_keepalive = router.DEFAULT_SSE_KEEPALIVE_SECONDS
+                router.DEFAULT_SSE_KEEPALIVE_SECONDS = 0.08
+                try:
+                    c_sot_s, b_sot_s = http_post(
+                        "http://127.0.0.1:19300/v1/chat/completions",
+                        {
+                            "model": "kisn-parallel-sot",
+                            "stream": True,
+                            "messages": [{"role": "user", "content": "SOT_DIRECT_TEST 17*23"}],
+                        },
+                    )
+                finally:
+                    router.DEFAULT_SSE_KEEPALIVE_SECONDS = orig_keepalive
+                assert c_sot_s == 200 and ": keep-alive" in b_sot_s and "`direct`" in b_sot_s and "[DONE]" in b_sot_s, (c_sot_s, b_sot_s)
+
                 # 5. MemAvailable 不足時のフェイルセーフ（HTTP 503）検証
                 fake_mem_gib[0] = 8.0  # min_free_gib=20.0 を下回る
                 # lingsante が現在 ACTIVE なので deepseek への切替を試みる（または逆）
@@ -236,10 +293,11 @@ def run_tests() -> None:
 
                 # 6. /kisn/status 構造確認
                 status = http_get_json("http://127.0.0.1:19300/kisn/status")
-                assert len(status["models"]) == 3 and status["orchestrator"]["total_requests"] == 3
+                assert len(status["models"]) == 3 and status["orchestrator"]["total_requests"] == 5
+                assert status["orchestrator"]["sot_id"] == "kisn-parallel-sot"
                 print(
                     f"PASS test_kisn_multimodel_router: parallel_dt={dt_par*1000:.1f}ms, "
-                    f"orch_single+parallel+debate_kv=PASS, mem_guard=503 PASS"
+                    f"sot_4sec_dt={dt_sot*1000:.1f}ms, orch_single+parallel+debate_kv+sot+keepalive=PASS, mem_guard=503 PASS"
                 )
             finally:
                 srv.shutdown()

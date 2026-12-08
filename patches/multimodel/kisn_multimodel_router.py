@@ -18,6 +18,8 @@
   - llama-server 自体の学習・量子化・CUDA カーネル演算。
   - 認証・TLS 終端（LAN 内ローカル運用またはリバースプロキシ前提）。
 """
+from __future__ import annotations
+
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +27,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import signal
 import sys
@@ -40,6 +43,20 @@ DEFAULT_STATE_POLL_SECONDS = 0.01
 DEFAULT_UPSTREAM_TIMEOUT_SECONDS = 600.0
 DEFAULT_MIN_FREE_GIB = 16.0
 STREAM_CHUNK_BYTES = 4096
+
+# リバースプロキシ（Cloudflare 100s 読取タイムアウト等）の切断を防ぐ SSE keep-alive 間隔（秒）
+DEFAULT_SSE_KEEPALIVE_SECONDS = 10.0
+
+# 並列 Skeleton-of-Thought（kisn-parallel-sot）の既定値
+# 静穏 7x V100 サーバ（-np 8）のスロット数と Sparse MoE の Expert 拡散上限に合わせ、最大 8 並列とする。
+DEFAULT_SOT_MODEL_ID = "kisn-parallel-sot"
+DEFAULT_SOT_MAX_SECTIONS = 8
+DEFAULT_SOT_PLAN_MAX_TOKENS = 192
+DEFAULT_SOT_TOTAL_MAX_TOKENS = 1280
+MIN_SOT_SECTION_TOKENS = 96
+MAX_SOT_SECTION_TOKENS = 384
+SOT_SECTION_HEADROOM_FACTOR = 1.6
+SOT_PLAN_USER_PREVIEW_CHARS = 1600
 
 
 @dataclass
@@ -106,6 +123,11 @@ class SpecialistSpec:
 class OrchestratorConfig:
     model_id: str = "kisn-orchestra-auto"
     debate_model_id: str = "kisn-orchestra-debate"
+    sot_model_id: str = DEFAULT_SOT_MODEL_ID
+    sot_worker_model: str = ""
+    sot_max_sections: int = DEFAULT_SOT_MAX_SECTIONS
+    sot_plan_max_tokens: int = DEFAULT_SOT_PLAN_MAX_TOKENS
+    sot_total_max_tokens: int = DEFAULT_SOT_TOTAL_MAX_TOKENS
     planner_model: str = ""
     fallback_model: str = ""
     specialists: list[SpecialistSpec] = field(default_factory=list)
@@ -251,6 +273,131 @@ def extract_json_object(text: str) -> dict:
         return obj if isinstance(obj, dict) else {}
     except json.JSONDecodeError:
         return {}
+
+
+def extract_completion_tokens(resp_json: dict) -> int:
+    """OpenAI / llama-server 応答から実測の生成トークン数を取り出す（不明時は 0）。"""
+    usage = resp_json.get("usage")
+    if isinstance(usage, dict) and usage.get("completion_tokens") is not None:
+        try:
+            return max(0, int(usage["completion_tokens"]))
+        except (TypeError, ValueError):
+            pass
+    timings = resp_json.get("timings")
+    if isinstance(timings, dict) and timings.get("predicted_n") is not None:
+        try:
+            return max(0, int(timings["predicted_n"]))
+        except (TypeError, ValueError):
+            pass
+    return 0
+
+
+def parse_sot_skeleton(raw_text: str, max_sections: int) -> tuple[str, list[str]]:
+    """Skeleton-of-Thought 計画出力から (mode, section_titles) を抽出する。
+
+    入力:
+      - raw_text: 司令塔モデルが出力した JSON（末尾途切れや番号付き箇条書きも救出対象）
+      - max_sections: 並列実行スロット上限（通常 8）
+    出力:
+      - mode: "direct" または "parallel"
+      - sections: 重複除去・見出し記号整形済みの独立セクション名リスト
+    """
+    cleaned = raw_text.strip()
+    obj = extract_json_object(cleaned)
+    mode = str(obj.get("mode") or "").strip().lower()
+    raw_sections: list[str] = []
+
+    if isinstance(obj.get("sections"), list):
+        raw_sections = [str(item) for item in obj["sections"]]
+    else:
+        # max_tokens 到達で JSON の閉じ括弧が切れた場合も部分救出する
+        m_mode = re.search(r'"mode"\s*:\s*"(direct|parallel)"', cleaned, flags=re.IGNORECASE)
+        if m_mode:
+            mode = m_mode.group(1).lower()
+        m_sec = re.search(r'"sections"\s*:\s*\[([^\]]*)', cleaned, flags=re.DOTALL)
+        if m_sec:
+            raw_sections = re.findall(r'"([^"]{2,})"', m_sec.group(1))
+        elif mode != "direct":
+            for line in cleaned.splitlines():
+                m_line = re.match(r"^\s*(?:\d+[.)]|[-*•])\s+(.+)$", line)
+                if m_line:
+                    raw_sections.append(m_line.group(1))
+
+    sections: list[str] = []
+    seen_lower: set[str] = set()
+    limit = max(2, int(max_sections))
+    for item in raw_sections:
+        title = re.sub(r"^\s*(?:#+\s*|\d+[.)]\s*|[-*•]\s*)", "", item).strip()
+        title = re.sub(r"\s+", " ", title).strip(" \"'「」")
+        key = title.lower()
+        if title and key not in seen_lower:
+            seen_lower.add(key)
+            sections.append(title)
+        if len(sections) >= limit:
+            break
+
+    if mode not in ("direct", "parallel"):
+        mode = "parallel" if len(sections) >= 2 else "direct"
+    if len(sections) < 2:
+        mode = "direct"
+    return mode, sections
+
+
+def strip_redundant_section_heading(section_body: str, section_title: str, section_index: int) -> str:
+    """各並列ワーカーが本文先頭へ重複出力したセクション見出しを取り除く。"""
+    lines = section_body.strip().splitlines()
+    if not lines:
+        return ""
+    first_raw = lines[0].strip()
+    first_norm = re.sub(r"^[#*\s`]+|[#*\s`:：]+$", "", first_raw)
+    first_norm = re.sub(rf"^{section_index}\s*[.):：]\s*", "", first_norm).strip()
+    title_norm = re.sub(r"\s+", " ", section_title).strip()
+    if first_norm.lower() == title_norm.lower():
+        return "\n".join(lines[1:]).lstrip()
+    return section_body.strip()
+
+
+def trim_truncated_sentence(text: str, finish_reason: str) -> str:
+    """max_tokens 打ち切り（finish_reason=='length'）時のみ末尾の途中切れ文を最後の句点まで整形する。
+
+    finish_reason=='stop' の自然終了テキストには一切手を加えない。
+    """
+    cleaned = text.strip()
+    if finish_reason != "length" or not cleaned:
+        return cleaned
+    if cleaned[-1] in "。.!?！？`)]）」】":
+        return cleaned
+    # 末尾から最後の終端記号（。 / . / ! / ? / 改行前の完結文）を探して安全に切り戻す
+    last_end = -1
+    for m in re.finditer(r"[。！？]|(?<!\d)\.(?=\s|$)|[!?](?=\s|$)", cleaned):
+        last_end = m.end()
+    if last_end >= max(40, len(cleaned) // 3):
+        return cleaned[:last_end].rstrip()
+    return cleaned
+
+
+def _build_sse_chunk(
+    completion_id: str,
+    created_ts: int,
+    model_id: str,
+    delta: dict,
+    finish_reason: str | None = None,
+    timings: dict | None = None,
+    usage: dict | None = None,
+) -> bytes:
+    """OpenAI 互換の 1 SSE data イベントを UTF-8 バイト列へ整形する。"""
+    payload: dict = {
+        "id": completion_id,
+        "object": "chat.completion.chunk",
+        "created": created_ts,
+        "model": model_id,
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+    }
+    if timings is not None:
+        payload["timings"] = timings
+    if usage is not None:
+        payload["usage"] = usage
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8")
 
 
 class MultiModelOrchestrator:
@@ -690,6 +837,294 @@ class MultiModelOrchestrator:
             "kisn_orchestration": orch_meta,
         }
 
+    def run_parallel_sot_chat(self, body: dict, on_chunk=None) -> dict:
+        """途中から並列生成（Skeleton-of-Thought）で 1 ユーザー回答を高速化する。
+
+        なぜ速いか:
+          - Sparse MoE（256 experts, top-8）では 1 本道の B=128 Jacobi が Expert 拡散と
+            棄却率の高さで失速する（実測 6.15 tok/s）。
+          - 代わりに短い目次（骨組み）だけ先に 1 回生成し、独立した 3〜8 セクションを
+            同時に生成すると、各スロットが 100% 有効トークンを吐き出すため、
+            静穏 7x V100（-np 8, draft-mtp n_max=3）のバッチ償却を丸ごと 1 ユーザー速度へ還元できる。
+        成り立たない条件（フォールバック）:
+          - 単純計算・挨拶・1 行翻訳など分割不能な質問では mode="direct" として単発回答へフォールバックする。
+        同期・所有権:
+          - on_chunk は呼び出し元スレッド（この関数）からのみ順序通り（1..K）に呼ぶ。
+            ThreadPoolExecutor のワーカースレッドは上流推論と結果返却だけを担い、ソケットには触れない。
+        """
+        cfg = self.orch_cfg
+        assert cfg is not None
+        self.orchestrated_requests += 1
+
+        messages = body.get("messages") or []
+        user_prompt = ""
+        for msg in reversed(messages):
+            if msg.get("role") == "user":
+                user_prompt = str(msg.get("content") or "")
+                break
+
+        planner_id = cfg.planner_model if cfg.planner_model in self.models else self.default_model_id
+        worker_id = cfg.sot_worker_model if cfg.sot_worker_model in self.models else planner_id
+        temp = body.get("temperature", 0)
+        total_budget = int(body.get("max_tokens") or cfg.sot_total_max_tokens)
+        max_sections = max(2, int(cfg.sot_max_sections))
+
+        t_all0 = time.monotonic()
+
+        # Phase 1: 短い目次（Skeleton）を作成し、並列分割するか単発直答するかを判定する
+        plan_prompt = (
+            "You are a fast outline planner for parallel section generation (Skeleton-of-Thought).\n"
+            "Decide whether the user request should be answered directly or split into 3 to "
+            f"{max_sections} independent parallel sections.\n"
+            "Respond ONLY with strict JSON:\n"
+            '{"mode":"direct|parallel","sections":["Section title 1","Section title 2",...]}\n'
+            "Rules:\n"
+            '- Use "direct" (sections:[]) for greetings, single-fact Q&A, short math, or 1-line translation.\n'
+            '- Use "parallel" with 3 to '
+            f"{max_sections} concise, non-overlapping section titles in the user's exact language for "
+            "explanations, comparisons, guides, designs, checklists, or multi-part answers.\n\n"
+            f"User request:\n{user_prompt[:SOT_PLAN_USER_PREVIEW_CHARS]}"
+        )
+        t_plan0 = time.monotonic()
+        _, plan_resp = self.call_model_once(
+            worker_id,
+            "/v1/chat/completions",
+            {
+                "messages": [{"role": "user", "content": plan_prompt}],
+                "temperature": 0,
+                "max_tokens": cfg.sot_plan_max_tokens,
+                "cache_prompt": True,
+            },
+        )
+        plan_ms = round((time.monotonic() - t_plan0) * 1000.0, 1)
+        plan_tokens = extract_completion_tokens(plan_resp)
+        plan_text = extract_assistant_text(plan_resp)
+        mode, sections = parse_sot_skeleton(plan_text, max_sections=max_sections)
+
+        # 分割不要または 2 セクション未満なら素直に単発直答へフォールバックする
+        if mode == "direct" or len(sections) < 2:
+            t_dir0 = time.monotonic()
+            _, ans_resp = self.call_model_once(
+                worker_id,
+                "/v1/chat/completions",
+                {
+                    "messages": messages,
+                    "temperature": temp,
+                    "max_tokens": total_budget,
+                    "cache_prompt": True,
+                },
+            )
+            direct_ms = round((time.monotonic() - t_dir0) * 1000.0, 1)
+            total_ms = round((time.monotonic() - t_all0) * 1000.0, 1)
+            answer_tokens = extract_completion_tokens(ans_resp)
+            answer_text = extract_assistant_text(ans_resp)
+            eff_tps = round(answer_tokens / max(1e-3, total_ms / 1000.0), 2) if answer_tokens > 0 else 0.0
+            header = ""
+            if cfg.show_route_header:
+                header = (
+                    f"> *[KISN Parallel-SoT: `direct` -> {worker_id} | "
+                    f"plan {plan_ms:.0f} ms | total {total_ms:.0f} ms]*\n\n"
+                )
+            final_text = header + answer_text
+            if on_chunk is not None and final_text:
+                on_chunk(final_text)
+
+            sot_meta = {
+                "route": "sot_direct",
+                "planner": worker_id,
+                "targets": [worker_id],
+                "sections_count": 1,
+                "plan_ms": plan_ms,
+                "parallel_ms": direct_ms,
+                "total_ms": total_ms,
+                "plan_tokens": plan_tokens,
+                "sections_tokens": answer_tokens,
+                "effective_tok_s": eff_tps,
+                "ts": int(time.time()),
+            }
+            self.last_orchestration = sot_meta
+            return {
+                "id": f"chatcmpl-kisn-sot-{int(time.time() * 1000)}",
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": cfg.sot_model_id,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": final_text},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"completion_tokens": answer_tokens},
+                "timings": {
+                    "predicted_n": answer_tokens,
+                    "predicted_ms": total_ms,
+                    "predicted_per_second": eff_tps,
+                },
+                "kisn_orchestration": sot_meta,
+            }
+
+        # Phase 2: 共通 Prefix（質問＋全体目次）を全スロットで共有しつつ K セクションを同時生成する
+        outline_text = "\n".join(f"{idx}. {title}" for idx, title in enumerate(sections, start=1))
+        shared_prefix_messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are writing ONE assigned section of a structured answer in parallel. "
+                    "Match the user's language. Write dense, accurate, directly useful content ONLY for your "
+                    "assigned section using concise paragraphs or bullet points. "
+                    "Do NOT emit markdown headings (# or ###), do NOT repeat the section title, "
+                    "do NOT cover other sections, and ALWAYS finish cleanly with a complete sentence."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Original user request:\n{user_prompt}\n\n"
+                    f"Full agreed outline (other sections are written in parallel):\n{outline_text}"
+                ),
+            },
+        ]
+        target_section_tokens = max(
+            MIN_SOT_SECTION_TOKENS,
+            min(MAX_SOT_SECTION_TOKENS, max(1, total_budget // len(sections))),
+        )
+        # 文途中で max_tokens 打ち切りになるのを防ぐため、指示目標より少し余裕を持たせた上限を渡す
+        per_section_max_tokens = int(target_section_tokens * SOT_SECTION_HEADROOM_FACTOR)
+
+        # 目次確定の瞬間にヘッダを先行配信し、体感 TTFT を 0.5 秒未満に保つ
+        assembled_parts: list[str] = []
+        if cfg.show_route_header:
+            header = (
+                f"> *[KISN Parallel-SoT: {len(sections)} sections in parallel -> {worker_id} | "
+                f"plan {plan_ms:.0f} ms | target ~{target_section_tokens} tok/section]*\n\n"
+            )
+            assembled_parts.append(header)
+            if on_chunk is not None:
+                on_chunk(header)
+
+        def _run_one_section(sec_idx: int, sec_title: str) -> dict:
+            t_s0 = time.monotonic()
+            sec_messages = list(shared_prefix_messages)
+            sec_messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        f'Write ONLY the body for Section {sec_idx}: "{sec_title}". '
+                        f"Keep it concise (~{max(60, int(target_section_tokens * 0.75))} tokens, 3-5 tight bullets or "
+                        "2 short paragraphs), no subheadings, and end cleanly with a complete sentence."
+                    ),
+                }
+            )
+            _, sec_resp = self.call_model_once(
+                worker_id,
+                "/v1/chat/completions",
+                {
+                    "messages": sec_messages,
+                    "temperature": temp,
+                    "max_tokens": per_section_max_tokens,
+                    "cache_prompt": True,
+                },
+            )
+            sec_ms = round((time.monotonic() - t_s0) * 1000.0, 1)
+            choices = sec_resp.get("choices") or []
+            sec_finish = str(choices[0].get("finish_reason") or "stop") if choices else "stop"
+            raw_body = extract_assistant_text(sec_resp)
+            clean_body = strip_redundant_section_heading(raw_body, sec_title, sec_idx)
+            clean_body = trim_truncated_sentence(clean_body, sec_finish)
+            return {
+                "index": sec_idx,
+                "title": sec_title,
+                "body": clean_body,
+                "finish_reason": sec_finish,
+                "tokens": extract_completion_tokens(sec_resp),
+                "elapsed_ms": sec_ms,
+            }
+
+        t_par0 = time.monotonic()
+        section_records: list[dict] = []
+        sections_tokens = 0
+        with ThreadPoolExecutor(max_workers=len(sections)) as pool:
+            futures = [
+                pool.submit(_run_one_section, idx, title)
+                for idx, title in enumerate(sections, start=1)
+            ]
+            # 読みやすさのため、1..K の順で完了し次第ストリームへ順次送出する
+            for fut in futures:
+                rec = fut.result()
+                section_records.append(rec)
+                sections_tokens += rec["tokens"]
+                block = f"### {rec['index']}. {rec['title']}\n{rec['body']}\n\n"
+                assembled_parts.append(block)
+                if on_chunk is not None:
+                    on_chunk(block)
+
+        parallel_ms = round((time.monotonic() - t_par0) * 1000.0, 1)
+        total_ms = round((time.monotonic() - t_all0) * 1000.0, 1)
+        # 計画時間も含めた実測壁時計スループット（誇張なしのエンドツーエンド値）
+        effective_tok_s = round(sections_tokens / max(1e-3, total_ms / 1000.0), 2) if sections_tokens > 0 else 0.0
+        parallel_phase_tok_s = (
+            round(sections_tokens / max(1e-3, parallel_ms / 1000.0), 2) if sections_tokens > 0 else 0.0
+        )
+
+        footer = (
+            f"\n---\n*Parallel-SoT summary: {len(sections)} parallel slots | "
+            f"{sections_tokens} tokens in {total_ms / 1000.0:.2f}s wall "
+            f"(plan {plan_ms:.0f} ms + parallel {parallel_ms:.0f} ms) = "
+            f"**{effective_tok_s:.1f} tok/s** wall ({parallel_phase_tok_s:.1f} tok/s parallel phase)*"
+        )
+        if cfg.show_route_header and sections_tokens > 0:
+            assembled_parts.append(footer)
+            if on_chunk is not None:
+                on_chunk(footer)
+
+        final_text = "".join(assembled_parts).strip()
+        sot_meta = {
+            "route": "parallel_sot",
+            "planner": worker_id,
+            "targets": [worker_id],
+            "sections_count": len(sections),
+            "sections": [
+                {
+                    "index": r["index"],
+                    "title": r["title"],
+                    "finish_reason": r["finish_reason"],
+                    "tokens": r["tokens"],
+                    "elapsed_ms": r["elapsed_ms"],
+                }
+                for r in section_records
+            ],
+            "plan_ms": plan_ms,
+            "parallel_ms": parallel_ms,
+            "total_ms": total_ms,
+            "plan_tokens": plan_tokens,
+            "sections_tokens": sections_tokens,
+            "effective_tok_s": effective_tok_s,
+            "parallel_phase_tok_s": parallel_phase_tok_s,
+            "ts": int(time.time()),
+        }
+        self.last_orchestration = sot_meta
+        return {
+            "id": f"chatcmpl-kisn-sot-{int(time.time() * 1000)}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": cfg.sot_model_id,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": final_text},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"completion_tokens": sections_tokens},
+            "timings": {
+                "predicted_n": sections_tokens,
+                "predicted_ms": total_ms,
+                "predicted_per_second": effective_tok_s,
+            },
+            "kisn_orchestration": sot_meta,
+        }
+
     def build_models_payload(self) -> dict:
         now = int(time.time())
         data = []
@@ -711,6 +1146,15 @@ class MultiModelOrchestrator:
                     "kisn_mode": "orchestrator_debate",
                     "kisn_arena_state": "ACTIVE",
                 })
+            if self.orch_cfg.sot_model_id:
+                data.append({
+                    "id": self.orch_cfg.sot_model_id,
+                    "object": "model",
+                    "created": now,
+                    "owned_by": "kisnnoichigeki",
+                    "kisn_mode": "orchestrator_parallel_sot",
+                    "kisn_arena_state": "ACTIVE",
+                })
         for m in self.models.values():
             data.append({
                 "id": m.model_id,
@@ -729,6 +1173,7 @@ class MultiModelOrchestrator:
                 {
                     "id": self.orch_cfg.model_id,
                     "debate_id": self.orch_cfg.debate_model_id,
+                    "sot_id": self.orch_cfg.sot_model_id,
                     "planner_model": self.orch_cfg.planner_model,
                     "specialists": [s.model_id for s in self.orch_cfg.specialists],
                     "total_requests": self.orchestrated_requests,
@@ -793,20 +1238,133 @@ def make_handler(orchestrator: MultiModelOrchestrator):
 
             req_model = str(body.get("model") or orchestrator.default_model_id)
 
-            # 仮想オーケストレータモデル（kisn-orchestra-auto / kisn-orchestra-debate）へのリクエスト処理
+            # 仮想オーケストレータモデル（auto / debate / parallel-sot）へのリクエスト処理
             is_auto = orchestrator.orch_cfg is not None and req_model == orchestrator.orch_cfg.model_id
             is_debate = (
                 orchestrator.orch_cfg is not None
                 and bool(orchestrator.orch_cfg.debate_model_id)
                 and req_model == orchestrator.orch_cfg.debate_model_id
             )
-            if is_auto or is_debate:
+            is_sot = (
+                orchestrator.orch_cfg is not None
+                and bool(orchestrator.orch_cfg.sot_model_id)
+                and req_model == orchestrator.orch_cfg.sot_model_id
+            )
+            if is_auto or is_debate or is_sot:
+                if body.get("stream"):
+                    # 先に SSE ヘッダを返し、待機中は `: keep-alive` を定期送信して
+                    # Cloudflare 等の 100 秒読取タイムアウト（Error 524）を防ぐ。
+                    # ソケットへの書き込みはこの HTTP ハンドラスレッド単独が所有し、
+                    # ワーカースレッドは queue へ不変タプルを積むだけとする。
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("X-Accel-Buffering", "no")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+
+                    event_q: queue.Queue = queue.Queue()
+                    stream_id = f"chatcmpl-kisn-stream-{int(time.time() * 1000)}"
+                    created_ts = int(time.time())
+
+                    def _run_virtual() -> None:
+                        try:
+                            if is_debate:
+                                res = orchestrator.run_debate_chat(body)
+                            elif is_sot:
+                                res = orchestrator.run_parallel_sot_chat(
+                                    body,
+                                    on_chunk=lambda txt: event_q.put(("chunk", txt)),
+                                )
+                            else:
+                                res = orchestrator.run_orchestrated_chat(body)
+                            event_q.put(("done", res))
+                        except Exception as exc:
+                            event_q.put(("error", str(exc)))
+
+                    worker_th = threading.Thread(target=_run_virtual, daemon=True)
+                    worker_th.start()
+
+                    emitted_any = False
+                    while True:
+                        try:
+                            kind, payload = event_q.get(timeout=DEFAULT_SSE_KEEPALIVE_SECONDS)
+                        except queue.Empty:
+                            try:
+                                self.wfile.write(b": keep-alive\n\n")
+                                self.wfile.flush()
+                            except OSError:
+                                return
+                            continue
+
+                        if kind == "chunk":
+                            delta = {"content": payload}
+                            if not emitted_any:
+                                delta = {"role": "assistant", "content": payload}
+                                emitted_any = True
+                            try:
+                                self.wfile.write(_build_sse_chunk(stream_id, created_ts, req_model, delta))
+                                self.wfile.flush()
+                            except OSError:
+                                return
+                        elif kind == "done":
+                            result = payload
+                            cid = result.get("id", stream_id)
+                            cts = int(result.get("created", created_ts))
+                            cmodel = result.get("model", req_model)
+                            try:
+                                if not emitted_any:
+                                    content = extract_assistant_text(result)
+                                    self.wfile.write(
+                                        _build_sse_chunk(
+                                            cid,
+                                            cts,
+                                            cmodel,
+                                            {"role": "assistant", "content": content},
+                                        )
+                                    )
+                                self.wfile.write(
+                                    _build_sse_chunk(
+                                        cid,
+                                        cts,
+                                        cmodel,
+                                        {},
+                                        finish_reason="stop",
+                                        timings=result.get("timings"),
+                                        usage=result.get("usage"),
+                                    )
+                                )
+                                self.wfile.write(b"data: [DONE]\n\n")
+                                self.wfile.flush()
+                            except OSError:
+                                return
+                            break
+                        elif kind == "error":
+                            try:
+                                self.wfile.write(
+                                    _build_sse_chunk(
+                                        stream_id,
+                                        created_ts,
+                                        req_model,
+                                        {"role": "assistant", "content": f"\n[Orchestration error: {payload}]"},
+                                        finish_reason="stop",
+                                    )
+                                )
+                                self.wfile.write(b"data: [DONE]\n\n")
+                                self.wfile.flush()
+                            except OSError:
+                                return
+                            break
+                    worker_th.join(timeout=1.0)
+                    return
+
                 try:
-                    result = (
-                        orchestrator.run_debate_chat(body)
-                        if is_debate
-                        else orchestrator.run_orchestrated_chat(body)
-                    )
+                    if is_debate:
+                        result = orchestrator.run_debate_chat(body)
+                    elif is_sot:
+                        result = orchestrator.run_parallel_sot_chat(body)
+                    else:
+                        result = orchestrator.run_orchestrated_chat(body)
                 except MemoryError as exc:
                     self._send_json(503, {"error": str(exc)})
                     return
@@ -814,33 +1372,7 @@ def make_handler(orchestrator: MultiModelOrchestrator):
                     self._send_json(502, {"error": f"Orchestration error: {exc}"})
                     return
 
-                if body.get("stream"):
-                    content = extract_assistant_text(result)
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/event-stream")
-                    self.send_header("Cache-Control", "no-cache")
-                    self.send_header("Connection", "close")
-                    self.end_headers()
-                    chunk = {
-                        "id": result["id"],
-                        "object": "chat.completion.chunk",
-                        "created": result["created"],
-                        "model": result["model"],
-                        "choices": [{"index": 0, "delta": {"role": "assistant", "content": content}, "finish_reason": None}],
-                    }
-                    end_chunk = {
-                        "id": result["id"],
-                        "object": "chat.completion.chunk",
-                        "created": result["created"],
-                        "model": result["model"],
-                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                    }
-                    self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
-                    self.wfile.write(f"data: {json.dumps(end_chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
-                    self.wfile.write(b"data: [DONE]\n\n")
-                    self.wfile.flush()
-                else:
-                    self._send_json(200, result)
+                self._send_json(200, result)
                 return
 
             try:
@@ -950,6 +1482,11 @@ def load_config(config_path: Path) -> tuple[str, int, list[ModelEntry], Orchestr
         orch_cfg = OrchestratorConfig(
             model_id=str(orch_raw.get("id", "kisn-orchestra-auto")),
             debate_model_id=str(orch_raw.get("debate_id", "kisn-orchestra-debate")),
+            sot_model_id=str(orch_raw.get("sot_id", DEFAULT_SOT_MODEL_ID)),
+            sot_worker_model=str(orch_raw.get("sot_worker_model", "")),
+            sot_max_sections=int(orch_raw.get("sot_max_sections", DEFAULT_SOT_MAX_SECTIONS)),
+            sot_plan_max_tokens=int(orch_raw.get("sot_plan_max_tokens", DEFAULT_SOT_PLAN_MAX_TOKENS)),
+            sot_total_max_tokens=int(orch_raw.get("sot_total_max_tokens", DEFAULT_SOT_TOTAL_MAX_TOKENS)),
             planner_model=str(orch_raw.get("planner_model", models[0].model_id)),
             fallback_model=str(orch_raw.get("fallback_model", models[0].model_id)),
             specialists=specs,

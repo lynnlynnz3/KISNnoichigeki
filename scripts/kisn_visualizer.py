@@ -546,15 +546,17 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <span>Live Multi-Model Orchestra</span>
       <div style="display:flex;align-items:center;gap:8px;">
         <select id="modelSelect" class="model-select" title="Active target model / orchestrator">
+          <option value="kisn-parallel-sot">kisn-parallel-sot (7x V100 Parallel SoT)</option>
           <option value="kisn-orchestra-debate">kisn-orchestra-debate (KISN-CS)</option>
           <option value="kisn-orchestra-auto">kisn-orchestra-auto (Auto Router)</option>
           <option value="LingSante-3.1-flash-MXFP4">LingSante-3.1-flash-MXFP4 (560B GB10)</option>
-          <option value="Qwen4-35B-A3B-FP16-V100x7">Qwen4-35B-A3B-FP16-V100x7 (7x V100)</option>
+          <option value="Qwen4-35B-A3B-FP16-V100x7">Qwen4-35B-A3B-FP16-V100x7 (7x V100 MTP)</option>
         </select>
         <span class="sub" id="chatStats">Ready</span>
       </div>
     </div>
     <div class="presets">
+      <button class="preset-btn" onclick="sendPresetWithModel('kisn-parallel-sot','ローカルLLM推論における Pipeline Parallelism、Tensor Parallelism、Sparse MoE Expert拡散、Speculative Decoding (MTP)、Skeleton-of-Thought並列生成の違いと使い分けを日本語で詳しく解説してください。')">⚡ 並列SoT爆速解説 (V100x7)</button>
       <button class="preset-btn" onclick="sendPresetWithModel('kisn-orchestra-debate','65歳男性、心房細動でワルファリン内服中（INR 2.5）。通常の歯科抜歯を予定している場合、継続すべきか中止すべきか根拠と注意点を簡潔に答えてください。')">圧縮議論（ワルファリン抜歯）</button>
       <button class="preset-btn" onclick="sendPresetWithModel('LingSante-3.1-flash-MXFP4','A 58-year-old male presents with crushing substernal chest pain radiating to the left arm and diaphoresis. List immediate first-line diagnostic and management steps concisely.')">560B 臨床推論 (EN)</button>
       <button class="preset-btn" onclick="sendPresetWithModel('kisn-orchestra-auto','Translate \"compressed multi-model orchestration\" to Japanese concisely.')">Auto Fast（翻訳）</button>
@@ -562,7 +564,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <button class="preset-btn" onclick="clearChat()">Clear</button>
     </div>
     <div id="chatLog">
-      <div class="msg assistant">Ready on KISNnoichigeki v2 (GB10 117 GiB UMA Swap 0 B + Quiet 7&times; V100). Select <b>kisn-orchestra-debate</b> for 2-round Prefix-KV + KISN-CS compressed peer review, <b>kisn-orchestra-auto</b> for auto-routing, or call <b>LingSante-3.1-flash-MXFP4 (560B)</b> directly.</div>
+      <div class="msg assistant">Ready on KISNnoichigeki v2 (GB10 117 GiB UMA Swap 0 B + Quiet 7&times; V100). Select <b>kisn-parallel-sot</b> for multi-section parallel generation on quiet 7&times; V100, <b>kisn-orchestra-debate</b> for 2-round Prefix-KV + KISN-CS compressed peer review, <b>kisn-orchestra-auto</b> for auto-routing, or call <b>LingSante-3.1-flash-MXFP4 (560B)</b> directly.</div>
     </div>
     <form class="composer" onsubmit="onSubmit(event)">
       <input id="promptInput" type="text" placeholder="Ask KISN v2 Multi-Model Compressed Orchestra..." autocomplete="off" />
