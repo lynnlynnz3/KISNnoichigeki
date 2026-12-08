@@ -1,0 +1,437 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=teal!70!black,
+  urlcolor=blue!65!black
+]{hyperref}
+
+\newcommand{\sys}{\textsc{KISNnoichigeki}}
+\newcommand{\model}{DeepSeek-V4.1-Flash-1017}
+
+\title{\bfseries \sys{}: Narrow-Interconnect NVMe Streaming, Heterogeneous Multi-GPU Parallelism, and Distributed Multi-Model Serving for 510--560\,GB Sparse MoE LLMs}
+
+\author{
+  % TODO: Replace with your author name, affiliation (or Independent Researcher), and email
+  Lynn\thanks{Independent Researcher. Open-source code, patches, unit tests, and reproduction scripts are publicly available at \url{https://github.com/lynnlynnz3/KISNnoichigeki}.}
+}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Frontier sparse Mixture-of-Experts (MoE) language models such as \model{} (510\,GB, 40 layers, 384 routed experts/layer, plus 64.5\,GB Engram) and \texttt{LingSante-3.1-flash-MXFP4} (560\,B / 25\,B active, 68 MoE layers $\times$ 512 experts) are conventionally served with \emph{wide} datacenter fabrics---homogeneous 8$\times$ H100 clusters connected by 900\,GB/s NVLink running Tensor Parallelism (TP, $\approx 80$ AllReduces/token). We present \sys{} (\emph{Kernel-Integrated Single-Node and Narrow-Interconnect Inference}), a training-free runtime built atop \texttt{llama.cpp/ggml} that replaces wide collective communication with \emph{narrow, hardware-aligned data movement} across storage, heterogeneous multi-GPU buses, and distributed local networks:
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt,topsep=3pt]
+  \item \textbf{Sub-Expert NVMe SSD Streaming on Single-Node UMA (NVIDIA GB10, 117\,GiB usable, Swap\,=\,0\,B, 1\,NVMe):} Decomposing MoE offloading from whole experts to individual FFN neurons (\emph{units}) and co-designing (i)~\texttt{O\_DIRECT}+\texttt{io\_uring} Engram Direct ($15\,\text{ms} \to 0.45\text{--}0.61\,\text{ms/tok}$, byte-exact), (ii)~two-phase shared-expert overlap with segmented CUDA Graphs ($-21.0\,\text{ms/tok}$), (iii)~8,192\,B ($4\,\text{KB}\times 2$) MXFP4-down zero-copy DMA into a 2\,MB-hugepage GCLOCK arena ($-44\%$ read bytes, $+29\%$ slots, $26\%$ faster DMA), and (iv)~training-free \texttt{\_\_dp4a} SVD sketch selection with router-proportional demand fetching lifts \model{} from $3.3$ to \textbf{14.59\,tok/s avg / 16.63\,tok/s peak} (9/9 gold accuracy; 70--80\% of Nsight hardware roofline), and extends cleanly to 560\,B \texttt{LingSante-3.1-flash} at \textbf{5.88--6.64\,tok/s avg / 7.24\,tok/s peak} (69 segmented graphs, Swap\,=\,0\,B).
+  \item \textbf{Discrete-GPU 3-Tier NVMe Streaming (\sys{} v2, 2$\times$ RTX 3090 + 128\,GiB DDR4 + 2$\times$ NVMe RAID0):} Pairing a 12,288\,B ($4\,\text{KB}\times 3$) \emph{100\% lossless} FP8-down pack (\texttt{lossy=0} across all 40 layers) with compact 10,576\,B dynamic GCLOCK Tier-1 VRAM, zero-copy demotion to prefaulted \texttt{cudaHostRegisterMapped} DRAM, an \texttt{SM\_86} shared-memory FP8 LUT, and persistent 4-ring \texttt{io\_uring} + \texttt{GAP=1} coalescing reaches \textbf{15.77\,tok/s avg / 18.58\,tok/s peak} (9/9 exact, 12/12 natural stop) at strictly higher precision than GB10.
+  \item \textbf{Narrow-Interconnect Heterogeneous Multi-GPU Parallelism (Replacing Wide TP):} On mixed-generation GPUs over narrow PCIe Gen3 x4 OCuLink (2$\times$ RTX 3090 + 9$\times$ Tesla V100 + 128\,GiB DDR4), replacing TP AllReduces with layer + hot-expert placement transfers only \textbf{$\approx 10\,\text{KB/token}$} point-to-point across stage boundaries. Combined with symmetric \texttt{int4} SVD sketches (\texttt{\_\_vsub4}+\texttt{\_\_dp4a}, 50\% VRAM, 98.8\% energy) and DRAM cold-expert unit interception, this yields \textbf{20.05--25.05\,tok/s} chat and \textbf{61.64--66.54\,tok/s} concurrent serving ($+5.3\%$ at $C=64$, Quality PASS). Eliminating \texttt{llama-server} recurrent-checkpoint D2H thrash further lifts \texttt{Qwen4-35B-A3B-FP16} on 7 quiet V100s by $4.39\times$ to \textbf{688.22\,tok/s} (\textbf{704.26\,tok/s} decode) at $C=128$.
+  \item \textbf{Distributed Networked LLM Serving and Compressed Multi-Model Orchestration over Commodity LAN:} Applying the same narrow-link principle across workstations over ordinary Ethernet combines an Elastic Unit-Cache Arena (\textbf{26.92\,ms} park / \textbf{0.01\,ms} unpark under \texttt{MemAvailable} guards) with \texttt{KISN-CS} compressed inter-model state packets (\textbf{1.91$\times$--2.35$\times$} compression, \textbf{68.5\%} Prefix-KV reuse) coordinating GB10 560\,B \texttt{LingSante} and quiet 7$\times$ V100 35\,B \texttt{Qwen4} behind one OpenAI endpoint.
+\end{enumerate}
+
+We additionally report a companion 35\,B full-VRAM sparse-MoE parallel-decoding study (\texttt{Qwen4-35B-A3B}, clearly separated from \sys{}'s original 510--560\,B NVMe streaming kernels as an integration of upstream \texttt{llama.cpp}, Data-Parallel replicas, MTP, and Skeleton-of-Thought): controlled experiments show why single-chain $B{=}128$ Jacobi collapses to \textbf{6.15\,tok/s} under 256-expert fan-out, whereas \texttt{MXFP4\_MOE} on just 2 quiet V100s hits \textbf{105.7\,tok/s} ($B{=}1$), a 3-replica ($3\times 2$\,V100) Data-Parallel cluster with length-adaptive Tree-SoT reaches \textbf{272.4--304.5\,tok/s} for a single user (\textbf{747.6\,tok/s} at $C{=}128$), and a single GB10 (\texttt{SM\_121a}, 4.37\,bpw) reaches \textbf{100.1\,tok/s} ($B{=}1$, \textbf{110.1} Code) and \textbf{421.7\,tok/s} at $C{=}32$. We document microsecond-level Nsight profiles, Linux COW/\texttt{cudaHostRegisterMapped} DMA hazards, DRAM-less NVMe FTL thrashing, and ten negative results to provide concrete engineering laws for narrow-interconnect commodity LLM serving.
+\end{abstract}
+
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Recent frontier language models scale total parameter capacity past 500\,GB while holding per-token active FLOPs nearly constant through ultra-fine-grained sparse Mixture-of-Experts (MoE) architectures~\citep{deepseek2024v3}. Official \model{} exemplifies this trend: 40 transformer layers with 384 routed experts per layer (top-6 active, intermediate width $H=2304$, hidden dimension $D=5120$, Hyper-Connections $n_{\text{hc}}=4$), one always-active shared expert per layer, and two large n-gram lookup tables (\emph{Engram}, 64.5\,GB in \texttt{Q2\_K}) at layers 1 and 14, totaling $\approx$510\,GB in native weights.
+
+Standard serving stacks such as vLLM~\citep{kwon2023vllm} and SGLang~\citep{zheng2024sglang} target homogeneous datacenter clusters (e.g., 8$\times$ H100 interconnected by 900\,GB/s NVLink) using Tensor Parallelism (TP) or Expert Parallelism (EP). In contrast, university laboratories, independent researchers, and edge practitioners typically possess memory-constrained single workstations or heterogeneous collections of recycled GPUs. Running a 510\,GB sparse MoE model on such hardware without retraining exposes four fundamental systems bottlenecks:
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Expert-level read amplification:} Existing MoE offloaders~\citep{eliseev2023mixtraloffloading,xue2024moeinfinity,kamahori2024fiddler} transfer whole experts (2,304 neurons each). At 6 active experts across 40 layers, naive expert streaming demands gigabytes per token, saturating a single 5--6\,GB/s NVMe SSD at 1--2\,tok/s even though only a small fraction of SwiGLU neurons dominate each expert's output norm.
+  \item \textbf{Unaligned NVMe I/O and synchronous CPU faults:} Unaligned neuron records (10,576\,B) cross 4\,KB block boundaries, inflating single-record \texttt{O\_DIRECT} reads to 14.3\,KB on average, while synchronous CPU \texttt{mmap} page faults on the 64.5\,GB Engram table stall decoding by 14--15\,ms/token.
+  \item \textbf{CUDA Graph invalidation:} Inserting a custom host-synchronized NVMe streaming operator (\texttt{GGML\_OP\_UNIT\_MOE}) into every layer breaks whole-graph CUDA Graph capture in \texttt{llama.cpp}~\citep{gerganov2023llamacpp}, adding $>20\,\text{ms/token}$ of kernel launch overhead.
+  \item \textbf{Discrete PCIe and heterogeneous multi-GPU constraints:} On discrete PCIe GPUs, host DRAM is separated from high-bandwidth VRAM by a $\approx 25\,\text{GB/s}$ Gen4 x16 link, requiring a three-tier (VRAM / Mapped DRAM / NVMe) hierarchy without losing native FP8 precision. On mixed-generation multi-GPU workstations connected over PCIe Gen3 x4 (e.g., 2$\times$ RTX 3090 + 9$\times$ Tesla V100), TP triggers $\approx 80$ AllReduces/token and stalls, while tight 16\,GB V100 VRAM leaves too little room for standard \texttt{int8} importance sketches.
+\end{enumerate}
+
+We design, implement, and systematically evaluate \sys{}, a kernel-integrated runtime that addresses all four barriers without modifying or retraining the base weights. Our contributions are:
+
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Sub-expert neuron-unit NVMe streaming with hardware-aligned formats:} We introduce both an 8,192\,B ($4\,\text{KB}\times 2$) MXFP4-down format for single-node UMA workstations (\sys{} v1 / \texttt{R846a}) and a 12,288\,B ($4\,\text{KB}\times 3$) \emph{100\% lossless} FP8-down format (\texttt{lossy=0} across all 40 layers) paired with compact 10,576\,B VRAM slots for discrete GPUs (\sys{} v2 / \texttt{R851c}).
+  \item \textbf{End-to-end execution overlap and 3-tier memory management:} We combine \texttt{O\_DIRECT}+\texttt{io\_uring} Engram Direct, two-phase shared-expert overlap, segmented CUDA Graphs, disjoint static-core + dynamic GCLOCK Tier-1 VRAM with zero-copy demotion to prefaulted \texttt{cudaHostRegisterMapped} Tier-2 DRAM, Ampere shared-memory FP8 LUT decoding, persistent 4-ring \texttt{io\_uring} pools, and \texttt{GAP=1} zero-waste read coalescing.
+  \item \textbf{Heterogeneous multi-GPU placement and \texttt{int4} SVD sketches:} We demonstrate that layer + hot-expert placement ($\approx 10\,\text{KB/tok}$ boundary traffic) combined with symmetric \texttt{int4} SVD sketches (\texttt{\_\_vsub4}+\texttt{\_\_dp4a}) and DRAM cold-expert unit interception scales across 11 mixed-generation GPUs over PCIe Gen3 x4 without TP stalls.
+  \item \textbf{Rigorous hardware characterization and negative results:} Using Nsight Systems traces, FIO storage benchmarks, and controlled ablations across three workstations, we quantify physical rooflines and report ten instructive negative results so future systems researchers can avoid known failure modes.
+\end{itemize}
+
+% ============================================================================
+\section{Model and Hardware Characterization}
+\label{sec:char}
+
+\subsection{Target Model: \model{}}
+Table~\ref{tab:model} summarizes the architecture of official \model{} (revision \texttt{08c8657f}). Native weights occupy $\approx 510\,\text{GB}$: routed experts are natively stored in MXFP4 (\texttt{gate}/\texttt{up}) and FP8 E4M3 (\texttt{down}), dense/attention weights in FP8/MXFP8 (quantized to \texttt{Q8\_0} or sensitivity-aware \texttt{Q4\_K}/\texttt{Q8\_0} mix in GGUF), and Engram n-gram tables at layers 1 and 14 in \texttt{Q2\_K} (64.5\,GB, 84\,B/row).
+
+\begin{table}[t]
+\centering
+\caption{Architecture and storage footprint of official \model{}.}
+\label{tab:model}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Component} & \textbf{Specification} & \textbf{Footprint / Notes} \\
+\midrule
+Layers / Hidden $D$ & 40 layers / $D=5120$ & Hyper-Connections ($n_{\text{hc}}=4$) \\
+Routed Experts & 384/layer, top-6 active, $H=2304$ & 405\,GiB (12\,KB lossless FP8) / 270\,GiB (8\,KB MXFP4) \\
+Shared Expert & 1/layer (\texttt{up/gate/down\_shexp}) & Always active; independent of routed experts \\
+MLA Attention & \texttt{attn\_q\_a} (278\,MB), \texttt{attn\_kv} (112\,MB) & Low-rank bottlenecks preserved in \texttt{Q8\_0} \\
+Engram Table & Layers 1 \& 14, $\approx 384\text{M}$ rows $\times 256$ & 64.5\,GB (\texttt{Q2\_K}, 84\,B/row) \\
+Output Head & $129{,}280 \times 5120$ (\texttt{Q6\_K}) & 543\,MB ($2.55\,\text{ms/tok}$ on GB10) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Three Commodity Workstation Platforms}
+We evaluate \sys{} across three hardware configurations representing distinct local-inference regimes:
+
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Platform A — Single-Node UMA (ThinkStation PGX 1\,TB / NVIDIA GB10):} NVIDIA GB10 (Blackwell, CC 12.1a), 117\,GiB usable unified LPDDR5X ($\approx 273\,\text{GB/s}$ effective ceiling), \textbf{Swap\,=\,0\,B} (maintaining $\texttt{MemAvailable}\ge 20\,\text{GiB}$ at all times), and a single internal 1\,TB NVMe SSD.
+  \item \textbf{Platform B — Discrete-GPU Workstation (1--2$\times$ RTX 3090 + 2$\times$ NVMe RAID0):} AMD Ryzen Threadripper PRO 3945WX (12C/24T), 128\,GiB DDR4 (123\,GiB usable), 1--2$\times$ NVIDIA RTX 3090 (24\,GB GDDR6X each, 936\,GB/s, PCIe Gen4 x16, NVLink \texttt{NV4}), and 2$\times$ Lexar NM790 4\,TB NVMe SSDs in software RAID0 (\texttt{/dev/md1}, 512\,KB stripe). Crucially, the NM790 uses a DRAM-less Maxio MAP1602 controller (40--64\,MB HMB), inducing FTL logical-to-physical (L2P) cache misses across a 405\,GiB random footprint.
+  \item \textbf{Platform C — Heterogeneous 11-GPU + DRAM Workstation:} Same host as Platform B populated with 2$\times$ RTX 3090 (PCIe x16) + 9$\times$ Tesla V100-SXM2 (16\,GB HBM2 each, connected over PCIe Gen3 x4 via OCuLink; 192\,GB total VRAM), Ubuntu Linux 6.17 (\texttt{pcie\_aspm=off pci=pcie\_bus\_perf iommu=pt}), evaluating the IQ3-mixed build of \model{}.
+\end{itemize}
+
+\subsection{NVMe Random-Read Characterization}
+Measured \texttt{O\_DIRECT}+\texttt{io\_uring} (QD=128) random read performance reveals two critical hardware laws (plotted in Figure~\ref{fig:v2_nvme}b):
+\begin{enumerate}[leftmargin=1.5em,itemsep=1pt]
+  \item On Platform A's single NVMe, aligning and shrinking each unit record from unaligned 10,576\,B ($\approx 14.3\,\text{KB}$ effective, matching 16\,KB reads at 333k IOPS / 385\,$\mu$s) to 12\,KB aligned (402k IOPS / 319\,$\mu$s) and 8\,KB aligned (468k IOPS / 274\,$\mu$s) increases IOPS by \textbf{+40.5\%} while cutting transferred bytes by \textbf{$-44\%$}.
+  \item On Platform B's 2$\times$ DRAM-less NM790 RAID0 (13.8\,GB/s sequential 128\,KB), a single \texttt{io\_uring} ring saturates at 178k IOPS (2.19\,GB/s) for 12\,KB random reads, whereas 4 concurrent \texttt{io\_uring} worker rings reach \textbf{277k IOPS (3.40\,GB/s, $+55.6\%$)} by keeping both RAID0 controllers and submission queues saturated.
+\end{enumerate}
+
+% ============================================================================
+\section{System Architecture and Optimizations}
+\label{sec:design}
+
+Figure~\ref{fig:arch} contrasts our single-node UMA pipeline (\sys{} v1 / \texttt{R846a}) and discrete-GPU 3-tier engine (\sys{} v2 / \texttt{R851c}).
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
+  \caption{System architecture of \sys{}. \textbf{(a)}~Single-node UMA pipeline on GB10 (\texttt{R846a}) overlapping Pass~0 cached hits and shared-expert compute inside segmented CUDA Graphs with background 8\,KB zero-copy \texttt{io\_uring} DMA. \textbf{(b)}~Discrete-GPU 3-tier engine on 2$\times$ RTX 3090 (\texttt{R851c}) pairing compact 10,576\,B dynamic GCLOCK Tier-1 VRAM with zero-copy demotion to prefaulted 12,288\,B lossless FP8-down Tier-2 Mapped DRAM and persistent 4-ring \texttt{io\_uring} + \texttt{GAP=1} coalescing.}
+  \label{fig:arch}
+\end{figure*}
+
+\subsection{Neuron-Unit Decomposition and Training-Free SVD Sketches}
+For each routed expert $e \in \{0,\dots,383\}$ and intermediate neuron (\emph{unit}) $u \in \{0,\dots,2303\}$, we co-locate the unit's \texttt{gate} row, \texttt{up} row, and \texttt{down} column into a contiguous on-disk record ordered by offline activation frequency (\texttt{hot-LL.bin}). At inference time, rather than training external predictors (which assume ReLU sparsity~\citep{song2024powerinfer,xue2024powerinfer2}), we compute offline truncated SVD sketches directly from the base weights (stored at rank 128, sliced to runtime rank $r=64$ or $r=32$). On the GPU, a shared \texttt{int8}-quantized activation vector drives a \texttt{\_\_dp4a} projection kernel (\texttt{ug\_project\_dp4a}) to estimate unit importance:
+\begin{equation}
+  \text{score}(p, u) = \left|\mathrm{SiLU}(\tilde{g}_{p,u}) \cdot \tilde{u}_{p,u}\right|,
+\end{equation}
+selecting the top-$M$ units ($M=768$ out of $2304$, i.e., one-third of each active expert).
+
+\paragraph{Router-Weight-Proportional Two-Stage Demand Fetching.}
+We decouple cache-hit computation from NVMe miss budgeting: \emph{all} cache hits within top-$M=768$ are computed at memory speed (Pass~0), while NVMe miss fetches are allocated across the $k=6$ active experts proportionally to their normalized router weights $w_p$:
+\begin{equation}
+  d_p = \mathrm{clip}\!\left(\mathrm{round}\!\left(k \cdot M_{\text{demand}} \cdot \frac{w_p}{\sum_{j=0}^{k-1}\max(0, w_j)}\right),\; M_{\min},\; M\right),
+\end{equation}
+with $M_{\text{demand}}=256$ and $M_{\min}=64$. Unlike uniform demand truncation ($D=256$, which dropped gold accuracy to 7/9 in \texttt{R841b}), router-proportional allocation preserves full accuracy (9/9) at identical average NVMe budget.
+
+\subsection{Part A: Single-Node UMA Co-Design (GB10, \texttt{R841}--\texttt{R846a})}
+
+\paragraph{Engram Direct (\texttt{R841}).}
+Reading the 64.5\,GB \texttt{engram\_embd} tables via CPU \texttt{mmap} incurred sequential page faults totaling 14--15\,ms/token. Because the n-gram row IDs for layers 1 and 14 are fully known inside \texttt{set\_input()}, \texttt{LLAMA\_ENGRAM\_DIRECT=1} resolves file offsets via \texttt{/proc/self/maps}, submits parallel \texttt{O\_DIRECT}+\texttt{io\_uring} reads (QD=64), and caches hot rows in an in-process 2-way 256\,MB cache. Byte-exact verification against original \texttt{mmap} passed across 64 consecutive checks, cutting Engram latency to \textbf{0.45--0.61\,ms/token} ($\approx 25\text{--}32\times$ faster).
+
+\paragraph{Two-Phase Shared-Expert Overlap and Segmented CUDA Graphs (\texttt{R842}--\texttt{R843}).}
+Because the shared expert (\texttt{ffn\_shexp}) is mathematically independent of routed experts, we split \texttt{GGML\_OP\_UNIT\_MOE} into \texttt{BEGIN} (sketch, top-$M$, cache lookup, Pass~0 hits, background I/O trigger via \texttt{ev\_lookup}) and \texttt{END} (wait for background I/O, Pass~1 miss accumulation), placing \texttt{ffn\_shexp} between them. Simultaneously, \texttt{GGML\_CUDA\_GRAPH\_SEGMENTS=1} modifies \texttt{ggml-cuda} to capture and replay every contiguous non-\texttt{UNIT\_MOE} subgraph independently, falling back safely on any 1-byte tensor-attribute mismatch. This eliminates \textbf{$-21.0\,\text{ms/token}$} of host launch overhead ($34.6\,\text{ms}\to 13.6\,\text{ms}$) with bitwise identical output.
+
+\paragraph{8,192\,B Page-Aligned MXFP4-Down Zero-Copy DMA (\texttt{R844}, \texttt{R846a}).}
+In the initial pack (\texttt{R819}), each unit record was 10,576\,B (\texttt{gate} MXFP4 2,720\,B + \texttt{up} MXFP4 2,720\,B + \texttt{down} FP8 5,121\,B + 15\,B pad), crossing 4\,KB pages and forcing intermediate staging copies. Repacking only the \texttt{down} column into 32-element block MXFP4 (E8M0 scale 160\,B + 4-bit payload 2,560\,B = 2,720\,B) plus 32\,B zero padding compresses every unit to exactly \textbf{8,192\,B ($4\,\text{KB}\times 2$)}:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item Pack footprint shrinks from 349\,GiB to 270\,GiB ($-79\,\text{GiB}$); single-unit \texttt{O\_DIRECT} transfers drop from 14.3\,KB to 8.0\,KB ($-44\%$); 72\,GiB GCLOCK(4) cache capacity increases by $+29\%$ to 8.79\,M slots (with 2.25\,M core units pinned from \texttt{core.bin}).
+  \item Every file offset, I/O length, and 2\,MB-hugepage \texttt{mlock}'d arena slot is 4\,KB-aligned, enabling \emph{direct zero-copy \texttt{O\_DIRECT} DMA} into the GPU-visible UMA arena ($7.27\,\mu\text{s/read}$ vs.\ $9.16\,\mu\text{s/read}$ with staging \texttt{memcpy}, \textbf{26\% faster}).
+  \item Offline quantization error across all 40 layers is $\text{mean\_rel\_l2}=0.0246\text{--}0.0309$ (vs.\ $8.26\%$ for \texttt{Q4\_0}); the standalone CUDA kernel test \texttt{test\_down\_mxfp4\_r844.cu} matches CPU reference to $\text{rel\_l2}=1.960\times 10^{-7}$.
+\end{itemize}
+For dense weights (\texttt{gguf-r843-q4k-mix}), we preserve MLA bottlenecks (\texttt{attn\_kv} 112\,MB, \texttt{attn\_q\_a} 278\,MB) and the four boundary layers (\texttt{blk.0, 1, 38, 39}) in \texttt{Q8\_0}, quantizing only the six large matrices of the middle 36 layers (94.4\% of dense bandwidth) to \texttt{Q4\_K}.
+
+\subsection{Part B: Discrete-GPU 3-Tier NVMe Streaming (\sys{} v2 / \texttt{R851c})}
+Porting \sys{} to non-UMA discrete GPUs (1--2$\times$ RTX 3090 over PCIe Gen4 x16 + 128\,GiB host DDR4 + 2$\times$ NVMe RAID0) introduces three new challenges: (1) PCIe Gen4 x16 ($\approx 25\,\text{GB/s}$) is $37\times$ slower than RTX 3090 GDDR6X (936\,GB/s), (2) Ampere (\texttt{SM\_86}) lacks native hardware FP8 Tensor Core instructions, and (3) discrete GPUs have larger host RAM and dual-SSD RAID0, allowing us to eliminate \emph{all} lossy expert repacking.
+
+\paragraph{12,288\,B Lossless FP8-Down Pack and Compact 10,576\,B Tier-1 VRAM.}
+Our pack builder (\texttt{build\_fp8down\_12k\_pack\_r851.py}) stores native MXFP4 \texttt{gate}/\texttt{up} (5,440\,B) and native FP8 E4M3 \texttt{down} (5,121\,B) padded to exactly \textbf{12,288\,B ($4\,\text{KB}\times 3$)} on NVMe and in Tier-2 host DRAM (405\,GiB total, verified \texttt{lossy=0} across all 40 layers; layer-0 self-verification $\max|\Delta_{\text{gate}}|=\max|\Delta_{\text{up}}|=\max|\Delta_{\text{down}}|=0.0$). Inside scarce Tier-1 GPU VRAM (31\,GB across 2$\times$ RTX 3090), we strip the 1,712\,B alignment padding and store compact \textbf{10,576\,B} slots, reclaiming 16.2\% VRAM capacity.
+
+\paragraph{Disjoint Static-Core + Dynamic GCLOCK VRAM and Zero-Copy DRAM Demotion.}
+Each cached key maps to a 32-bit slot index where bit~30 (\texttt{UG\_SLOT\_VRAM\_BIT}) distinguishes Tier-1 VRAM from Tier-2 DRAM (with explicit signed check $s\ge 0$ so sentinel $s=-1$ never false-matches bit~30). Tier-1 VRAM is partitioned into disjoint static-core slots $[0, C_{\text{core}})$ pinned from \texttt{core.bin} and dynamic GCLOCK slots $[C_{\text{core}}, N_{\text{vram}})$. Tier-2 DRAM units reaching reference count $\ge 2$ are promoted via one-shot bulk \texttt{cudaMemcpyAsync} plus a GPU scatter kernel (capped at 64 promotions/layer/token). Crucially, every dynamic VRAM slot retains its backing DRAM slot index (\texttt{vram\_backing\_dslot}): evicting a VRAM slot restores its Tier-2 mapping with \textbf{zero memory copy}, preventing VRAM churn from triggering extra NVMe reads. Furthermore, Tier-1 VRAM hits never write back to host \texttt{ref[]}, eliminating PCIe write traffic on hot hits.
+
+\paragraph{Prefaulted 2\,MB-Hugepage Mapped DRAM (Eliminating Linux COW Hazards).}
+Tier-2 DRAM (105\,GiB) is allocated with \texttt{mmap}+\texttt{MADV\_HUGEPAGE} and exposed to GPU kernels via \texttt{cudaHostRegister(Mapped|Portable)}. We discovered a subtle Linux/CUDA correctness hazard: registering untouched anonymous pages causes copy-on-write (COW) zero-page replacement on first CPU/DMA write, leaving GPU PCIe DMA pointing at stale zero pages (\texttt{gpu\_sum = 0}). Pre-faulting the entire arena with \texttt{memset} \emph{before} \texttt{cudaHostRegister} guarantees stable physical backing pages for zero-copy \texttt{O\_DIRECT} DMA and GPU reads.
+
+\paragraph{SM\_86 Shared-Memory 256-Entry FP8 LUT and Persistent 4-Ring \texttt{io\_uring} + \texttt{GAP=1} Coalescing.}
+On Ampere (\texttt{SM\_86}), software FP8 E4M3 decoding per element is slow; loading a 1\,KB 256-entry \texttt{float} LUT into shared memory decodes every byte in one shared-memory lookup (\texttt{test\_unit\_gpu\_v2\_r851.cu}: 0 mismatches across all 256 codes; mixed Tier-1 VRAM + Tier-2 Mapped DRAM GEMV $\text{rel\_l2}=3.847\times 10^{-7}$; \texttt{int4} SVD sketch $\text{rel\_l2}=2.696\times 10^{-7}$). On the storage path, a persistent 4-ring \texttt{io\_uring} worker pool drives both RAID0 drives concurrently, while \texttt{GAP=1} read coalescing merges adjacent unit misses separated by at most 0 bytes (contiguous 12\,KB runs) into single multi-block \texttt{io\_uring} requests with zero wasted read bytes, cutting total SSD I/O operations by \textbf{$-24.5\%$} ($40.69\text{M units}\to 30.71\text{M I/Os}$).
+
+\subsection{Part C: Heterogeneous Multi-GPU Placement and \texttt{int4} SVD Sketches (\texttt{R781e}, \texttt{R850})}
+On Platform C (2$\times$ RTX 3090 + 9$\times$ V100 over PCIe Gen3 x4 OCuLink + 123\,GiB DDR4), TP AllReduces ($\approx 80$/token) saturate PCIe Gen3 x4 links. Instead, layer partitioning + hot-expert VRAM placement + pinned host DRAM cold-expert placement transfers only the hidden state ($5120\times 2\,\text{B}\approx 10\,\text{KB/token}$) point-to-point across GPU boundaries.
+
+To overcome tight 16\,GB V100 headroom ($\approx 283\,\text{MB}$ free after weights), \texttt{R850} introduces:
+\begin{enumerate}[leftmargin=1.5em,itemsep=1pt]
+  \item \textbf{Symmetric \texttt{int4} SVD Sketch (\texttt{\_\_vsub4}+\texttt{\_\_dp4a}):} Packing 8 bias-$+8$ 4-bit weights into 4 bytes (low nibbles $0..3$, high nibbles $4..7$) unpacks and computes dot products in two instructions, halving sketch VRAM while retaining \textbf{98.8\%} of \texttt{int8} rank-64 energy (\texttt{test\_unit\_moe\_int4\_r850.cu}: $\text{rel\_l2}=2.336\times 10^{-7}$), enabling rank-32, $K=768$ sketches on V100.
+  \item \textbf{DRAM Cold-Expert Unit Interception (\texttt{GGML\_CUDA\_UNIT\_MOE\_COLD=1}):} Using precomputed inverse maps (40 layers $\times$ 66 cold experts/layer), host DRAM expert projections read only the batch union of top-$K=768$ neurons over PCIe.
+\end{enumerate}
+
+\subsection{Part D: Narrow-Interconnect Distributed LLM Serving and Compressed Multi-Model Orchestration (\sys{} v2 / \texttt{R852c}--\texttt{R854})}
+\label{sec:multimodel}
+A unifying principle connects our single-node NVMe engine, our heterogeneous multi-GPU placement, and our multi-node local serving: \textbf{replacing wide collective fabrics with narrow, application-aware point-to-point movement} (Table~\ref{tab:narrow}). Whereas Tensor Parallelism (TP) requires wide, symmetric, low-latency collectives ($\approx 80$ AllReduces/token over 400--900\,GB/s NVLink/InfiniBand), commodity labs are bound by narrow links---PCIe Gen3 x4 OCuLink ($\le 3.5\,\text{GB/s}$), single consumer NVMe drives ($\approx 5\text{--}6\,\text{GB/s}$), and standard 1GbE/10GbE Ethernet.
+
+\begin{table*}[t]
+\centering
+\caption{Communication width comparison: wide datacenter Tensor Parallelism vs.\ \sys{}'s narrow-interconnect hierarchy across storage, heterogeneous multi-GPU buses, and distributed local networks.}
+\label{tab:narrow}
+\scriptsize
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Tier / Strategy} & \textbf{Interconnect} & \textbf{Transfer Unit} & \textbf{Traffic / Step} & \textbf{Measured Result} \\
+\midrule
+Wide Tensor Parallelism (TP) & NVLink / InfiniBand & Full hidden AllReduce & $\approx 80$ collectives/tok & Stalls on PCIe Gen3 x4 / LAN \\
+\textbf{Narrow Multi-GPU Placement} & PCIe Gen3 x4 OCuLink & Stage boundary hidden & $\approx 10\,\text{KB/tok}$ P2P & 20--25\,tok/s chat, 61.6--66.5\,tok/s conc. \\
+\textbf{Narrow NVMe Unit Streaming} & Single NVMe / RAID0 & 8\,KB or 12\,KB neuron & 4\,KB-aligned zero-copy DMA & 14.59--15.77\,tok/s (510B), 6.64 (560B) \\
+\textbf{Narrow Distributed Orchestra} & 1GbE / 10GbE LAN & \texttt{KISN-CS} state packet & 1.65\,KB / 2 rounds (1.91$\times$) & Concurrent 560B GB10 $\leftrightarrow$ 7$\times$ V100 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+As frontier MoEs specialize across domains (general reasoning, clinical medicine, coding), holding multiple 500\,GB+ models statically in RAM is infeasible even though $>99\%$ of weights are idle at any instant. \sys{} v2 turns distributed local workstations into a cohesive narrow-link specialist cluster via three mechanisms:
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Elastic Unit-Cache Arena (\texttt{kisn\_elastic\_arena.cuh}):} Each NVMe-streaming server retains its compact spine GGUF ($\approx 13\text{--}17\,\text{GiB}$), SVD sketches, and pinned \texttt{core.bin} permanently in RAM, while its large dynamic GCLOCK arena ($50\text{--}65\,\text{GiB}$) is parked on \texttt{SIGUSR1} (\texttt{munlock}+\texttt{madvise(MADV\_DONTNEED)}, preserving pinned core slots bit-exact) and unparked on \texttt{SIGUSR2} or next inference. On Linux (\texttt{test\_kisn\_elastic\_arena.cpp}), parking 224\,MiB returns 223\,MiB of physical \texttt{VmRSS} ($260\to 36\,\text{MiB}$) in \textbf{26.92\,ms} and unparks in \textbf{0.01\,ms}.
+  \item \textbf{Narrow-Link \texttt{KISN-CS} Compressed Orchestrator (\texttt{kisn\_multimodel\_router.py}):} A zero-dependency OpenAI-compatible router unifies \texttt{always\_hot} remote/local nodes, \texttt{elastic\_standby} shared-RAM groups (guarded by \texttt{/proc/meminfo} \texttt{MemAvailable} HTTP~503 fail-safes), \texttt{kisn-orchestra-auto} (\texttt{fast}/\texttt{single}/\texttt{parallel}/\texttt{debate}), and \texttt{kisn-orchestra-debate}. Rather than exchanging verbose multi-hundred-token prose over the network or saturating slow NVMe-streamed prefill, each specialist preserves its own Prefix KV cache (\texttt{cache\_prompt=true}) and emits ultra-compact structured \texttt{KISN-CS} JSON state packets (\texttt{verdict}, top-2 deduplicated \texttt{facts}, \texttt{caveat}, \texttt{confidence}) with truncated-JSON salvage and automatic repetition stripping.
+  \item \textbf{Cross-Architecture 560\,B Streaming and Quiet Multi-V100 Serving:} Extending \texttt{GGML\_OP\_UNIT\_MOE} + \texttt{R843} segmented CUDA Graphs + per-layer \texttt{swiglu\_clamp\_exp} to \texttt{bailingmoe3} (\texttt{LingSante-3.1-flash-MXFP4}, 560\,B / 25\,B active, 68 MoE layers $\times$ 512 experts) pairs seamlessly over commodity Ethernet with a quiet 7$\times$ V100-SXM2 node serving \texttt{Qwen4-35B-A3B-FP16} (\texttt{R852c}, $688.2\text{--}704.3\,\text{tok/s}$ at $C=128$).
+\end{enumerate}
+
+% ============================================================================
+\section{Experimental Evaluation}
+\label{sec:eval}
+
+\subsection{Methodology}
+For single-node UMA (Platform A) and discrete-GPU 3-tier streaming (Platform B), we evaluate on the exact same unseen 12-question mixed benchmark (\texttt{eval\_mixed.jsonl}: 5 GSM8K, 4 MATH, 3 Japanese open-ended prompts; 9 deterministic gold-graded items, $\text{temp}=0$, \texttt{enable\_thinking=False}, max 1,500 tokens). We report \emph{token-weighted average throughput} ($\sum N_{\text{gen}}/\sum t_{\text{gen}}$), peak question throughput, gold accuracy (out of 9), and natural EOS stop rate (out of 12). For Platform C heterogeneous multi-GPU serving, we evaluate single-stream chat ($C=1$) and concurrent batch serving ($C\in\{4,16,64,128\}$) gated by a mandatory deterministic quality gate ($17\times 23=391$ and English-to-Japanese translation ``water'' $\to$ ``水''); any configuration failing the gate is rejected regardless of throughput.
+
+\subsection{Single-Node UMA Progression and Nsight Roofline (Platform A, GB10)}
+Table~\ref{tab:gb10} and Figure~\ref{fig:gb10} trace the stepwise optimization of official \model{} on ThinkStation PGX (GB10, Swap\,=\,0\,B). Each systems optimization contributes an additive speedup while maintaining 9/9 exact gold accuracy, raising throughput $4.4\times$ from 3.3\,tok/s (\texttt{R822}) and $2.0\times$ from 6.5--7.9\,tok/s (\texttt{R837}) to \textbf{14.59\,tok/s average / 16.63\,tok/s peak} (17.86\,tok/s steady window) in \texttt{R846a}.
+
+\begin{table*}[t]
+\centering
+\caption{Stepwise evolution and ablations on single-node GB10 UMA (117\,GiB LPDDR5X, Swap\,=\,0\,B, 1\,NVMe, 12-question benchmark).}
+\label{tab:gb10}
+\scriptsize
+\begin{tabular}{@{}llllllrrrl@{}}
+\toprule
+\textbf{ID} & \textbf{GGUF} & \textbf{Pack} & \textbf{Cache (Slots)} & \textbf{$M$/$D$/$r$} & \textbf{Key Change} & \textbf{Gold} & \textbf{Stop} & \textbf{Avg / Peak} & \textbf{Verdict} \\
+\midrule
+\texttt{R822} & \texttt{Q8\_0} & FP8 10.6K & 48\,G (4.54M) & 256/256/128 & Initial GPU unit op & --- & --- & 3.3 / 5.6 & Prototype \\
+\texttt{R837} & \texttt{Q8\_0} & FP8 10.6K & 64\,G (6.05M) & 512/512/128 & GCLOCK(4)+2MB HP & 9/9 & --- & 7.2 / 7.9 & Baseline \\
+\texttt{R841} & \texttt{Q4\_0} & FP8 10.6K & 64\,G (6.05M) & 512/512/128 & + Engram Direct & 9/9 & 11/12 & 9.35 / 10.50 & Engram $30\times$ \\
+\texttt{R842} & \texttt{Q4\_0} & FP8 10.6K & 76\,G (7.19M) & 768/384/64 & + 2-phase overlap & 9/9 & 11/12 & 9.88 / 11.40 & Bit-exact \\
+\texttt{R843} & \texttt{q4k-mix} & FP8 10.6K & 76\,G (7.19M) & 768/384/64 & + Seg.\ CUDA Graph & 9/9 & 11/12 & 11.79 / 13.73 & $-21.0$\,ms host \\
+\texttt{R845a} & \texttt{q4k-mix} & FP8 10.6K & 76\,G (7.19M) & 768/256W/64 & + \texttt{W\_DEMAND}+\texttt{dp4a} & 9/9 & 11/12 & 11.89 / 13.91 & Best FP8-pack \\
+\midrule
+\textbf{\texttt{R846a}} & \textbf{\texttt{q4k-mix}} & \textbf{MXFP4 8K} & \textbf{72\,G (8.79M)} & \textbf{768/256W/64} & \textbf{+ 8\,KB Zero-Copy DMA} & \textbf{9/9} & \textbf{11/12} & \textbf{14.59 / 16.63} & \textbf{Best GB10} \\
+\midrule
+\texttt{R845b} & \texttt{q4k-mix} & FP8 10.6K & 72\,G (6.81M) & 640/192W/64 & Lower $D=192$ test & 7/9 & 10/12 & 12.62 / 14.43 & Reject (quality) \\
+\texttt{R847a} & \texttt{q4k-all} & MXFP4 8K & 74\,G (9.03M) & 512/256W/64 & Boundary 4L \texttt{Q4\_K} & 6/9 & 6/12 & 14.45 / 15.75 & Reject (collapse) \\
+\texttt{R847b} & \texttt{q4k-mix} & MXFP4 8K & 72\,G (8.79M) & 768/256W/64 & + \texttt{ngram-simple} & 7/9 & 11/12 & 13.37 / 15.79 & Reject (451 recap) \\
+\texttt{R847c} & \texttt{q4k-mix} & MXFP4 8K & 72\,G (8.79M) & 768/256W/64 & \texttt{FAST\_PASS1} atomic & 9/9 & 12/12 & 12.10 / 13.98 & Block-red $+20.6\%$ \\
+\texttt{R848a} & \texttt{q4k-mix} & MXFP4 8K & 76\,G (9.28M) & 640/256W/64 & \texttt{DIRECT\_ARENA=0} & 7/9 & 9/12 & 14.11 / 15.46 & DMA $+26\%$ faster \\
+\texttt{R849a} & \texttt{q4k-mix} & MXFP4 8K & 64\,G (7.81M) & 768/256W/64 & Distilled DSpark $n{=}2$ & 7/9 & 9/12 & 12.04 / 14.95 & 1,666 recap, $3.5\times$ IO \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_gb10_evolution.pdf}
+  \caption{Single-node GB10 UMA evaluation. \textbf{(a)}~Stepwise throughput progression from \texttt{R822} (3.3\,tok/s) to \texttt{R846a} (14.59\,avg / 16.63\,peak tok/s, 9/9 exact) against the Nsight pure-AR GPU ceiling (22.1\,tok/s). \textbf{(b)}~Per-token latency decomposition comparing baseline \texttt{prof-r836b} (180.0\,ms) against \texttt{prof-r846} (67.4\,ms at 64\,GB cache) and \texttt{R846a} peak (60.1\,ms at 72\,GB cache).}
+  \label{fig:gb10}
+\end{figure*}
+
+\paragraph{Nsight Systems Microsecond Breakdown.}
+Tracing 36 steady-state decode tokens with \texttt{nsys --cuda-graph-trace=node} (\texttt{prof-r846} at 64\,GB cache, Table~\ref{tab:nsys}) establishes that total GPU busy time on GB10's 273\,GB/s LPDDR5X is \textbf{45.16\,ms/token} ($22.1\,\text{tok/s}$ hard physical ceiling for pure AR). Unhidden single-NVMe tail wait is reduced from $\approx 88.0\,\text{ms}$ to $15.84\,\text{ms}$ ($\approx 10.5\text{--}12\,\text{ms}$ at 72\,GB cache), and Engram + host/graph/sampler overhead drops from $\approx 26.0\,\text{ms}$ to $6.38\,\text{ms}$, placing \texttt{R846a} at \textbf{70--80\%} of the physical roofline.
+
+\begin{table}[t]
+\centering
+\caption{Nsight Systems per-token latency breakdown on GB10 (\texttt{prof-r836b} vs.\ \texttt{prof-r846} @ 64\,GB cache).}
+\label{tab:nsys}
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+\textbf{Component} & \textbf{\texttt{prof-r836b}} & \textbf{\texttt{prof-r846}} & \textbf{Breakdown Details} \\
+\midrule
+Dense GEMV (\texttt{mul\_mat\_vec\_q}) & 36.9\,ms & \textbf{25.73\,ms} & Mid-36 \texttt{Q4\_K} 16.39, Bnd-4 \texttt{Q8\_0} 4.06, \texttt{q\_a/kv} 2.61, \texttt{lm\_head} 2.55 \\
+\texttt{UNIT\_MOE} GPU kernels & $\sim$16.5\,ms & \textbf{13.33\,ms} & \texttt{gate\_up} 6.05, \texttt{down\_mxfp4} 3.86, \texttt{topk} 0.87, \texttt{dp4a} 0.82, \texttt{score} 0.80 \\
+Other GPU ops & $\sim$12.6\,ms & \textbf{6.10\,ms} & \texttt{mul\_mat\_vec\_f} 2.71, \texttt{rms\_norm} 1.10, \texttt{flash\_attn} 0.59 \\
+\midrule
+\textbf{GPU Busy Subtotal} & $\sim$\textbf{66.0\,ms} & \textbf{45.16\,ms} & \textbf{Pure-AR hardware ceiling = 22.1\,tok/s} \\
+Unhidden NVMe wait & $\sim$88.0\,ms & \textbf{15.84\,ms} & $\sim 12\,\text{ms}$ at 72\,GB cache; idle between \texttt{shexp} and Pass~1 \\
+Engram + graph/host/sampler & $\sim$26.0\,ms & \textbf{6.38\,ms} & Engram split 1.91, small gaps 3.10, sampler 1.37 \\
+\midrule
+\textbf{Total per token} & $\sim$\textbf{180.0\,ms} & \textbf{67.44\,ms} & \textbf{14.83\,tok/s} (64\,GB) / \textbf{60.1\,ms = 16.63\,tok/s} (72\,GB peak) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Discrete-GPU 3-Tier NVMe Streaming (Platform B, \sys{} v2 / \texttt{R851c})}
+Table~\ref{tab:v2} and Figure~\ref{fig:v2_nvme} evaluate \sys{} v2 on 1--2$\times$ RTX 3090 (zero V100s) using \textbf{100\% lossless FP8-down experts and all-layer \texttt{Q8\_0} dense weights}. Dynamic Tier-1 VRAM GCLOCK raises VRAM hit rate from $26.4\%$ (1$\times$ 3090 static) and $44.2\%$ (2$\times$ 3090 static) to \textbf{52.8--53.2\%}, slashing combined GPU+PCIe compute time from $47\,\text{ms/tok} \to 35\,\text{ms/tok} \to \mathbf{22\,\text{ms/tok}}$ ($\approx 45\,\text{tok/s}$ GPU+PCIe ceiling). Expanding Tier-2 prefaulted Mapped DRAM to 105\,GB ($85.3\%$ total hit rate) and enabling the persistent 4-ring \texttt{io\_uring} pool with \texttt{GAP=1} coalescing ($40.69\text{M units}\to 30.71\text{M I/Os}$, $-24.5\%$) achieves \textbf{15.77\,tok/s weighted average / 18.58\,tok/s peak} with \textbf{9/9 gold accuracy and 12/12 natural stops}---surpassing GB10 \texttt{R846a} at strictly higher weight precision.
+
+\begin{table*}[t]
+\centering
+\caption{Discrete-GPU 3-tier NVMe streaming (\sys{} v2 / \texttt{R851}--\texttt{R851c}) on 1--2$\times$ RTX 3090 + 2$\times$ DRAM-less NM790 RAID0 (100\% lossless FP8-down 12\,KB pack + all-layer \texttt{Q8\_0} dense; same 12-Q benchmark as Table~\ref{tab:gb10}).}
+\label{tab:v2}
+\scriptsize
+\begin{tabular}{@{}lllrrrrrr@{}}
+\toprule
+\textbf{Run} & \textbf{GPUs \& Tier-1/Tier-2 Config} & \textbf{I/O Engine} & \textbf{Gold} & \textbf{Stop} & \textbf{VRAM Hit} & \textbf{Total Hit} & \textbf{Avg tok/s} & \textbf{Peak tok/s} \\
+\midrule
+\texttt{R805} (v1 ref) & 1$\times$ 3090 + 55\,GB DRAM (CPU-driven) & 1-ring & 10/10 & --- & --- & --- & 8.38 & 9.70 \\
+\texttt{R851} (2Q) & 1$\times$ 3090 (7.5\,G static + 80\,G DRAM) & 2-ring & 2/2 & 2/2 & 26.4\% & 84.0\% & 12.73 & 13.12 \\
+\texttt{R851} (2Q) & 2$\times$ 3090 (15.5\,G static + 80\,G DRAM) & 2-ring & 2/2 & 2/2 & 44.2\% & 84.8\% & 14.84 & 15.19 \\
+\texttt{R851b-v2} & 2$\times$ 3090 (31\,G dyn + 80\,G DRAM) & 2-ring, \texttt{GAP=0} & 9/9 & 11/12 & 53.2\% & 82.9\% & 14.95 & 17.39 \\
+\textbf{\texttt{R851c} (Best)} & \textbf{2$\times$ 3090 (31\,G dyn + 105\,G DRAM)} & \textbf{4-ring, \texttt{GAP=1}} & \textbf{9/9} & \textbf{12/12} & \textbf{52.8\%} & \textbf{85.3\%} & \textbf{15.77} & \textbf{18.58} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig3_v2_discrete_and_nvme.pdf}
+  \caption{\textbf{(a)}~Single-user throughput across commodity hardware platforms, highlighting \sys{} v2 (\texttt{R851c}, 2$\times$ RTX 3090) exceeding GB10 UMA (\texttt{R846a}) at strictly higher lossless FP8-down + all-\texttt{Q8\_0} precision. \textbf{(b)}~Storage co-design microbenchmarks showing $+40.5\%$ IOPS from 8\,KB alignment on GB10 NVMe and $+55.6\%$ IOPS from 4-ring \texttt{io\_uring} on 2$\times$ DRAM-less NM790 RAID0.}
+  \label{fig:v2_nvme}
+\end{figure*}
+
+Telemetry from \texttt{R851c} shows that while GPU+PCIe compute takes only $22\,\text{ms/tok}$, exposed 12\,KB random reads on the two DRAM-less NM790 drives consume $25\text{--}52\,\text{ms/tok}$ due to MAP1602 FTL L2P misses over the 405\,GiB working span. Replacing the two DRAM-less drives with DRAM-equipped local Gen4/Gen5 NVMe arrays directly removes this FTL bottleneck.
+
+\subsection{Heterogeneous 11-GPU + DRAM Concurrent Serving (Platform C)}
+Table~\ref{tab:multigpu} and Figure~\ref{fig:multigpu} summarize serving results on the mixed-generation 11-GPU workstation (2$\times$ RTX 3090 + 9$\times$ V100 over PCIe Gen3 x4 + 123\,GiB DDR4). Layer + hot-expert placement delivers 20.05--25.05\,tok/s single-user chat and 66.54\,tok/s at 128 concurrent streams (\texttt{R781e}). Shrinking \texttt{GGML\_CUDA\_HOST\_COLD\_CACHE\_MB} from 2,048\,MB to 256\,MB freed sufficient 3090 VRAM to host the 7.6\,GB DSpark draft model 100\% on-GPU (\texttt{R850a}, $+9.8\%$ over CPU-expert DSpark, reaching 22.80--23.67\,tok/s on \texttt{width\_real}). Enabling \texttt{int4} symmetric SVD sketches ($r=32, K=768$) plus DRAM cold-expert unit interception (\texttt{R850b}) completely restores quality compared to failed \texttt{int8} $r=16$ (\texttt{R817}) while raising 64-stream throughput by \textbf{+5.3\%} to \textbf{61.64\,tok/s}.
+
+\begin{table*}[t]
+\centering
+\caption{Heterogeneous 11-GPU (2$\times$ RTX 3090 + 9$\times$ V100 PCIe Gen3 x4) + 123\,GiB DRAM serving results (IQ3-mixed).}
+\label{tab:multigpu}
+\scriptsize
+\begin{tabular}{@{}llrrl@{}}
+\toprule
+\textbf{Experiment} & \textbf{Configuration} & \textbf{Single-Chat ($C=1$)} & \textbf{Concurrent Aggregate} & \textbf{Quality Gate} \\
+\midrule
+\texttt{R781e} & Pure AR (Hot VRAM + Cold DRAM) & \textbf{20.05--25.05\,tok/s} ($C{=}4$: 30.57) & $C{=}16/64/128$: 57.46 / 58.56 / \textbf{66.54} & \textbf{PASS} \\
+\textbf{\texttt{R850b} Conc} & \textbf{\texttt{int4} SVD $r{=}32, K{=}768$ + Cold Unit-MoE} & 18.93\,tok/s ($C{=}4$: 30.58) & $C{=}16/64$: 49.41 / \textbf{61.64 (+5.3\%)} & \textbf{PASS} \\
+\texttt{R850a} Chat & 100\% 3090$\times$2 VRAM DSpark ($n_{\max}{=}2$) & \textbf{22.80--23.67\,tok/s} (\texttt{width\_real}) & $C{=}4$: 22.19 & \textbf{PASS} \\
+\texttt{R850b} Chat & \texttt{int4} Unit-MoE + 3090$\times$2 VRAM DSpark & 21.20--22.61\,tok/s (\texttt{width\_real}) & $C{=}4$: 22.51 & \textbf{PASS} \\
+\texttt{R817} (Reject) & Legacy \texttt{int8} $r{=}16, K{=}256$ (Hot only) & --- & $C{=}16/64/128$: 61.96 / 68.98 / 76.59 & \textbf{FAIL} ($r$ too low) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.72\textwidth]{figures/fig4_multigpu_scaling.pdf}
+  \caption{Concurrent request scaling on the heterogeneous 11-GPU + DRAM workstation. \texttt{R850b} (\texttt{int4} SVD $r=32$ + Cold Unit-MoE) restores full Quality Gate PASS over rejected \texttt{R817} and surpasses \texttt{R781e} by $+5.3\%$ at $C=64$.}
+  \label{fig:multigpu}
+\end{figure}
+
+\subsection{Multi-Model Compressed Orchestration and 560B \texttt{bailingmoe3} Streaming (\texttt{R852c--R854})}
+To demonstrate cross-architecture generality and practical multi-model workstation deployment, we extended \sys{} v2 along three dimensions:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{560B \texttt{LingSante-3.1-flash-MXFP4} (\texttt{bailingmoe3}) on Single GB10 (\texttt{R853}):} Repacking all 68 MoE layers (\texttt{il=4..71}, $E{=}512$, $H{=}1280$, $D{=}4096$, top-8, lossless \texttt{gate/up}, \texttt{down} MXFP4 rel-L2 $0.0256\text{--}0.0299$) into 8\,KB page-aligned units (341\,GiB pack + 16.6\,GiB \texttt{Q8\_0} spine + 11.8\,GiB rank-32 \texttt{dp4a} sketches) with 69 segmented CUDA Graphs (137 segments) and a 56\,GB Elastic GCLOCK Arena achieves \textbf{5.88--6.64\,tok/s avg / 7.24\,tok/s peak} on a single GB10 (\texttt{Swap = 0\,B}, \texttt{MemAvailable = 22--29\,GiB}, passing arithmetic, translation, and EN/JP clinical reasoning gates).
+  \item \textbf{Quiet 7$\times$ V100-SXM2 Fast Planner (\texttt{R852b/c}):} Profiling \texttt{llama-server} with Nsight Systems isolated 19.1\,GB D2H recurrent-checkpoint traffic and 4.5\,s \texttt{cudaHostRegister} stalls from default \texttt{--ctx-checkpoints 32 --cache-ram 8192}. Disabling checkpoint thrash (\texttt{-ctxcp 0 -cram 0 --no-cache-idle-slots -bs}) boosted \texttt{Qwen4-35B-A3B-FP16} on 7 quiet Tesla V100-SXM2 GPUs (zero RTX 3090s) by \textbf{4.39$\times$} to \textbf{688.22\,tok/s} (\textbf{704.26\,tok/s} decode-only) at $C{=}128$, and \textbf{59.6\,tok/s} ($B{=}1$ AR) / \textbf{78.3\,tok/s} (MTP).
+  \item \textbf{Elastic Arena Standby and \texttt{KISN-CS} Compressed Debate (\texttt{R854}):} Our \texttt{SIGUSR1}/\texttt{SIGUSR2} elastic arena controller parks dynamic unit caches via \texttt{munlock + madvise(MADV\_DONTNEED)} in \textbf{26.92\,ms} (223\,MiB freed, pinned core bit-exact preserved) and unparks in \textbf{0.01\,ms} under strict \texttt{MemAvailable} HTTP~503 guards. Behind a single OpenAI-compatible router, \texttt{kisn-orchestra-auto} routes trivial queries to quiet 7$\times$ V100 (\texttt{1.00\,s} total) and clinical queries to GB10 560B \texttt{LingSante}, while \texttt{kisn-orchestra-debate} runs 2-round parallel peer review with \textbf{68.5\% Prefix-KV cache reuse} and \textbf{1.91$\times$ avg (2.35$\times$ max) \texttt{KISN-CS} packet compression} (1,650\,B vs.\ 3,155\,B raw), automatically stripping tail repetition prior to consensus synthesis.
+\end{enumerate}
+
+\subsection{Companion Full-VRAM 35B Sparse-MoE Parallel Decoding Study (\texttt{R855}--\texttt{R858})}
+\label{sec:qwen4_companion}
+To explicitly separate \sys{}'s original 510--560\,B NVMe unit-streaming kernels from upstream full-VRAM serving techniques, we conducted a controlled companion study on \texttt{Qwen4-35B-A3B} (\texttt{qwen4exp}, 41 layers, 256 routed experts top-8, 31 Gated DeltaNet + 10 Full-Attention layers) combining upstream \texttt{llama.cpp} (\texttt{SM\_70} Volta \texttt{mmf.cu} and \texttt{SM\_121a} Blackwell CUDA~13.2), native MTP speculative decoding~\citep{leviathan2023speculative}, standard Data-Parallel (DP) multi-replica serving~\citep{li2023alpaserve,zhong2024distserve}, and a length-adaptive 3-tier hierarchical Skeleton-of-Thought~\citep{ning2024sot} router (\texttt{kisn-parallel-sot}). Table~\ref{tab:qwen4_parallel} summarizes the verified results (all gated by $17{\times}23{=}391$ and ``water''$\to$``水'', plus GSM8K $\$18$ on GB10):
+
+\begin{table*}[t]
+\centering
+\caption{Companion full-VRAM 35B sparse-MoE (\texttt{Qwen4-35B-A3B}) study on quiet Tesla V100-SXM2 (16\,GB, zero RTX 3090s) and single NVIDIA GB10 (\texttt{SM\_121a}, Swap\,=\,0\,B). Uses upstream \texttt{llama.cpp} + DP replicas + MTP + length-adaptive Tree-SoT (distinct from \sys{}'s 510--560\,B NVMe streaming kernels).}
+\label{tab:qwen4_parallel}
+\scriptsize
+\begin{tabular}{@{}lllrrl@{}}
+\toprule
+\textbf{Run} & \textbf{Hardware \& Setup} & \textbf{Quantization / Mode} & \textbf{$B{=}1$ / 1-User SoT} & \textbf{Batch / Multi} & \textbf{Key Finding} \\
+\midrule
+\texttt{R855} & 7$\times$ V100 (1 proc) & FP16 + MTP $n{=}3$ & 77.21\,tok/s (80.3 EN) & --- & Optimal single-chain ($n{=}4$: 71.2) \\
+\texttt{R856} & 7$\times$ V100 (1 proc) & FP16 $B{=}128$ Jacobi & \textbf{6.15\,tok/s} (Neg.) & --- & $170.5\,\text{ms/rnd}$ ($10.5\times$ expert fan-out) \\
+\texttt{R857} & \textbf{2$\times$ V100} (1 proc) & \texttt{MXFP4\_MOE}+MTP-Q8 & \textbf{105.70\,tok/s} (110.2 Code) & --- & $+37\%$ vs 7$\times$ FP16 (only 1 PCIe hop) \\
+\texttt{R857} & 7$\times$ V100 (1 proc) & \texttt{MXFP4\_MOE} AR & 82.81\,tok/s & $C{=}128$: \textbf{747.6} & $+8.6\%$ over FP16 $C{=}128$ (688.2) \\
+\textbf{3-Rep DP} & \textbf{6$\times$ V100 ($3{\times}2$\,V100)} & \texttt{MXFP4\_MOE}+Tree-SoT & \textbf{272.4--304.5\,tok/s} & --- & 5,043\,tok / 16.8\,s, 15/16 EOS, 6.8\,G RAM \\
+\texttt{R858} & \textbf{1$\times$ GB10 (\texttt{SM\_121a})} & \texttt{ALL4BIT} (4.37\,bpw) & \textbf{100.07\,tok/s} (110.1 Code) & $C{=}32$: \textbf{421.7} & $C{=}4/8/16$: 172.1 / 252.5 / 333.9\,tok/s \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Four practical systems laws emerge from Table~\ref{tab:qwen4_parallel}: (1)~on sparse MoEs ($E{=}256$, top-8), naive $B{=}128$ linear Jacobi fails because expert fan-out inflates step latency $10.5\times$ ($16.3\to 170.5\,\text{ms}$) while unassisted AR accepts only $1.06\,\text{tok/round}$; (2)~shrinking GPU weights from 77.5\,GiB (FP16) to 19.5\,GiB (\texttt{MXFP4\_MOE}, 23.0\,GiB total VRAM incl.\ MTP-Q8 + \texttt{-np 8}) cuts PCIe hops from $6\to 1$ on 2$\times$ V100 ($+37\%$) and enables 3 independent DP replicas on 6 quiet V100s sharing one read-only \texttt{mmap} 20.7\,GiB CPU PLE table (6.8\,GiB active host RAM); (3)~3-replica DP breaks \texttt{llama-server}'s single-process serial MTP ceiling ($\approx 145\,\text{tok/s}$), lifting 1-user \texttt{kisn-parallel-sot} (with chapter-scoped compact prefills and sentence-boundary trimming on \texttt{finish\_reason="length"}) to \textbf{272.4--304.5\,tok/s} wall-clock (\textbf{348.4\,tok/s} parallel phase); and (4)~on a single GB10, quantizing the 31 DeltaNet/HC/Attention linear layers from \texttt{Q8\_0} to \texttt{Q4\_K} alongside \texttt{MXFP4} MoE (\texttt{ALL4BIT}, 4.37\,bpw) cuts $>1\,\text{GiB/tok}$ of memory traffic, lifting pure AR from $63.07\to 79.28\,\text{tok/s}$, MTP ($n{=}2$) to \textbf{100.07\,tok/s} (\textbf{110.12} Code), and $C{=}32$ multi-stream to \textbf{421.65\,tok/s}.
+
+% ============================================================================
+\section{Ablations and Negative Results}
+\label{sec:neg}
+
+Equally valuable for systems engineering are ideas that \emph{failed} under rigorous profiling:
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Single-NVMe lookahead prefetching (\texttt{R826}--\texttt{R835}):} Even with 0.93 one-layer-ahead router prediction accuracy, speculative prefetches contended with demand I/O on a single NVMe queue, making zero prefetching fastest.
+  \item \textbf{\texttt{||down||}-norm sketch reweighting (\texttt{R842}):} Changed relative L2 error by only $0.0005$; discarded for simplicity.
+  \item \textbf{Precision floor boundaries (\texttt{R845b}, \texttt{R847a}, \texttt{R848a}):} Lowering $M_{\text{demand}}$ to 192 (7/9), $M$ to 640 (7/9), or quantizing the four boundary layers (\texttt{blk.0, 1, 38, 39}) to \texttt{Q4\_K} with $M=512$ (6/9, 6/12 stops) caused immediate quality degradation. Preserving boundary layers in \texttt{Q8\_0} with $M=768$ and router-proportional $M_{\text{demand}}=256$ is the empirical safety floor.
+  \item \textbf{Per-miss \texttt{atomicAdd} in Pass~1 (\texttt{R847c}):} Replacing block reduction with direct per-miss global \texttt{atomicAdd} caused L2 cache contention, slowing \texttt{R846a} from 14.59 to 12.10\,tok/s (proving block reduction is \textbf{+20.6\%} faster).
+  \item \textbf{n-gram speculative decoding (\texttt{R847b}):} Low acceptance (26.0\%) and 451 segmented CUDA Graph recaptures dropped speed from 14.59 to 13.37\,tok/s (7/9).
+  \item \textbf{Single-node distilled DSpark verification bottleneck (\texttt{R849}, \texttt{R849a}):} A 7.7-minute single-node distillation on GB10 (42.8\,GB GPU memory, holding out Q0--Q35) improved held-out \texttt{slot\_top1} from $27.3\%\to 58.2\%$ and \texttt{mean\_accepted} from $0.359\to 1.180$. Yet end-to-end GB10 inference (\texttt{R849a}, $n_{\max}=2$) dropped to 12.04\,tok/s. Profiling isolated three root causes: (a)~alternating draft/verify shapes caused \textbf{1,666 segmented CUDA Graph recaptures} + 6,259 eager fallbacks (vs.\ 73/211 in \texttt{R846a}), (b)~3-token verification multiplied per-layer NVMe misses by $3.5\times$ ($63\to 220$ units/layer), and (c)~\texttt{unit\_gpu} kernels did not deduplicate identical units across $T=3$ tokens. Overcoming pure AR via single-node speculation therefore requires two-slot fixed-$T$ graph caches and batch-union unit deduplication.
+  \item \textbf{Zero-copy DMA vs.\ staged buffer (\texttt{R846a} vs.\ \texttt{R848a}):} Direct \texttt{O\_DIRECT} into the 2\,MB-hugepage arena ($7.27\,\mu\text{s/read}$) outperformed fixed staging buffers + \texttt{memcpy} ($9.16\,\mu\text{s/read}$) by 26\%.
+  \item \textbf{Linux COW under \texttt{cudaHostRegisterMapped} (\texttt{R851}):} Failing to pre-fault hugepage arenas via \texttt{memset} prior to CUDA host registration caused silent zero reads over PCIe DMA.
+  \item \textbf{Heterogeneous OCuLink power headroom at $C=128$ (\texttt{R850b}):} While $C\in\{1,4,16,64\}$ ran stably with 100\% Quality Gate PASS, sustained $C=128$ full-load power spikes triggered \texttt{Xid 79} on one OCuLink V100 port, highlighting the need for power capping and concurrency budgeting on recycled-GPU rigs.
+  \item \textbf{Single-user $B{=}128$ linear Jacobi under Sparse-MoE expert fan-out (\texttt{R856}):} On quiet 7$\times$ V100 \texttt{Qwen4-35B-A3B-FP16} ($E{=}256$, top-8), expanding the single-user decode window from $W{=}1$ ($16.3\,\text{ms}$) to $W{=}16$ ($48.1\,\text{ms}$) and $W{=}128$ ($170.5\,\text{ms}$, $10.5\times$) triggers nearly full-model expert reads while unassisted AR Jacobi averages only $1.06$ accepted tokens/round, collapsing throughput to \textbf{6.13--6.15\,tok/s}. On sparse MoEs, small-window MTP ($n_{\max}\in\{2,3\}$) or independent parallel section decoding strictly dominates wide linear Jacobi.
+\end{enumerate}
+
+% ============================================================================
+\section{Related Work}
+\label{sec:related}
+
+Table~\ref{tab:related} positions \sys{} relative to prior ML-systems and modeling efforts. Architectural innovations such as PHOTON~\citep{photon2025} redesign sequence generation via hierarchical autoregressive modeling trained from scratch; our work is strictly orthogonal and complementary, accelerating \emph{existing} published 510\,GB MoE weights with zero retraining. Neuron-level offloaders such as PowerInfer~\citep{song2024powerinfer} and PowerInfer-2~\citep{xue2024powerinfer2} rely on ReLU activation sparsity and pre-trained MLP predictors, which do not directly transfer to 384-expert SwiGLU MoEs. MoE offloaders including Mixtral-Offloading~\citep{eliseev2023mixtraloffloading}, MoE-Infinity~\citep{xue2024moeinfinity}, and Fiddler~\citep{kamahori2024fiddler} operate at whole-expert granularity and incur prohibitive NVMe read amplification on 510\,GB models. Datacenter serving engines (vLLM~\citep{kwon2023vllm}, SGLang~\citep{zheng2024sglang}) assume homogeneous high-bandwidth fabrics (NVLink/InfiniBand) rather than single-NVMe UMA workstations or PCIe Gen3 x4 mixed-GPU clusters.
+
+\begin{table*}[t]
+\centering
+\caption{Comparison of \sys{} with representative LLM inference systems and modeling approaches.}
+\label{tab:related}
+\scriptsize
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{System / Work} & \textbf{Retraining?} & \textbf{Granularity} & \textbf{Target Hardware} & \textbf{Key Distinction} \\
+\midrule
+PHOTON~\citep{photon2025} & Full pretraining & Model architecture & Full-VRAM GPUs & Orthogonal model redesign \\
+PowerInfer / -2~\citep{song2024powerinfer,xue2024powerinfer2} & Predictor training & Neuron / cluster & Single GPU / Flash & ReLU sparsity + trained predictors \\
+Mixtral-Offload / MoE-Inf.~\citep{eliseev2023mixtraloffloading,xue2024moeinfinity} & None & Whole expert & RAM $\leftrightarrow$ VRAM & High read amp on 510\,GB NVMe \\
+vLLM / SGLang~\citep{kwon2023vllm,zheng2024sglang} & None & TP / EP & Homogeneous 8$\times$ H100 & NVLink assumed; stalls on Gen3 x4 \\
+\textbf{\sys{} (Ours)} & \textbf{None} & \textbf{FFN neuron (unit)} & \textbf{117\,G UMA / 2$\times$ 3090 / 11-GPU} & \textbf{4\,KB DMA, lossless FP8, 3-tier, \texttt{int4} SVD} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% ============================================================================
+\section{Limitations and Future Work}
+\label{sec:limitations}
+
+Our current quality evaluation uses a deterministic 12-question unseen benchmark (9 gold-graded GSM8K/MATH items + 3 open-ended Japanese prompts) and deterministic sanity gates across platforms. Expanding evaluation to full WikiText-2 perplexity and 100-item GSM8K/MMLU suites across $M/M_{\text{demand}}$ Pareto curves is an immediate priority. On the systems side, three local-workstation avenues promise further gains: (1)~moving from \texttt{KISN-CS} compressed state packets toward direct shared-KV specialist switching (shared spine + swappable domain MoE unit packs) and lightweight cross-model KV projectors across local MoE architectures (\texttt{deepseek41}, \texttt{bailingmoe3}) over DRAM-equipped local Gen4/Gen5 NVMe storage; (2)~upgrading the 64.5\,GB \texttt{Q2\_K} Engram table to near-lossless \texttt{Q8\_0} (272\,B/row, still fitting within a single 4\,KB \texttt{O\_DIRECT} sector); and (3)~implementing two-slot fixed-$T$ segmented CUDA Graphs with batch-union unit deduplication to unlock speculative decoding above the pure-AR roofline.
+
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+\sys{} demonstrates that frontier 510--560\,GB sparse MoE models need not depend on wide NVLink/InfiniBand datacenter fabrics or Tensor Parallelism. By replacing wide collectives with a unified narrow-interconnect hierarchy---4\,KB-aligned sub-expert NVMe streaming, $\approx 10\,\text{KB/tok}$ stage-boundary heterogeneous multi-GPU placement with \texttt{int4} SVD sketches, and \texttt{KISN-CS} compressed inter-node orchestration with \texttt{26.9\,ms} elastic arenas---a single swap-free 117\,GiB GB10 achieves \textbf{14.59\,tok/s avg / 16.63\,tok/s peak} on 510\,B \model{} (9/9 exact) and \textbf{6.64\,tok/s avg / 7.24\,tok/s peak} on 560\,B \texttt{LingSante-3.1-flash}, a dual-RTX 3090 workstation reaches \textbf{15.77\,tok/s avg / 18.58\,tok/s peak} at 100\% lossless FP8-down + all-\texttt{Q8\_0} precision, a heterogeneous 11-GPU PCIe Gen3 x4 rig scales to \textbf{61.64--66.54\,tok/s} concurrent serving, and a quiet 7$\times$ V100 node scales to \textbf{688.2--704.3\,tok/s} (FP16) and \textbf{747.6\,tok/s} (\texttt{MXFP4\_MOE}) while coordinating with GB10 over ordinary Ethernet. Our companion 35\,B full-VRAM study further confirms that combining upstream \texttt{llama.cpp}, \texttt{MXFP4\_MOE}/\texttt{ALL4BIT} quantization, MTP, Data-Parallel replicas, and length-adaptive Tree-SoT yields \textbf{272.4--304.5\,tok/s} single-user generation on 6 quiet V100s and \textbf{100.1\,tok/s} ($B{=}1$) / \textbf{421.7\,tok/s} ($C{=}32$) on a single GB10. All code, build scripts, and unit tests are released under the MIT license.
+
+% ============================================================================
+\section*{Acknowledgments and Development Provenance}
+This software system was developed through human-directed \emph{vibe coding} under the author's architectural direction, hardware constraints, experimental hypotheses, and strict verification gates, in collaboration with three generations of AI coding agents: OpenAI Codex (foundational offloading, heterogeneous placement, early unit-level SVD streaming, and Engram Direct foundations), Anthropic Claude (intermediate architecture exploration and multi-GPU debugging), and Google DeepMind Antigravity / Gemini (GB10 8\,KB zero-copy DMA \texttt{R846a}, DSpark distillation diagnosis \texttt{R849a}, heterogeneous \texttt{int4} SVD + Cold Unit-MoE \texttt{R850}, discrete-GPU 3-tier lossless FP8-down engine \texttt{R851c}, 560\,B/35\,B distributed serving and parallel-decoding studies \texttt{R853}--\texttt{R858}, and open-source/manuscript packaging). We thank the \texttt{llama.cpp/ggml} community and the authors of \model{}, \texttt{LingSante-3.1-flash}, and \texttt{Qwen4-35B-A3B}.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

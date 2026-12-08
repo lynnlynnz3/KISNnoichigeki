@@ -4,6 +4,8 @@
 
 *既存ハードウェア資源を最大限に活かす、35B〜560B 級スパース MoE モデル向けカーネル統合推論ランタイム ＆ マルチモデル圧縮オーケストレーション（単一 UMA ノード NVMe ストリーミング × 静音異種マルチ GPU 協調）*
 
+> **📄 Technical Paper (16-page Preprint PDF):** **[`paper/KISNnoichigeki.pdf`](paper/KISNnoichigeki.pdf)** &nbsp;|&nbsp; **LaTeX Source:** [`paper/latex/`](paper/latex/) &nbsp;|&nbsp; **Single-GB10 Bench:** [`benchmarks/gb10-qwen4-35b/`](benchmarks/gb10-qwen4-35b/README.md) &nbsp;|&nbsp; **Multi-V100 Bench:** [`benchmarks/multi-v100-qwen4-35b/`](benchmarks/multi-v100-qwen4-35b/README.md) ([🇯🇵](benchmarks/multi-v100-qwen4-35b/README_JA.md))
+
 ![KISNnoichigeki v2 Architecture Poster](docs/KISNnoichigeki_v2_Poster.jpg)
 
 ---
@@ -20,7 +22,7 @@ To keep architecture design, external attributions, and experimental data cleanl
 | **[`benchmarks/multi-v100-qwen4-35b/`](benchmarks/multi-v100-qwen4-35b/README.md)** ([🇯🇵 日本語ガイド](benchmarks/multi-v100-qwen4-35b/README_JA.md)) | **Turnkey Multi-V100 (16 GB / 32 GB) Package** — 1-command Volta `SM_70` build, 3/4-replica Data-Parallel launcher, and benchmark (`105.7 tok/s` `B=1` on 2× V100, **`304.5 tok/s`** 1-user 3-Replica Tree-SoT, **`747.6 tok/s`** `C=128`). |
 | **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** | Newcomer-friendly codebase map, glossary, data-flow diagrams, and unit-test commands. |
 | **[`docs/REPRODUCTION_GB10.md`](docs/REPRODUCTION_GB10.md)** | Step-by-step GB10 build, 8 KB MXFP4-down repacking, benchmarking, and Open WebUI setup. |
-| **[`paper/KISNnoichigeki_Paper.md`](paper/KISNnoichigeki_Paper.md)** | Full technical paper (Japanese + English Abstract, `nsys` roofline, narrow-interconnect multi-GPU analysis, related work). |
+| **[`paper/KISNnoichigeki.pdf`](paper/KISNnoichigeki.pdf)** ([LaTeX](paper/latex/) · [Markdown](paper/KISNnoichigeki_Paper.md)) | **Full Technical Paper (16-page Preprint PDF + LaTeX Source)** — Complete architecture, `nsys` rooflines, narrow-interconnect multi-GPU analysis, `R855`–`R858` 35B parallel decoding companion study, and 10 negative results. |
 
 ---
 
@@ -56,7 +58,7 @@ Start with **[`docs/CORE_TECHNOLOGY.md`](docs/CORE_TECHNOLOGY.md)** for the core
 - [`docs/CASE_STUDIES_AND_BENCHMARKS.md`](docs/CASE_STUDIES_AND_BENCHMARKS.md) — All 6 verified hardware case studies, tables, and negative ablation records.
 - [`docs/KISNnoichigeki_v2_Poster.jpg`](docs/KISNnoichigeki_v2_Poster.jpg) & [`docs/KISNnoichigeki_Poster.png`](docs/KISNnoichigeki_Poster.png) — 1-page visual architecture & benchmark posters (v2 multi-model orchestration + v1 single-node breakdown).
 - [`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md) & [`docs/REPRODUCTION_GB10.md`](docs/REPRODUCTION_GB10.md) — Codebase map, glossary, unit tests, and GB10 reproduction steps.
-- [`paper/KISNnoichigeki_Paper.md`](paper/KISNnoichigeki_Paper.md) — Full technical paper.
+- [`paper/KISNnoichigeki.pdf`](paper/KISNnoichigeki.pdf), [`paper/latex/`](paper/latex/) & [`paper/KISNnoichigeki_Paper.md`](paper/KISNnoichigeki_Paper.md) — Full 16-page technical preprint PDF, reproducible LaTeX source (`main.tex`, `references.bib`, vector PDF figures), and Japanese/English Markdown edition.
 - [`patches/gb10/`](patches/gb10/) — Single-node UMA streaming patch chain (`R819`–`R845`, 8 KB repacker, `unit_gpu_r845.cu`, standalone CUDA unit test `test_down_mxfp4_r844.cu`).
 - [`patches/v2_discrete/`](patches/v2_discrete/) — Discrete-GPU 3-tier NVMe streaming engine (`R851c`: 12 KB lossless FP8-down pack builder, `unit_gpu_r851.cu`, 3-in-1 CUDA unit test `test_unit_gpu_v2_r851.cu`, 12Q harness `run_quality_r851.py`).
 - [`patches/multimodel/`](patches/multimodel/) — Multi-model orchestration & 560B streaming (`kisn_elastic_arena.cuh`, `apply_elastic_multimodel_r854.py`, `bailingmoe3` 560B `R853` builder/patcher, `kisn_multimodel_router.py` with `KISN-CS` debate + 3-tier length-adaptive `kisn-parallel-sot` + 10 s SSE keep-alive, `kisn_dp_load_balancer.py` for multi-replica Data-Parallel serving, `test_kisn_multimodel_router.py`, and sample config).
