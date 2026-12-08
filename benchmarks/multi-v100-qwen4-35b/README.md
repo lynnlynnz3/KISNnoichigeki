@@ -1,5 +1,7 @@
 # Multi-V100 (Volta `SM_70`, 16 GB / 32 GB) — Qwen4-35B-A3B Turnkey Package
 
+**[🇯🇵 日本語専用ガイド (Multi-V100 ユーザー向け詳細ページ)](README_JA.md)**
+
 **High-Throughput Quiet Serving on Recycled Tesla V100 GPUs (PCIe Gen3 x4 Friendly — Zero NVLink/TP Required): `105.7 tok/s` `B=1` on 2× V100, `304.5 tok/s` 1-User 3-Replica Tree-SoT on 6× V100, `747.6 tok/s` `C=128` on 7× V100**
 
 *中古・研究室の複数枚 **Tesla V100（16 GB / 32 GB, Volta `SM_70`）** で **Qwen4-35B-A3B** を静音・爆速運用するための完全ビルド＆Data-Parallel 起動パッケージです。Tensor Parallelism（AllReduce 渋滞）を使わず、Volta Tensor Core（`mmf.cu` + `fattn-mma-f16` + CUDA Graph）＋ `MXFP4_MOE` ＋ 複数レプリカ並列で HBM2 900 GB/s/枚を引き出します。*
