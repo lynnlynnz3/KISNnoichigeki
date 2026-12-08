@@ -23,6 +23,8 @@ Usage (使い方):
     python3 scripts/kisn_visualizer.py
 """
 
+from __future__ import annotations
+
 import http.client
 import json
 import os
@@ -44,6 +46,33 @@ NVME_DEV = os.environ.get("NVME_DEV", "nvme0n1")
 SAMPLE_INTERVAL_SECONDS = 0.25
 UPSTREAM_TIMEOUT_SECONDS = 600
 SECTOR_BYTES = 512
+
+# Public 公開モード用の安全ガード設定（KISN_PUBLIC_MODE=1 で有効化、すべて単位付き定数）
+PUBLIC_MODE = os.environ.get("KISN_PUBLIC_MODE", "0") == "1"
+PUBLIC_CHAT_ENABLED = os.environ.get("KISN_PUBLIC_CHAT", "1") == "1"
+PUBLIC_MAX_BODY_BYTES = int(os.environ.get("KISN_PUBLIC_MAX_BODY_BYTES", "65536"))
+PUBLIC_MAX_CONCURRENT_CHATS = int(os.environ.get("KISN_PUBLIC_MAX_CONCURRENT", "3"))
+PUBLIC_RATE_PER_MINUTE = int(os.environ.get("KISN_PUBLIC_RPM", "6"))
+PUBLIC_RATE_PER_HOUR = int(os.environ.get("KISN_PUBLIC_RPH", "40"))
+PUBLIC_MAX_TOKENS = int(os.environ.get("KISN_PUBLIC_MAX_TOKENS", "1024"))
+PUBLIC_SOT_MAX_TOKENS = int(os.environ.get("KISN_PUBLIC_SOT_MAX_TOKENS", "2048"))
+PUBLIC_MAX_PROMPT_CHARS = int(os.environ.get("KISN_PUBLIC_MAX_PROMPT_CHARS", "2000"))
+PUBLIC_MAX_HISTORY_MESSAGES = int(os.environ.get("KISN_PUBLIC_MAX_MESSAGES", "8"))
+PUBLIC_MAX_TRACKED_IPS = 4096
+RATE_WINDOW_MINUTE_SECONDS = 60.0
+RATE_WINDOW_HOUR_SECONDS = 3600.0
+DEFAULT_PUBLIC_ALLOWED_MODELS = (
+    "kisn-parallel-sot,"
+    "Qwen4-35B-A3B-FP16-V100x7,"
+    "LingSante-3.1-flash-MXFP4,"
+    "kisn-orchestra-auto,"
+    "kisn-orchestra-debate"
+)
+PUBLIC_ALLOWED_MODELS = {
+    m.strip()
+    for m in os.environ.get("KISN_PUBLIC_MODELS", DEFAULT_PUBLIC_ALLOWED_MODELS).split(",")
+    if m.strip()
+}
 
 PARSED_UPSTREAM = urllib.parse.urlparse(UPSTREAM_URL)
 UPSTREAM_HOST = PARSED_UPSTREAM.hostname or "127.0.0.1"
@@ -301,11 +330,117 @@ class TelemetrySampler:
 
 SAMPLER = TelemetrySampler()
 
+
+class PublicAccessGuard:
+    """Public 公開時の IP 別レート制限・同時チャット上限・入力サニタイズを一元管理する。
+
+    同期・安全不変条件:
+      - _lock は IP 別タイムスタンプ辞書と _active_chats カウンタの競合を防ぐ。
+      - _ip_hits は PUBLIC_MAX_TRACKED_IPS を上限とし、分散アクセスでもメモリ枯渇しない。
+      - 同時チャット数を PUBLIC_MAX_CONCURRENT_CHATS 以下に保ち、GB10 Swap=0 B と V100 温度を守る。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._ip_hits: dict[str, list[float]] = {}
+        self._active_chats = 0
+
+    def try_acquire_chat(self, client_ip: str) -> tuple[bool, int, str]:
+        """チャット実行枠と IP レート枠を原子的に検査・確保する。"""
+        if not PUBLIC_MODE:
+            return True, 200, ""
+        if not PUBLIC_CHAT_ENABLED:
+            return False, 503, "Public demo is currently in monitor-only mode."
+
+        now = time.monotonic()
+        with self._lock:
+            if self._active_chats >= PUBLIC_MAX_CONCURRENT_CHATS:
+                return (
+                    False,
+                    429,
+                    f"Demo busy ({self._active_chats}/{PUBLIC_MAX_CONCURRENT_CHATS} active). Please retry in a few seconds.",
+                )
+            history = [ts for ts in self._ip_hits.get(client_ip, []) if now - ts < RATE_WINDOW_HOUR_SECONDS]
+            recent_min = sum(1 for ts in history if now - ts < RATE_WINDOW_MINUTE_SECONDS)
+            if recent_min >= PUBLIC_RATE_PER_MINUTE:
+                return False, 429, f"Rate limit exceeded ({PUBLIC_RATE_PER_MINUTE} req/min per IP). Please wait."
+            if len(history) >= PUBLIC_RATE_PER_HOUR:
+                return False, 429, f"Hourly demo limit reached ({PUBLIC_RATE_PER_HOUR} req/hour per IP)."
+
+            if client_ip not in self._ip_hits and len(self._ip_hits) >= PUBLIC_MAX_TRACKED_IPS:
+                # 最も古いエントリを破棄してメモリ上限を維持する
+                oldest_ip = min(self._ip_hits, key=lambda k: self._ip_hits[k][-1] if self._ip_hits[k] else 0.0)
+                self._ip_hits.pop(oldest_ip, None)
+
+            history.append(now)
+            self._ip_hits[client_ip] = history
+            self._active_chats += 1
+            return True, 200, ""
+
+    def release_chat(self) -> None:
+        if not PUBLIC_MODE:
+            return
+        with self._lock:
+            self._active_chats = max(0, self._active_chats - 1)
+
+    def sanitize_chat_payload(self, raw_body: bytes) -> tuple[bytes | None, int, str]:
+        """Public モード時にモデル許可リスト・max_tokens・文字数・履歴長を強制クリップする。"""
+        if not PUBLIC_MODE:
+            return raw_body, 200, ""
+        try:
+            obj = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None, 400, "Invalid JSON payload."
+        if not isinstance(obj, dict):
+            return None, 400, "JSON body must be an object."
+
+        model = str(obj.get("model") or "kisn-parallel-sot")
+        if model not in PUBLIC_ALLOWED_MODELS:
+            return None, 403, f"Model '{model}' is not enabled in public demo mode."
+
+        raw_msgs = obj.get("messages")
+        if not isinstance(raw_msgs, list) or not raw_msgs:
+            return None, 400, "Missing messages list."
+
+        clean_msgs = []
+        for msg in raw_msgs[-PUBLIC_MAX_HISTORY_MESSAGES:]:
+            if not isinstance(msg, dict):
+                continue
+            role = str(msg.get("role") or "user")
+            if role not in ("user", "assistant"):
+                continue
+            content = str(msg.get("content") or "")[:PUBLIC_MAX_PROMPT_CHARS]
+            if content.strip():
+                clean_msgs.append({"role": role, "content": content})
+        if not clean_msgs or clean_msgs[-1]["role"] != "user":
+            return None, 400, "Last message must be a non-empty user prompt."
+
+        cap_tokens = PUBLIC_SOT_MAX_TOKENS if model == "kisn-parallel-sot" else PUBLIC_MAX_TOKENS
+        try:
+            req_tok = int(obj.get("max_tokens") or 512)
+        except (TypeError, ValueError):
+            req_tok = 512
+        clamped_tok = max(16, min(cap_tokens, req_tok))
+
+        sanitized = {
+            "model": model,
+            "messages": clean_msgs,
+            "stream": bool(obj.get("stream", True)),
+            "temperature": 0.0,
+            "max_tokens": clamped_tok,
+            "stream_options": {"include_usage": True},
+        }
+        return json.dumps(sanitized, ensure_ascii=False).encode("utf-8"), 200, ""
+
+
+PUBLIC_GUARD = PublicAccessGuard()
+
 HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#080e1a" />
 <title>KISNnoichigeki — Live Internal Visualizer</title>
 <style>
   :root {
@@ -328,9 +463,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: var(--bg);
     color: var(--text);
     height: 100vh;
+    height: 100dvh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    -webkit-text-size-adjust: 100%;
   }
   header {
     background: linear-gradient(90deg, #0b162c 0%, #102544 60%, #0b2436 100%);
@@ -511,9 +648,181 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: #131f38; border: 1px solid #273d66; color: #e2e8f0;
     border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 600; outline: none;
   }
+
+  /* Mobile tab bar (desktop では非表示、スマートフォン幅 <= 900px のみ表示) */
+  .mobile-tabs {
+    display: none;
+    background: #0b1324;
+    border-bottom: 1px solid var(--border);
+    padding: 6px 10px;
+    gap: 8px;
+  }
+  .mob-tab {
+    flex: 1;
+    border: 1px solid #243b66;
+    background: #111d35;
+    color: var(--muted);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mob-tab.active {
+    background: linear-gradient(135deg, rgba(6,182,212,0.22), rgba(37,99,235,0.28));
+    border-color: var(--cyan);
+    color: #fff;
+  }
+
+  /* Tablet / medium desktop */
+  @media (max-width: 1180px) {
+    .cards-grid { grid-template-columns: repeat(2, 1fr); }
+    .brand p { font-size: 11px; }
+  }
+
+  /* Smartphone responsive layout (<= 900px) */
+  @media (max-width: 900px) {
+    header {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 8px 10px;
+      padding-top: calc(8px + env(safe-area-inset-top));
+      gap: 6px;
+    }
+    .brand h1 {
+      font-size: 15px;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .brand .tag { font-size: 9.5px; padding: 2px 6px; }
+    .brand p { display: none; }
+    .header-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .pill {
+      padding: 4px 6px;
+      text-align: center;
+    }
+    .pill .lbl { font-size: 8.5px; letter-spacing: 0.3px; }
+    .pill .val { font-size: 13px !important; white-space: nowrap; }
+
+    .mobile-tabs { display: flex; }
+
+    main {
+      display: flex;
+      flex-direction: column;
+      padding: 8px;
+      gap: 0;
+      flex: 1;
+      min-height: 0;
+    }
+    .pane {
+      flex: 1;
+      min-height: 0;
+    }
+    body.mob-view-chat #vizPane { display: none; }
+    body.mob-view-viz #chatPane { display: none; }
+
+    .pane-title {
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 10px;
+      font-size: 11px;
+    }
+    .pane-title > div {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .model-select {
+      flex: 1;
+      min-width: 0;
+      max-width: 100%;
+      font-size: 13px;
+      padding: 6px 8px;
+    }
+    .presets {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding: 7px 10px;
+      gap: 6px;
+    }
+    .presets::-webkit-scrollbar { display: none; }
+    .preset-btn {
+      flex: 0 0 auto;
+      white-space: nowrap;
+      font-size: 12px;
+      padding: 6px 11px;
+    }
+    #chatLog {
+      padding: 10px;
+      font-size: 14px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .msg { padding: 9px 11px; }
+    .msg.user { max-width: 96%; }
+    .composer {
+      padding: 8px 10px;
+      padding-bottom: calc(8px + env(safe-area-inset-bottom));
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+    /* iOS Safari の入力フォーカス時自動ズームを防ぐため 16px 以上にする */
+    .composer input {
+      min-width: 0;
+      font-size: 16px;
+      padding: 9px 10px;
+    }
+    .composer select {
+      font-size: 13px !important;
+      padding: 0 6px !important;
+      flex-shrink: 0;
+    }
+    .composer button {
+      padding: 0 14px;
+      min-height: 40px;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    /* Monitor tab scrollable content on smartphone */
+    .viz-body {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 8px;
+      padding-bottom: calc(14px + env(safe-area-inset-bottom));
+      gap: 8px;
+    }
+    .canvas-box {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    #pipeCanvas {
+      width: 100%;
+      min-width: 560px;
+      height: auto;
+      aspect-ratio: 840 / 196;
+    }
+    .charts-row {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .spark { height: 72px; }
+    .cards-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .kpi .v { font-size: 14.5px; }
+    .kpi .s { font-size: 10px; }
+    .orch-strip { font-size: 10.5px; padding: 6px 8px; }
+  }
 </style>
 </head>
-<body>
+<body class="mob-view-chat">
 <header>
   <div class="brand">
     <h1>KISNnoichigeki v2 <span class="tag">MULTI-MODEL COMPRESSED ORCHESTRATION</span></h1>
@@ -539,18 +848,23 @@ HTML_PAGE = r"""<!DOCTYPE html>
   </div>
 </header>
 
+<nav class="mobile-tabs" aria-label="Mobile view switcher">
+  <button id="tabChat" type="button" class="mob-tab active" onclick="setMobileTab('chat')">💬 Chat</button>
+  <button id="tabViz" type="button" class="mob-tab" onclick="setMobileTab('viz')">📊 Monitor</button>
+</nav>
+
 <main>
   <!-- Left: Interactive Streaming Chat -->
-  <section class="pane">
+  <section id="chatPane" class="pane">
     <div class="pane-title">
       <span>Live Multi-Model Orchestra</span>
       <div style="display:flex;align-items:center;gap:8px;">
         <select id="modelSelect" class="model-select" title="Active target model / orchestrator">
-          <option value="kisn-parallel-sot">kisn-parallel-sot (7x V100 Parallel SoT)</option>
+          <option value="kisn-parallel-sot">kisn-parallel-sot (3-Replica V100 MXFP4, ~300 tok/s)</option>
+          <option value="Qwen4-35B-A3B-FP16-V100x7">Qwen4-35B-MXFP4 (3x 2V100 DP, ~105 tok/s)</option>
           <option value="kisn-orchestra-debate">kisn-orchestra-debate (KISN-CS)</option>
           <option value="kisn-orchestra-auto">kisn-orchestra-auto (Auto Router)</option>
           <option value="LingSante-3.1-flash-MXFP4">LingSante-3.1-flash-MXFP4 (560B GB10)</option>
-          <option value="Qwen4-35B-A3B-FP16-V100x7">Qwen4-35B-A3B-FP16-V100x7 (7x V100 MTP)</option>
         </select>
         <span class="sub" id="chatStats">Ready</span>
       </div>
@@ -582,7 +896,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   </section>
 
   <!-- Right: Live Internal Pipeline Visualizer -->
-  <section class="pane">
+  <section id="vizPane" class="pane">
     <div class="pane-title">
       <span>Internal Execution &amp; Multi-Model Orchestra Telemetry</span>
       <span class="sub" id="avgReadBadge">avg -- KB/read &bull; Swap 0.0 GiB</span>
@@ -669,6 +983,15 @@ const hitParticles = [];
 const missParticles = [];
 let animTick = 0;
 
+function setMobileTab(tab) {
+  const isViz = tab === 'viz';
+  document.body.classList.toggle('mob-view-chat', !isViz);
+  document.body.classList.toggle('mob-view-viz', isViz);
+  const tChat = document.getElementById('tabChat');
+  const tViz = document.getElementById('tabViz');
+  if (tChat) tChat.classList.toggle('active', !isViz);
+  if (tViz) tViz.classList.toggle('active', isViz);
+}
 function clearChat() {
   stopGen();
   chatHistory.length = 0;
@@ -748,6 +1071,16 @@ async function sendMessage(text) {
         stream_options: { include_usage: true }
       })
     });
+    if (!resp.ok) {
+      let errMsg = `HTTP ${resp.status}`;
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.error) errMsg = errJson.error;
+      } catch (_) {}
+      bodySpan.textContent = errMsg;
+      metaDiv.textContent = `Blocked (${resp.status})`;
+      return;
+    }
     const reader = resp.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
@@ -1097,12 +1430,27 @@ class VisualizerHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         return
 
+    def _send_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+
+    def _client_ip(self) -> str:
+        cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
+        if cf_ip:
+            return cf_ip
+        xff = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        if xff:
+            return xff
+        return self.client_address[0] if self.client_address else "unknown"
+
     def _send_json(self, obj: dict, status: int = 200) -> None:
         data = json.dumps(obj).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self._send_security_headers()
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
@@ -1113,6 +1461,7 @@ class VisualizerHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self._send_security_headers()
             self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
@@ -1125,8 +1474,26 @@ class VisualizerHandler(BaseHTTPRequestHandler):
         if not self.path.startswith("/api/chat"):
             self._send_json({"error": "not found"}, 404)
             return
-        length = int(self.headers.get("Content-Length", "0"))
-        body = self.rfile.read(length) if length > 0 else b"{}"
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json({"error": "invalid Content-Length"}, 400)
+            return
+        if PUBLIC_MODE and (length <= 0 or length > PUBLIC_MAX_BODY_BYTES):
+            self._send_json({"error": f"Payload size must be 1..{PUBLIC_MAX_BODY_BYTES} bytes."}, 413)
+            return
+
+        raw_body = self.rfile.read(length) if length > 0 else b"{}"
+        body, status_code, err_msg = PUBLIC_GUARD.sanitize_chat_payload(raw_body)
+        if body is None:
+            self._send_json({"error": err_msg}, status_code)
+            return
+
+        allowed, gate_status, gate_msg = PUBLIC_GUARD.try_acquire_chat(self._client_ip())
+        if not allowed:
+            self._send_json({"error": gate_msg}, gate_status)
+            return
+
         conn = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=UPSTREAM_TIMEOUT_SECONDS)
         try:
             conn.request(
@@ -1140,6 +1507,7 @@ class VisualizerHandler(BaseHTTPRequestHandler):
             ctype = resp.getheader("Content-Type") or "text/event-stream"
             self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-cache")
+            self._send_security_headers()
             self.send_header("Connection", "close")
             self.end_headers()
             while True:
@@ -1152,6 +1520,7 @@ class VisualizerHandler(BaseHTTPRequestHandler):
             self._send_json({"error": str(exc)}, 502)
         finally:
             conn.close()
+            PUBLIC_GUARD.release_chat()
 
 
 def main() -> None:
@@ -1159,7 +1528,8 @@ def main() -> None:
     server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), VisualizerHandler)
     print(
         f"kisn_visualizer listening on http://{LISTEN_HOST}:{LISTEN_PORT} "
-        f"(upstream={UPSTREAM_URL}, nvme={NVME_DEV})",
+        f"(upstream={UPSTREAM_URL}, nvme={NVME_DEV}, public_mode={PUBLIC_MODE}, "
+        f"max_concurrent={PUBLIC_MAX_CONCURRENT_CHATS}, rpm={PUBLIC_RATE_PER_MINUTE})",
         flush=True,
     )
     server.serve_forever()
