@@ -87,18 +87,30 @@ class H(BaseHTTPRequestHandler):
                 content = "DEBATE_CONSENSUS(KV=" + str(bool(body.get("cache_prompt"))) + ",CS=" + str("KISN-CS" in last_txt or '"m":' in last_txt) + ")"
             elif "Peer compressed state packet" in last_txt:
                 content = json.dumps({"verdict": f"refined:{name}:turns={len(msgs)}:kv={bool(body.get('cache_prompt'))}", "facts": ["verified"], "caveat": "none", "confidence": 0.95})
-            elif "outline planner for parallel section generation" in last_txt:
+            elif "length-adaptive parallel generation" in last_txt or "outline planner for parallel section generation" in last_txt:
                 if "SOT_DIRECT_TEST" in last_txt:
-                    content = json.dumps({"mode": "direct", "sections": []})
+                    content = json.dumps({"mode": "direct", "scale": "short", "sections": []})
+                elif "SOT_LONG_TEST" in last_txt:
+                    content = json.dumps({
+                        "mode": "parallel",
+                        "scale": "long",
+                        "sections": ["Hardware", "Kernels", "Scheduling", "Evaluation"],
+                    })
                 else:
                     content = json.dumps({
                         "mode": "parallel",
+                        "scale": "medium",
                         "sections": ["Architecture", "Memory Bandwidth", "Parallelism", "Tradeoffs"],
                     })
+            elif "Split Chapter " in last_txt:
+                ch_num = last_txt.split("Split Chapter ", 1)[1].split(" ", 1)[0].strip()
+                content = json.dumps({
+                    "sections": [f"Topic {ch_num}A", f"Topic {ch_num}B", f"Topic {ch_num}C", f"Topic {ch_num}D"],
+                })
             elif 'Write ONLY the body for Section ' in last_txt:
                 m_idx = last_txt.split("Section ", 1)[1].split(":", 1)[0].strip()
                 m_title = last_txt.split('"', 2)[1] if '"' in last_txt else f"Sec{m_idx}"
-                content = f"### {m_idx}. {m_title}\nBody content for section {m_idx} from {name}."
+                content = f"### {m_idx} {m_title}\nBody content for section {m_idx} from {name}."
             elif "Debate clinical diagnosis" in last_txt:
                 content = "Verbose preliminary clinical prose " * 12 + json.dumps({"verdict": f"init:{name}", "facts": ["f1", "f2"], "caveat": "check dose", "confidence": 0.8})
             out = json.dumps({
@@ -281,6 +293,40 @@ def run_tests() -> None:
                     router.DEFAULT_SSE_KEEPALIVE_SECONDS = orig_keepalive
                 assert c_sot_s == 200 and ": keep-alive" in b_sot_s and "`direct`" in b_sot_s and "[DONE]" in b_sot_s, (c_sot_s, b_sot_s)
 
+                # 4e. kisn-parallel-sot: 短文 max_tokens<=256 ファストパス（計画 0 ms）
+                c_fast, b_fast = http_post(
+                    "http://127.0.0.1:19300/v1/chat/completions",
+                    {
+                        "model": "kisn-parallel-sot",
+                        "max_tokens": 128,
+                        "messages": [{"role": "user", "content": "Short summary please"}],
+                    },
+                )
+                fast_json = json.loads(b_fast)
+                assert c_fast == 200 and fast_json["kisn_orchestration"]["route"] == "sot_direct", fast_json
+                assert fast_json["kisn_orchestration"]["plan_ms"] == 0.0, fast_json["kisn_orchestration"]
+
+                # 4f. kisn-parallel-sot: 長文 2段階層並列 Tree-SoT（4章 x 4節 = 16並列、0.20s x 3段階 ≒ 0.65s < 1.1s）
+                t_hier0 = time.monotonic()
+                c_hier, b_hier = http_post(
+                    "http://127.0.0.1:19300/v1/chat/completions",
+                    {
+                        "model": "kisn-parallel-sot",
+                        "max_tokens": 3072,
+                        "messages": [{"role": "user", "content": "SOT_LONG_TEST comprehensive technical report"}],
+                    },
+                )
+                dt_hier = time.monotonic() - t_hier0
+                hier_json = json.loads(b_hier)
+                assert c_hier == 200, (c_hier, b_hier)
+                hier_meta = hier_json["kisn_orchestration"]
+                hier_text = hier_json["choices"][0]["message"]["content"]
+                assert hier_meta["route"] == "parallel_sot_hierarchical" and hier_meta["sections_count"] == 16, hier_meta
+                assert dt_hier < 1.15, f"Expected 2-stage hierarchical parallel SoT (<1.15s), got {dt_hier:.3f}s"
+                assert "## 1. Hardware" in hier_text and "### 1.1 Topic 1A" in hier_text and "### 4.4 Topic 4D" in hier_text
+                assert hier_text.index("### 1.1 Topic 1A") < hier_text.index("### 2.1 Topic 2A") < hier_text.index("### 4.4 Topic 4D")
+                assert hier_json["usage"]["completion_tokens"] == 16 * 64, hier_json["usage"]
+
                 # 5. MemAvailable 不足時のフェイルセーフ（HTTP 503）検証
                 fake_mem_gib[0] = 8.0  # min_free_gib=20.0 を下回る
                 # lingsante が現在 ACTIVE なので deepseek への切替を試みる（または逆）
@@ -293,11 +339,12 @@ def run_tests() -> None:
 
                 # 6. /kisn/status 構造確認
                 status = http_get_json("http://127.0.0.1:19300/kisn/status")
-                assert len(status["models"]) == 3 and status["orchestrator"]["total_requests"] == 5
+                assert len(status["models"]) == 3 and status["orchestrator"]["total_requests"] == 7
                 assert status["orchestrator"]["sot_id"] == "kisn-parallel-sot"
                 print(
                     f"PASS test_kisn_multimodel_router: parallel_dt={dt_par*1000:.1f}ms, "
-                    f"sot_4sec_dt={dt_sot*1000:.1f}ms, orch_single+parallel+debate_kv+sot+keepalive=PASS, mem_guard=503 PASS"
+                    f"sot_4sec_dt={dt_sot*1000:.1f}ms, hier_16sec_dt={dt_hier*1000:.1f}ms, "
+                    f"orch_single+parallel+debate_kv+sot3tier+keepalive=PASS, mem_guard=503 PASS"
                 )
             finally:
                 srv.shutdown()

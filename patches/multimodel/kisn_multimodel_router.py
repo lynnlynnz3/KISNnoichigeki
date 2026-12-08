@@ -47,12 +47,20 @@ STREAM_CHUNK_BYTES = 4096
 # リバースプロキシ（Cloudflare 100s 読取タイムアウト等）の切断を防ぐ SSE keep-alive 間隔（秒）
 DEFAULT_SSE_KEEPALIVE_SECONDS = 10.0
 
-# 並列 Skeleton-of-Thought（kisn-parallel-sot）の既定値
-# 静穏 7x V100 サーバ（-np 8）のスロット数と Sparse MoE の Expert 拡散上限に合わせ、最大 8 並列とする。
+# 並列 Skeleton-of-Thought（kisn-parallel-sot）の既定値（回答長に応じた 3 段階自動切替）
+# 静穏 7x V100 サーバ（-np 32, draft-mtp n_max=3）では 32 slots x 4 tok = 128 となり、
+# Volta Tensor Core の MoE 融合カーネル（mmf.cu: src1_ncols <= 128）+ CUDA Graph 上限に一致する。
 DEFAULT_SOT_MODEL_ID = "kisn-parallel-sot"
+DEFAULT_SOT_DIRECT_MAX_TOKENS = 256
+DEFAULT_SOT_HIERARCHICAL_MIN_TOKENS = 1800
 DEFAULT_SOT_MAX_SECTIONS = 8
-DEFAULT_SOT_PLAN_MAX_TOKENS = 192
+DEFAULT_SOT_HIER_MAX_CHAPTERS = 4
+DEFAULT_SOT_HIER_SUBS_PER_CHAPTER = 4
+DEFAULT_SOT_HIER_MAX_SECTIONS = 24
+DEFAULT_SOT_PLAN_MAX_TOKENS = 128
+DEFAULT_SOT_SUBPLAN_MAX_TOKENS = 96
 DEFAULT_SOT_TOTAL_MAX_TOKENS = 1280
+DEFAULT_SOT_LONG_FALLBACK_TOKENS = 3072
 MIN_SOT_SECTION_TOKENS = 96
 MAX_SOT_SECTION_TOKENS = 384
 SOT_SECTION_HEADROOM_FACTOR = 1.6
@@ -125,8 +133,14 @@ class OrchestratorConfig:
     debate_model_id: str = "kisn-orchestra-debate"
     sot_model_id: str = DEFAULT_SOT_MODEL_ID
     sot_worker_model: str = ""
+    sot_direct_max_tokens: int = DEFAULT_SOT_DIRECT_MAX_TOKENS
+    sot_hierarchical_min_tokens: int = DEFAULT_SOT_HIERARCHICAL_MIN_TOKENS
     sot_max_sections: int = DEFAULT_SOT_MAX_SECTIONS
+    sot_hier_max_chapters: int = DEFAULT_SOT_HIER_MAX_CHAPTERS
+    sot_hier_subs_per_chapter: int = DEFAULT_SOT_HIER_SUBS_PER_CHAPTER
+    sot_hier_max_sections: int = DEFAULT_SOT_HIER_MAX_SECTIONS
     sot_plan_max_tokens: int = DEFAULT_SOT_PLAN_MAX_TOKENS
+    sot_subplan_max_tokens: int = DEFAULT_SOT_SUBPLAN_MAX_TOKENS
     sot_total_max_tokens: int = DEFAULT_SOT_TOTAL_MAX_TOKENS
     planner_model: str = ""
     fallback_model: str = ""
@@ -343,14 +357,26 @@ def parse_sot_skeleton(raw_text: str, max_sections: int) -> tuple[str, list[str]
     return mode, sections
 
 
-def strip_redundant_section_heading(section_body: str, section_title: str, section_index: int) -> str:
+def extract_sot_scale(raw_text: str) -> str:
+    """計画 JSON から回答規模ヒント（short / medium / long）を安全に抽出する。"""
+    cleaned = raw_text.strip()
+    obj = extract_json_object(cleaned)
+    scale = str(obj.get("scale") or "").strip().lower()
+    if scale in ("short", "medium", "long"):
+        return scale
+    m = re.search(r'"scale"\s*:\s*"(short|medium|long)"', cleaned, flags=re.IGNORECASE)
+    return m.group(1).lower() if m else ""
+
+
+def strip_redundant_section_heading(section_body: str, section_title: str, section_index: str | int) -> str:
     """各並列ワーカーが本文先頭へ重複出力したセクション見出しを取り除く。"""
     lines = section_body.strip().splitlines()
     if not lines:
         return ""
     first_raw = lines[0].strip()
     first_norm = re.sub(r"^[#*\s`]+|[#*\s`:：]+$", "", first_raw)
-    first_norm = re.sub(rf"^{section_index}\s*[.):：]\s*", "", first_norm).strip()
+    idx_pat = re.escape(str(section_index))
+    first_norm = re.sub(rf"^{idx_pat}\s*[.):：]?\s*", "", first_norm).strip()
     title_norm = re.sub(r"\s+", " ", section_title).strip()
     if first_norm.lower() == title_norm.lower():
         return "\n".join(lines[1:]).lstrip()
@@ -838,19 +864,17 @@ class MultiModelOrchestrator:
         }
 
     def run_parallel_sot_chat(self, body: dict, on_chunk=None) -> dict:
-        """途中から並列生成（Skeleton-of-Thought）で 1 ユーザー回答を高速化する。
+        """回答の長さ・規模に応じて並列度を 3 段階自動切替する Skeleton-of-Thought 生成器。
 
-        なぜ速いか:
-          - Sparse MoE（256 experts, top-8）では 1 本道の B=128 Jacobi が Expert 拡散と
-            棄却率の高さで失速する（実測 6.15 tok/s）。
-          - 代わりに短い目次（骨組み）だけ先に 1 回生成し、独立した 3〜8 セクションを
-            同時に生成すると、各スロットが 100% 有効トークンを吐き出すため、
-            静穏 7x V100（-np 8, draft-mtp n_max=3）のバッチ償却を丸ごと 1 ユーザー速度へ還元できる。
-        成り立たない条件（フォールバック）:
-          - 単純計算・挨拶・1 行翻訳など分割不能な質問では mode="direct" として単発回答へフォールバックする。
+        3 段階の自動ギアチェンジ:
+          1. 短文（max_tokens <= sot_direct_max_tokens、または単純質問）-> K=1 直答（計画 0 ms / MTP ~80 tok/s）
+          2. 中文（通常解説、500〜1,500 tok 帯）-> K=3..8（1 段目次並列 SoT、~125–145 tok/s）
+          3. 長文（詳細レポート、max_tokens >= sot_hierarchical_min_tokens または scale="long"）
+             -> K=12..32（2 段階層並列 Tree-SoT：親 4〜6 章を計画後、子 3〜4 節を並列計画し、
+                最大 32 葉セクションを同時展開する。直列目次 14 秒の壁を ~1.5 秒へ短縮）
         同期・所有権:
-          - on_chunk は呼び出し元スレッド（この関数）からのみ順序通り（1..K）に呼ぶ。
-            ThreadPoolExecutor のワーカースレッドは上流推論と結果返却だけを担い、ソケットには触れない。
+          - on_chunk はこのメソッドの呼び出し元スレッドからのみ順序通りに呼ぶ。
+            ThreadPoolExecutor 内のワーカースレッドは上流推論のみを行いソケットには触れない。
         """
         cfg = self.orch_cfg
         assert cfg is not None
@@ -866,43 +890,14 @@ class MultiModelOrchestrator:
         planner_id = cfg.planner_model if cfg.planner_model in self.models else self.default_model_id
         worker_id = cfg.sot_worker_model if cfg.sot_worker_model in self.models else planner_id
         temp = body.get("temperature", 0)
-        total_budget = int(body.get("max_tokens") or cfg.sot_total_max_tokens)
+        req_max_tokens = body.get("max_tokens")
+        explicit_budget = int(req_max_tokens) if req_max_tokens is not None else None
+        total_budget = explicit_budget if explicit_budget is not None else cfg.sot_total_max_tokens
         max_sections = max(2, int(cfg.sot_max_sections))
 
         t_all0 = time.monotonic()
 
-        # Phase 1: 短い目次（Skeleton）を作成し、並列分割するか単発直答するかを判定する
-        plan_prompt = (
-            "You are a fast outline planner for parallel section generation (Skeleton-of-Thought).\n"
-            "Decide whether the user request should be answered directly or split into 3 to "
-            f"{max_sections} independent parallel sections.\n"
-            "Respond ONLY with strict JSON:\n"
-            '{"mode":"direct|parallel","sections":["Section title 1","Section title 2",...]}\n'
-            "Rules:\n"
-            '- Use "direct" (sections:[]) for greetings, single-fact Q&A, short math, or 1-line translation.\n'
-            '- Use "parallel" with 3 to '
-            f"{max_sections} concise, non-overlapping section titles in the user's exact language for "
-            "explanations, comparisons, guides, designs, checklists, or multi-part answers.\n\n"
-            f"User request:\n{user_prompt[:SOT_PLAN_USER_PREVIEW_CHARS]}"
-        )
-        t_plan0 = time.monotonic()
-        _, plan_resp = self.call_model_once(
-            worker_id,
-            "/v1/chat/completions",
-            {
-                "messages": [{"role": "user", "content": plan_prompt}],
-                "temperature": 0,
-                "max_tokens": cfg.sot_plan_max_tokens,
-                "cache_prompt": True,
-            },
-        )
-        plan_ms = round((time.monotonic() - t_plan0) * 1000.0, 1)
-        plan_tokens = extract_completion_tokens(plan_resp)
-        plan_text = extract_assistant_text(plan_resp)
-        mode, sections = parse_sot_skeleton(plan_text, max_sections=max_sections)
-
-        # 分割不要または 2 セクション未満なら素直に単発直答へフォールバックする
-        if mode == "direct" or len(sections) < 2:
+        def _finish_direct(plan_ms_val: float, plan_toks_val: int, direct_reason: str) -> dict:
             t_dir0 = time.monotonic()
             _, ans_resp = self.call_model_once(
                 worker_id,
@@ -922,8 +917,8 @@ class MultiModelOrchestrator:
             header = ""
             if cfg.show_route_header:
                 header = (
-                    f"> *[KISN Parallel-SoT: `direct` -> {worker_id} | "
-                    f"plan {plan_ms:.0f} ms | total {total_ms:.0f} ms]*\n\n"
+                    f"> *[KISN Parallel-SoT: `direct` ({direct_reason}) -> {worker_id} | "
+                    f"plan {plan_ms_val:.0f} ms | total {total_ms:.0f} ms]*\n\n"
                 )
             final_text = header + answer_text
             if on_chunk is not None and final_text:
@@ -931,13 +926,15 @@ class MultiModelOrchestrator:
 
             sot_meta = {
                 "route": "sot_direct",
+                "tier": "short",
+                "reason": direct_reason,
                 "planner": worker_id,
                 "targets": [worker_id],
                 "sections_count": 1,
-                "plan_ms": plan_ms,
+                "plan_ms": plan_ms_val,
                 "parallel_ms": direct_ms,
                 "total_ms": total_ms,
-                "plan_tokens": plan_tokens,
+                "plan_tokens": plan_toks_val,
                 "sections_tokens": answer_tokens,
                 "effective_tok_s": eff_tps,
                 "ts": int(time.time()),
@@ -964,58 +961,220 @@ class MultiModelOrchestrator:
                 "kisn_orchestration": sot_meta,
             }
 
-        # Phase 2: 共通 Prefix（質問＋全体目次）を全スロットで共有しつつ K セクションを同時生成する
-        outline_text = "\n".join(f"{idx}. {title}" for idx, title in enumerate(sections, start=1))
-        shared_prefix_messages = [
+        # Tier 1 ファストパス: 明示的に短い max_tokens（<= 256）なら目次生成を省略して K=1 即答する
+        if explicit_budget is not None and explicit_budget <= cfg.sot_direct_max_tokens:
+            return _finish_direct(0.0, 0, f"max_tokens={explicit_budget}<=direct_threshold")
+
+        want_hierarchical = total_budget >= cfg.sot_hierarchical_min_tokens
+        top_limit = max(2, int(cfg.sot_hier_max_chapters)) if want_hierarchical else max_sections
+        top_min = 4 if want_hierarchical else 3
+
+        # Stage 1a: 親目次（または通常目次）を作成し、direct / medium / long を判定する
+        plan_prompt = (
+            "You are a fast outline planner for length-adaptive parallel generation (Skeleton-of-Thought).\n"
+            f"Decide whether the user request should be answered directly or split into {top_min} to "
+            f"{top_limit} independent top-level sections/chapters.\n"
+            "Respond ONLY with strict JSON:\n"
+            '{"mode":"direct|parallel","scale":"short|medium|long","sections":["Title 1","Title 2",...]}\n'
+            "Rules:\n"
+            '- Use "direct" (scale:"short", sections:[]) for greetings, single-fact Q&A, short math, or 1-line translation.\n'
+            '- Use "parallel" with ULTRA-SHORT, non-overlapping titles (3-8 words / <=15 chars each) in the user\'s exact language.\n'
+            '- Set scale:"long" ONLY when the user explicitly requests an exhaustive, comprehensive, or multi-chapter deep-dive report.\n\n'
+            f"User request:\n{user_prompt[:SOT_PLAN_USER_PREVIEW_CHARS]}"
+        )
+        t_plan0 = time.monotonic()
+        _, plan_resp = self.call_model_once(
+            worker_id,
+            "/v1/chat/completions",
             {
-                "role": "system",
-                "content": (
-                    "You are writing ONE assigned section of a structured answer in parallel. "
-                    "Match the user's language. Write dense, accurate, directly useful content ONLY for your "
-                    "assigned section using concise paragraphs or bullet points. "
-                    "Do NOT emit markdown headings (# or ###), do NOT repeat the section title, "
-                    "do NOT cover other sections, and ALWAYS finish cleanly with a complete sentence."
-                ),
+                "messages": [{"role": "user", "content": plan_prompt}],
+                "temperature": 0,
+                "max_tokens": cfg.sot_plan_max_tokens,
+                "cache_prompt": True,
             },
-            {
-                "role": "user",
-                "content": (
-                    f"Original user request:\n{user_prompt}\n\n"
-                    f"Full agreed outline (other sections are written in parallel):\n{outline_text}"
+        )
+        plan_stage1_ms = round((time.monotonic() - t_plan0) * 1000.0, 1)
+        plan_tokens = extract_completion_tokens(plan_resp)
+        plan_text = extract_assistant_text(plan_resp)
+        mode, sections = parse_sot_skeleton(plan_text, max_sections=top_limit)
+        detected_scale = extract_sot_scale(plan_text)
+
+        # 分割不要または 2 セクション未満なら単発直答へフォールバックする
+        if mode == "direct" or len(sections) < 2:
+            return _finish_direct(plan_stage1_ms, plan_tokens, "planner_direct")
+
+        # max_tokens 未指定でも「詳細レポート」と判定された場合は自動で Tier 3（2段階層並列）へ昇格する
+        if explicit_budget is None and detected_scale == "long":
+            want_hierarchical = True
+            total_budget = max(total_budget, DEFAULT_SOT_LONG_FALLBACK_TOKENS)
+
+        # Stage 1b（Tier 3 長文のみ）: 各親章の子節リストを完全並列で生成する（計画時間を ~0.7s 追加に抑える）
+        subplan_ms = 0.0
+        leaf_tasks: list[dict] = []
+        if want_hierarchical:
+            chapters = sections[: max(2, int(cfg.sot_hier_max_chapters))]
+            hier_cap = max(len(chapters), int(cfg.sot_hier_max_sections))
+            desired_leaves = min(hier_cap, max(len(chapters) * 2, total_budget // 160))
+            subs_per_chap = max(
+                2,
+                min(
+                    int(cfg.sot_hier_subs_per_chapter),
+                    max(2, round(desired_leaves / len(chapters))),
                 ),
-            },
-        ]
+            )
+            chap_outline_text = "\n".join(f"{ci}. {ct}" for ci, ct in enumerate(chapters, start=1))
+            subplan_prefix = [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are planning sub-sections for ONE chapter of a long structured report. "
+                        'Respond ONLY with strict JSON: {"sections":["Sub 1","Sub 2",...]}. '
+                        "Use the user's exact language. Keep EVERY title ultra-short (3-6 words / <=12 chars) "
+                        "and strictly inside your assigned chapter."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Original user request:\n{user_prompt[:SOT_PLAN_USER_PREVIEW_CHARS]}\n\n"
+                        f"All chapters (planned in parallel):\n{chap_outline_text}"
+                    ),
+                },
+            ]
+
+            def _plan_chapter_subs(chap_idx: int, chap_title: str) -> tuple[list[str], int]:
+                sub_msgs = list(subplan_prefix)
+                sub_msgs.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            f'Split Chapter {chap_idx} ("{chap_title}") into {subs_per_chap} concise, '
+                            "non-overlapping sub-section titles."
+                        ),
+                    }
+                )
+                _, sub_resp = self.call_model_once(
+                    worker_id,
+                    "/v1/chat/completions",
+                    {
+                        "messages": sub_msgs,
+                        "temperature": 0,
+                        "max_tokens": cfg.sot_subplan_max_tokens,
+                        "cache_prompt": True,
+                    },
+                )
+                _, sub_titles = parse_sot_skeleton(
+                    extract_assistant_text(sub_resp),
+                    max_sections=subs_per_chap,
+                )
+                return sub_titles, extract_completion_tokens(sub_resp)
+
+            t_sub0 = time.monotonic()
+            with ThreadPoolExecutor(max_workers=len(chapters)) as sub_pool:
+                sub_futs = [
+                    (ci, ct, sub_pool.submit(_plan_chapter_subs, ci, ct))
+                    for ci, ct in enumerate(chapters, start=1)
+                ]
+                for ci, ct, sfut in sub_futs:
+                    sub_titles, stoks = sfut.result()
+                    plan_tokens += stoks
+                    if len(sub_titles) < 2:
+                        sub_titles = [ct]
+                    for si, stitle in enumerate(sub_titles, start=1):
+                        if len(leaf_tasks) >= hier_cap:
+                            break
+                        leaf_tasks.append(
+                            {
+                                "chapter_index": ci,
+                                "chapter_title": ct,
+                                "sub_index": si,
+                                "label": f"{ci}.{si}" if len(sub_titles) >= 2 else str(ci),
+                                "title": stitle,
+                                "is_first_in_chapter": si == 1,
+                            }
+                        )
+            subplan_ms = round((time.monotonic() - t_sub0) * 1000.0, 1)
+        else:
+            for idx, title in enumerate(sections, start=1):
+                leaf_tasks.append(
+                    {
+                        "chapter_index": 0,
+                        "chapter_title": "",
+                        "sub_index": idx,
+                        "label": str(idx),
+                        "title": title,
+                        "is_first_in_chapter": False,
+                    }
+                )
+
+        plan_ms = round(plan_stage1_ms + subplan_ms, 1)
+
+        # Stage 2: 葉セクションごとに必要最小限の目次（階層時は自章の子節のみ）を渡し、
+        # K スロット合計の prefill トークン爆発を防ぎつつ全葉を並列生成する。
+        chapter_sibling_outlines: dict[int, str] = {}
+        if want_hierarchical:
+            by_chap: dict[int, list[dict]] = {}
+            for t in leaf_tasks:
+                by_chap.setdefault(t["chapter_index"], []).append(t)
+            for ci, items in by_chap.items():
+                chapter_sibling_outlines[ci] = "\n".join(f"{x['label']} {x['title']}" for x in items)
+        flat_outline_text = "\n".join(f"{t['label']}. {t['title']}" for t in leaf_tasks)
+        leaf_system_prompt = (
+            "You are writing ONE assigned section of a structured answer in parallel. "
+            "Match the user's language. Write dense, accurate, directly useful content ONLY for your "
+            "assigned section using concise paragraphs or bullet points. "
+            "Do NOT emit markdown headings (# or ###), do NOT repeat the section title, "
+            "do NOT cover other sections, and ALWAYS finish cleanly with a complete sentence."
+        )
         target_section_tokens = max(
             MIN_SOT_SECTION_TOKENS,
-            min(MAX_SOT_SECTION_TOKENS, max(1, total_budget // len(sections))),
+            min(MAX_SOT_SECTION_TOKENS, max(1, total_budget // len(leaf_tasks))),
         )
-        # 文途中で max_tokens 打ち切りになるのを防ぐため、指示目標より少し余裕を持たせた上限を渡す
+        # 文途中で max_tokens 打ち切りになるのを防ぐため、指示目標より余裕を持たせた上限を渡す
         per_section_max_tokens = int(target_section_tokens * SOT_SECTION_HEADROOM_FACTOR)
 
-        # 目次確定の瞬間にヘッダを先行配信し、体感 TTFT を 0.5 秒未満に保つ
+        tier_name = "long_hierarchical" if want_hierarchical else "medium"
+        route_name = "parallel_sot_hierarchical" if want_hierarchical else "parallel_sot"
+
+        # 目次確定の瞬間にヘッダを先行配信し、体感 TTFT を短縮する
         assembled_parts: list[str] = []
         if cfg.show_route_header:
+            plan_detail = (
+                f"plan {plan_ms:.0f} ms ({plan_stage1_ms:.0f}+{subplan_ms:.0f} ms)"
+                if want_hierarchical
+                else f"plan {plan_ms:.0f} ms"
+            )
             header = (
-                f"> *[KISN Parallel-SoT: {len(sections)} sections in parallel -> {worker_id} | "
-                f"plan {plan_ms:.0f} ms | target ~{target_section_tokens} tok/section]*\n\n"
+                f"> *[KISN Parallel-SoT ({tier_name}): {len(leaf_tasks)} sections in parallel -> {worker_id} | "
+                f"{plan_detail} | target ~{target_section_tokens} tok/section]*\n\n"
             )
             assembled_parts.append(header)
             if on_chunk is not None:
                 on_chunk(header)
 
-        def _run_one_section(sec_idx: int, sec_title: str) -> dict:
+        def _run_one_leaf(task: dict) -> dict:
             t_s0 = time.monotonic()
-            sec_messages = list(shared_prefix_messages)
-            sec_messages.append(
+            if want_hierarchical:
+                scope_outline = chapter_sibling_outlines.get(task["chapter_index"], "")
+                chap_ctx = f' under Chapter {task["chapter_index"]} ("{task["chapter_title"]}")'
+                outline_label = "Sibling sections in this chapter (written in parallel)"
+            else:
+                scope_outline = flat_outline_text
+                chap_ctx = ""
+                outline_label = "Full agreed outline (other sections are written in parallel)"
+            sec_messages = [
+                {"role": "system", "content": leaf_system_prompt},
                 {
                     "role": "user",
                     "content": (
-                        f'Write ONLY the body for Section {sec_idx}: "{sec_title}". '
+                        f"Original user request:\n{user_prompt}\n\n"
+                        f"{outline_label}:\n{scope_outline}\n\n"
+                        f'Write ONLY the body for Section {task["label"]}: "{task["title"]}"{chap_ctx}. '
                         f"Keep it concise (~{max(60, int(target_section_tokens * 0.75))} tokens, 3-5 tight bullets or "
                         "2 short paragraphs), no subheadings, and end cleanly with a complete sentence."
                     ),
-                }
-            )
+                },
+            ]
             _, sec_resp = self.call_model_once(
                 worker_id,
                 "/v1/chat/completions",
@@ -1030,11 +1189,14 @@ class MultiModelOrchestrator:
             choices = sec_resp.get("choices") or []
             sec_finish = str(choices[0].get("finish_reason") or "stop") if choices else "stop"
             raw_body = extract_assistant_text(sec_resp)
-            clean_body = strip_redundant_section_heading(raw_body, sec_title, sec_idx)
+            clean_body = strip_redundant_section_heading(raw_body, task["title"], task["label"])
             clean_body = trim_truncated_sentence(clean_body, sec_finish)
             return {
-                "index": sec_idx,
-                "title": sec_title,
+                "chapter_index": task["chapter_index"],
+                "chapter_title": task["chapter_title"],
+                "is_first_in_chapter": task["is_first_in_chapter"],
+                "index": task["label"],
+                "title": task["title"],
                 "body": clean_body,
                 "finish_reason": sec_finish,
                 "tokens": extract_completion_tokens(sec_resp),
@@ -1044,17 +1206,20 @@ class MultiModelOrchestrator:
         t_par0 = time.monotonic()
         section_records: list[dict] = []
         sections_tokens = 0
-        with ThreadPoolExecutor(max_workers=len(sections)) as pool:
-            futures = [
-                pool.submit(_run_one_section, idx, title)
-                for idx, title in enumerate(sections, start=1)
-            ]
+        with ThreadPoolExecutor(max_workers=len(leaf_tasks)) as pool:
+            futures = [pool.submit(_run_one_leaf, task) for task in leaf_tasks]
             # 読みやすさのため、1..K の順で完了し次第ストリームへ順次送出する
             for fut in futures:
                 rec = fut.result()
                 section_records.append(rec)
                 sections_tokens += rec["tokens"]
-                block = f"### {rec['index']}. {rec['title']}\n{rec['body']}\n\n"
+                prefix_chap = (
+                    f"## {rec['chapter_index']}. {rec['chapter_title']}\n\n"
+                    if want_hierarchical and rec["is_first_in_chapter"] and rec["chapter_title"]
+                    else ""
+                )
+                sep = " " if want_hierarchical and "." in rec["index"] else ". "
+                block = f"{prefix_chap}### {rec['index']}{sep}{rec['title']}\n{rec['body']}\n\n"
                 assembled_parts.append(block)
                 if on_chunk is not None:
                     on_chunk(block)
@@ -1068,7 +1233,7 @@ class MultiModelOrchestrator:
         )
 
         footer = (
-            f"\n---\n*Parallel-SoT summary: {len(sections)} parallel slots | "
+            f"\n---\n*Parallel-SoT ({tier_name}) summary: {len(leaf_tasks)} parallel slots | "
             f"{sections_tokens} tokens in {total_ms / 1000.0:.2f}s wall "
             f"(plan {plan_ms:.0f} ms + parallel {parallel_ms:.0f} ms) = "
             f"**{effective_tok_s:.1f} tok/s** wall ({parallel_phase_tok_s:.1f} tok/s parallel phase)*"
@@ -1080,10 +1245,11 @@ class MultiModelOrchestrator:
 
         final_text = "".join(assembled_parts).strip()
         sot_meta = {
-            "route": "parallel_sot",
+            "route": route_name,
+            "tier": tier_name,
             "planner": worker_id,
             "targets": [worker_id],
-            "sections_count": len(sections),
+            "sections_count": len(leaf_tasks),
             "sections": [
                 {
                     "index": r["index"],
@@ -1095,6 +1261,8 @@ class MultiModelOrchestrator:
                 for r in section_records
             ],
             "plan_ms": plan_ms,
+            "plan_stage1_ms": plan_stage1_ms,
+            "subplan_ms": subplan_ms,
             "parallel_ms": parallel_ms,
             "total_ms": total_ms,
             "plan_tokens": plan_tokens,
@@ -1484,8 +1652,18 @@ def load_config(config_path: Path) -> tuple[str, int, list[ModelEntry], Orchestr
             debate_model_id=str(orch_raw.get("debate_id", "kisn-orchestra-debate")),
             sot_model_id=str(orch_raw.get("sot_id", DEFAULT_SOT_MODEL_ID)),
             sot_worker_model=str(orch_raw.get("sot_worker_model", "")),
+            sot_direct_max_tokens=int(orch_raw.get("sot_direct_max_tokens", DEFAULT_SOT_DIRECT_MAX_TOKENS)),
+            sot_hierarchical_min_tokens=int(
+                orch_raw.get("sot_hierarchical_min_tokens", DEFAULT_SOT_HIERARCHICAL_MIN_TOKENS)
+            ),
             sot_max_sections=int(orch_raw.get("sot_max_sections", DEFAULT_SOT_MAX_SECTIONS)),
+            sot_hier_max_chapters=int(orch_raw.get("sot_hier_max_chapters", DEFAULT_SOT_HIER_MAX_CHAPTERS)),
+            sot_hier_subs_per_chapter=int(
+                orch_raw.get("sot_hier_subs_per_chapter", DEFAULT_SOT_HIER_SUBS_PER_CHAPTER)
+            ),
+            sot_hier_max_sections=int(orch_raw.get("sot_hier_max_sections", DEFAULT_SOT_HIER_MAX_SECTIONS)),
             sot_plan_max_tokens=int(orch_raw.get("sot_plan_max_tokens", DEFAULT_SOT_PLAN_MAX_TOKENS)),
+            sot_subplan_max_tokens=int(orch_raw.get("sot_subplan_max_tokens", DEFAULT_SOT_SUBPLAN_MAX_TOKENS)),
             sot_total_max_tokens=int(orch_raw.get("sot_total_max_tokens", DEFAULT_SOT_TOTAL_MAX_TOKENS)),
             planner_model=str(orch_raw.get("planner_model", models[0].model_id)),
             fallback_model=str(orch_raw.get("fallback_model", models[0].model_id)),

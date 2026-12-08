@@ -556,7 +556,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
       </div>
     </div>
     <div class="presets">
-      <button class="preset-btn" onclick="sendPresetWithModel('kisn-parallel-sot','ローカルLLM推論における Pipeline Parallelism、Tensor Parallelism、Sparse MoE Expert拡散、Speculative Decoding (MTP)、Skeleton-of-Thought並列生成の違いと使い分けを日本語で詳しく解説してください。')">⚡ 並列SoT爆速解説 (V100x7)</button>
+      <button class="preset-btn" onclick="sendPresetWithModel('kisn-parallel-sot','ローカルLLM推論における Pipeline Parallelism、Tensor Parallelism、Sparse MoE Expert拡散、Speculative Decoding (MTP)、Skeleton-of-Thought並列生成の違いと使い分けを日本語で詳しく解説してください。', 1024)">⚡ 並列SoT解説 (1K)</button>
+      <button class="preset-btn" onclick="sendPresetWithModel('kisn-parallel-sot','オンプレミス異種マルチGPU（V100/3090）と単一UMAワークステーション（GB10 NVMeストリーミング）で500B級MoE LLMを実用運用するための完全技術設計書を、ハードウェア設計・メモリ階層・CUDAカーネル・並列推論・監視運用・障害対策の観点で日本語で詳細に作成してください。', 4096)">🚀 長文24並列レポート (4K)</button>
       <button class="preset-btn" onclick="sendPresetWithModel('kisn-orchestra-debate','65歳男性、心房細動でワルファリン内服中（INR 2.5）。通常の歯科抜歯を予定している場合、継続すべきか中止すべきか根拠と注意点を簡潔に答えてください。')">圧縮議論（ワルファリン抜歯）</button>
       <button class="preset-btn" onclick="sendPresetWithModel('LingSante-3.1-flash-MXFP4','A 58-year-old male presents with crushing substernal chest pain radiating to the left arm and diaphoresis. List immediate first-line diagnostic and management steps concisely.')">560B 臨床推論 (EN)</button>
       <button class="preset-btn" onclick="sendPresetWithModel('kisn-orchestra-auto','Translate \"compressed multi-model orchestration\" to Japanese concisely.')">Auto Fast（翻訳）</button>
@@ -683,9 +684,11 @@ function sendPreset(text) {
   document.getElementById('promptInput').value = text;
   sendMessage(text);
 }
-function sendPresetWithModel(modelId, text) {
+function sendPresetWithModel(modelId, text, maxTok) {
   const sel = document.getElementById('modelSelect');
   if (sel) sel.value = modelId;
+  const tokSel = document.getElementById('maxTokSelect');
+  if (tokSel && maxTok) tokSel.value = String(maxTok);
   sendPreset(text);
 }
 function onSubmit(e) {
