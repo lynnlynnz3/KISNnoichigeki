@@ -6,7 +6,14 @@
 
 > **📄 Technical Paper (16-page Preprint PDF):** **[`paper/KISNnoichigeki.pdf`](paper/KISNnoichigeki.pdf)** &nbsp;|&nbsp; **LaTeX Source:** [`paper/latex/`](paper/latex/) &nbsp;|&nbsp; **Single-GB10 Bench:** [`benchmarks/gb10-qwen4-35b/`](benchmarks/gb10-qwen4-35b/README.md) &nbsp;|&nbsp; **Multi-V100 Bench:** [`benchmarks/multi-v100-qwen4-35b/`](benchmarks/multi-v100-qwen4-35b/README.md) ([🇯🇵](benchmarks/multi-v100-qwen4-35b/README_JA.md))
 
+![KISNnoichigeki Verified All-Platform Benchmark Overview](docs/KISNnoichigeki_Benchmark_Overview.png)
+
+<details>
+<summary><b>🖼️ View Architecture Poster (KISNnoichigeki v2 Multi-Model & Narrow-Interconnect Overview)</b></summary>
+
 ![KISNnoichigeki v2 Architecture Poster](docs/KISNnoichigeki_v2_Poster.jpg)
+
+</details>
 
 ---
 
@@ -40,7 +47,7 @@ All runs pass explicit quality gates (`temp=0`, unseen math/reasoning/JP-EN chec
 
 | Case Study | Model & Precision | Hardware | Verified Headline Speed | Quality / Safety |
 |---|---|---|---|---|
-| **1. Single-Node UMA NVMe (`R846a`)** | 510B `DeepSeek-V4.1-Flash` (8 KB MXFP4-down) | 1× NVIDIA GB10 (117 GiB UMA, 1 TB NVMe) | **14.59 tok/s avg / 16.63 peak** (70–80% roofline) | **9/9** exact, `Swap = 0 B` |
+| **1. Single-Node UMA NVMe (`R846a` / `R859c`)** | 510B `DeepSeek-V4.1-Flash` (8 KB MXFP4-down + DSpark Spec) | 1× NVIDIA GB10 (117 GiB UMA, 1 TB NVMe) | **14.59 AR avg / 16.63 peak** · **`R859c`: 15.16 EN avg / 18.56 peak** | **9/9** exact, `99.3%` Graph replay, `Swap = 0 B` |
 | **2. Discrete 3-Tier NVMe (`R851c`)** | 510B `DeepSeek-V4.1-Flash` (**Lossless FP8-down** 12 KB) | 2× RTX 3090 + 128 GiB DDR4 + 2× NVMe RAID0 | **15.77 tok/s avg / 18.58 peak** (`85.3%` hit) | **9/9** exact, **12/12** stop |
 | **3. Heterogeneous Multi-GPU (`R781e`/`R850b`)** | 510B `DeepSeek-V4.1-Flash` (`int4` SVD Cold Unit-MoE) | 2× RTX 3090 + 9× V100 (PCIe Gen3 x4) + DRAM | **20.05–25.05 tok/s** `B=1` · **61.64–66.54** conc | **PASS** (`~10 KB/tok` P2P) |
 | **4. 560B + Multi-Model Debate (`R853`/`R854`)** | 560B `LingSante-3.1-flash` ↔ 35B `Qwen4` (`KISN-CS`) | 1× GB10 (56 GB Elastic Arena) ↔ Quiet V100s | **5.88–6.64 avg / 7.24 peak** (560B) · **`1.91×` (`2.35×` max) KISN-CS** | `68.5%` Prefix-KV reuse, `Swap = 0 B` |
@@ -59,7 +66,7 @@ Start with **[`docs/CORE_TECHNOLOGY.md`](docs/CORE_TECHNOLOGY.md)** for the core
 - [`docs/KISNnoichigeki_v2_Poster.jpg`](docs/KISNnoichigeki_v2_Poster.jpg) & [`docs/KISNnoichigeki_Poster.png`](docs/KISNnoichigeki_Poster.png) — 1-page visual architecture & benchmark posters (v2 multi-model orchestration + v1 single-node breakdown).
 - [`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md) & [`docs/REPRODUCTION_GB10.md`](docs/REPRODUCTION_GB10.md) — Codebase map, glossary, unit tests, and GB10 reproduction steps.
 - [`paper/KISNnoichigeki.pdf`](paper/KISNnoichigeki.pdf), [`paper/latex/`](paper/latex/) & [`paper/KISNnoichigeki_Paper.md`](paper/KISNnoichigeki_Paper.md) — Full 16-page technical preprint PDF, reproducible LaTeX source (`main.tex`, `references.bib`, vector PDF figures), and Japanese/English Markdown edition.
-- [`patches/gb10/`](patches/gb10/) — Single-node UMA streaming patch chain (`R819`–`R845`, 8 KB repacker, `unit_gpu_r845.cu`, standalone CUDA unit test `test_down_mxfp4_r844.cu`).
+- [`patches/gb10/`](patches/gb10/) — Single-node UMA streaming patch chain (`R819`–`R845` + `R859` Multi-Slot Segmented CUDA Graph `apply_segment_graph_r859.py`, `unit_gpu_r859.cu` with `SPEC_DECAY` & Batch-Union, and standalone CUDA tests `test_down_mxfp4_r844.cu` / `test_batch_union_r859.cu`).
 - [`patches/v2_discrete/`](patches/v2_discrete/) — Discrete-GPU 3-tier NVMe streaming engine (`R851c`: 12 KB lossless FP8-down pack builder, `unit_gpu_r851.cu`, 3-in-1 CUDA unit test `test_unit_gpu_v2_r851.cu`, 12Q harness `run_quality_r851.py`).
 - [`patches/multimodel/`](patches/multimodel/) — Multi-model orchestration & 560B streaming (`kisn_elastic_arena.cuh`, `apply_elastic_multimodel_r854.py`, `bailingmoe3` 560B `R853` builder/patcher, `kisn_multimodel_router.py` with `KISN-CS` debate + 3-tier length-adaptive `kisn-parallel-sot` + 10 s SSE keep-alive, `kisn_dp_load_balancer.py` for multi-replica Data-Parallel serving, `test_kisn_multimodel_router.py`, and sample config).
 - [`patches/multi_gpu/`](patches/multi_gpu/) — Heterogeneous multi-GPU + DRAM patch set (`R777`, `R817`, `R850` `int4`-sketch VRAM + DRAM cold Unit-MoE, standalone unit test `test_unit_moe_int4_r850.cu`, dual-GPU preload).
