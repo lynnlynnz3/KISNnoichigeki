@@ -15,7 +15,9 @@ To keep architecture design, external attributions, and experimental data cleanl
 | Page | Contents / 内容 |
 |---|---|
 | **[`docs/CORE_TECHNOLOGY.md`](docs/CORE_TECHNOLOGY.md)** | **Original Core Technologies vs. Adopted Foundations** — Explicit separation of KISNnoichigeki's own kernel/system designs (8 KB/12 KB unit DMA, SVD sketch, Segmented CUDA Graphs, Elastic Arena, `KISN-CS`, 3-tier Tree-SoT + DP) vs. upstream open-source & literature (`llama.cpp`, `io_uring`, GCLOCK, MTP, Skeleton-of-Thought, OCP MXFP4/FP8). |
-| **[`docs/CASE_STUDIES_AND_BENCHMARKS.md`](docs/CASE_STUDIES_AND_BENCHMARKS.md)** | **Case Studies, Full Benchmarks & Negative Ablations** — End-to-end verified measurements across 6 hardware/model setups (GB10 510B DeepSeek-V4.1, 2× RTX 3090 lossless FP8-down, 11-GPU heterogeneous PC, 560B LingSante-3.1, Quiet V100 3-Replica DP `304.5 tok/s`, Single-GB10 Qwen4 `324.9 tok/s` C=16, plus negative ablations `R847`–`R856`). |
+| **[`docs/CASE_STUDIES_AND_BENCHMARKS.md`](docs/CASE_STUDIES_AND_BENCHMARKS.md)** | **Case Studies, Full Benchmarks & Negative Ablations** — End-to-end verified measurements across 6 hardware/model setups (GB10 510B DeepSeek-V4.1, 2× RTX 3090 lossless FP8-down, 11-GPU heterogeneous PC, 560B LingSante-3.1, Quiet V100 3-Replica DP `304.5 tok/s`, Single-GB10 Qwen4 `ALL4BIT` `100.1 tok/s` `B=1` / `421.7 tok/s` `C=32`, plus negative ablations `R847`–`R856`). |
+| **[`benchmarks/gb10-qwen4-35b/`](benchmarks/gb10-qwen4-35b/README.md)** | **Turnkey Single-GB10 (DGX Spark) Package** — 1-command CUDA 13.2 `SM_121a` build, `ALL4BIT` (`4.37 bpw`) quantizer, and reproducible benchmark (`100.1 tok/s` `B=1`, `110.1` Code, **`421.7 tok/s`** `C=32`, `Swap = 0 B`). |
+| **[`benchmarks/multi-v100-qwen4-35b/`](benchmarks/multi-v100-qwen4-35b/README.md)** | **Turnkey Multi-V100 (16 GB / 32 GB) Package** — 1-command Volta `SM_70` build, 3/4-replica Data-Parallel launcher, and benchmark (`105.7 tok/s` `B=1` on 2× V100, **`304.5 tok/s`** 1-user 3-Replica Tree-SoT, **`747.6 tok/s`** `C=128`). |
 | **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** | Newcomer-friendly codebase map, glossary, data-flow diagrams, and unit-test commands. |
 | **[`docs/REPRODUCTION_GB10.md`](docs/REPRODUCTION_GB10.md)** | Step-by-step GB10 build, 8 KB MXFP4-down repacking, benchmarking, and Open WebUI setup. |
 | **[`paper/KISNnoichigeki_Paper.md`](paper/KISNnoichigeki_Paper.md)** | Full technical paper (Japanese + English Abstract, `nsys` roofline, narrow-interconnect multi-GPU analysis, related work). |
@@ -41,7 +43,7 @@ All runs pass explicit quality gates (`temp=0`, unseen math/reasoning/JP-EN chec
 | **3. Heterogeneous Multi-GPU (`R781e`/`R850b`)** | 510B `DeepSeek-V4.1-Flash` (`int4` SVD Cold Unit-MoE) | 2× RTX 3090 + 9× V100 (PCIe Gen3 x4) + DRAM | **20.05–25.05 tok/s** `B=1` · **61.64–66.54** conc | **PASS** (`~10 KB/tok` P2P) |
 | **4. 560B + Multi-Model Debate (`R853`/`R854`)** | 560B `LingSante-3.1-flash` ↔ 35B `Qwen4` (`KISN-CS`) | 1× GB10 (56 GB Elastic Arena) ↔ Quiet V100s | **5.88–6.64 avg / 7.24 peak** (560B) · **`1.91×` (`2.35×` max) KISN-CS** | `68.5%` Prefix-KV reuse, `Swap = 0 B` |
 | **5. Quiet V100 3-Replica DP + Tree-SoT (`R857`/`v2.3`)** | 35B `Qwen4-35B-A3B` (`MXFP4_MOE + MTP-Q8`) | 6× Quiet V100 (`3 × 2× V100` DP, zero 3090s) | **`105.7 tok/s`** `B=1` · **`272–304.5 tok/s`** 1-user SoT · **`747.6`** `C=128` | `5,043 tok` in `16.8 s`, `15/16` EOS |
-| **6. Single-GB10 `SM_121a` (`R858`)** | 35B `Qwen4-35B-A3B` (`MXFP4_SPEED`, `output=Q4_K`) | 1× NVIDIA GB10 (`CUDA 13.2 SM_121a`) | **81.72 tok/s** `B=1` (JP **85.5**) · **237.9** `C=8` · **324.9** `C=16` | `391` / `水` / GSM8K PASS |
+| **6. Single-GB10 `SM_121a` (`R858`)** | 35B `Qwen4-35B-A3B` (`ALL4BIT`, `4.37 bpw`) | 1× NVIDIA GB10 (`CUDA 13.2 SM_121a`) | **100.1 tok/s** `B=1` (**110.1** Code) · **252.5** `C=8` · **421.7** `C=32` | `391` / `水` / GSM8K PASS, `Swap = 0 B` |
 
 ---
 
@@ -49,6 +51,7 @@ All runs pass explicit quality gates (`temp=0`, unseen math/reasoning/JP-EN chec
 
 Start with **[`docs/CORE_TECHNOLOGY.md`](docs/CORE_TECHNOLOGY.md)** for the core-vs-adopted breakdown and **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** for the reading order.
 
+- [`benchmarks/gb10-qwen4-35b/`](benchmarks/gb10-qwen4-35b/README.md) & [`benchmarks/multi-v100-qwen4-35b/`](benchmarks/multi-v100-qwen4-35b/README.md) — Standalone turnkey build, quantize, launch, and reproducible benchmark packages for Single-GB10 (`SM_121a`) and Multi-V100 (`SM_70`, 16 GB / 32 GB) users.
 - [`docs/CORE_TECHNOLOGY.md`](docs/CORE_TECHNOLOGY.md) — Explicit breakdown of KISNnoichigeki original core technologies vs. adopted upstream foundations.
 - [`docs/CASE_STUDIES_AND_BENCHMARKS.md`](docs/CASE_STUDIES_AND_BENCHMARKS.md) — All 6 verified hardware case studies, tables, and negative ablation records.
 - [`docs/KISNnoichigeki_v2_Poster.jpg`](docs/KISNnoichigeki_v2_Poster.jpg) & [`docs/KISNnoichigeki_Poster.png`](docs/KISNnoichigeki_Poster.png) — 1-page visual architecture & benchmark posters (v2 multi-model orchestration + v1 single-node breakdown).

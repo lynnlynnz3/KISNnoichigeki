@@ -104,22 +104,25 @@ All results below are end-to-end measurements recorded with explicit correctness
 
 ---
 
-## Case Study 6: Single-Node NVIDIA GB10 (`SM_121a`, CUDA 13.2) — `Qwen4-35B-A3B-MXFP4_SPEED` (`R858`)
+## Case Study 6: Single-Node NVIDIA GB10 (`SM_121a`, CUDA 13.2) — `Qwen4-35B-A3B` (`R858`)
 
-**Hardware**: Single Lenovo ThinkStation PGX (NVIDIA GB10, `SM_121a`, 117 GiB LPDDR5X @ 273 GB/s, `Swap = 0 B`, staged in `/dev/shm` with zero SSD writes).  
-**Model**: `Qwen4-35B-A3B-MXFP4_SPEED.gguf` (`30 GiB`: MoE `MXFP4`, `output.weight` & `attn_output.weight` `Q4_K`, CPU PLE `Q4_0`) + `mtp-Qwen4-35B-A3B-MXFP4_SPEED.gguf` (`1,017 MiB`).  
+**Turnkey Reproduction Package**: [`benchmarks/gb10-qwen4-35b/README.md`](../benchmarks/gb10-qwen4-35b/README.md)  
+**Hardware**: Single Lenovo ThinkStation PGX (NVIDIA GB10, `SM_121a`, 117 GiB LPDDR5X @ 273 GB/s, `Swap = 0.0 GiB`).  
 **Quality Gate**: Every configuration verified **PASS** on `17*23=391`, `water→水`, and GSM8K (`$18`).
 
-| Configuration | Single-Stream (`B=1`) Avg | EN / Code / JP | Multi-Stream Aggregate | Notes |
-|---|---:|---|---:|---|
-| Pure AR (`gb10_ar`) | **63.07 tok/s** | 62.4 / 63.3 / 63.6 | — | `graphs reused = 856` (`2.0×` vs stock vLLM FP8 ~31.4) |
-| MTP `n_max=3` (`output=Q8_0`) | 71.67 tok/s | 68.1 / 73.1 / 73.8 | — | `output.weight` reads `515 MiB × 4` per step |
-| **MTP `n_max=3` (`output=Q4_K`, `MXFP4_SPEED`)** | **81.72 tok/s** | **75.8 / 83.9 / 85.5** | — | **`+14.0%` speedup from `output=Q4_K`** at identical acc (`0.45`) |
-| MTP `n_max=4` / `n_max=5` | 74.48 / 67.74 tok/s | 66.4–59.9 / 78.4–71.0 | — | Geometric acceptance decay past `n_max=3` |
-| **Multi-Stream `C=8`** | — | — | **237.86 tok/s** | `1,024 tok` in `4.31 s`, `graphs reused = 213` |
-| **🏆 Multi-Stream `C=16`** | — | — | **324.85 tok/s** | **`2,048 tok` in `6.30 s`** (`+41–50%` over typical 200–230 tok/s single-GB10 baselines) |
+| Configuration | Quantization | Single-Stream (`B=1`) Avg | EN / Code / JP | Multi-Stream Aggregate | Notes |
+|---|---|---:|---|---:|---|
+| Pure AR (`MXFP4_SPEED`) | MoE `MXFP4` + Dense `Q8_0` + `output=Q4_K` | 63.07 tok/s | 62.4 / 63.3 / 63.6 | — | `Q8_0` DeltaNet/HC/Attn still read `~1.9 GiB/tok` |
+| MTP `n=3` (`MXFP4_SPEED`) | MoE `MXFP4` + Dense `Q8_0` + `output=Q4_K` | 81.72 tok/s | 75.8 / 83.9 / 85.5 | — | `+14.0%` over `output=Q8_0` (`71.67 tok/s`) |
+| **Pure AR (`ALL4BIT`)** | **MoE `MXFP4` + All Dense/SSM/HC/Output `Q4_K` (`4.37 bpw`)** | **79.28 tok/s** | 79.3 / 79.1 / 79.4 | — | **`+25.7%`** AR speedup vs `MXFP4_SPEED` (`graphs reused = 868`) |
+| **`MTP n=1` (`ALL4BIT`)** | **`ALL4BIT` + `MTP 4.41 bpw`** | **99.60 tok/s** | 96.3 / **101.5** / **101.0** | — | `77–87%` acceptance (`mean len = 1.77–1.87`) |
+| **🏆 `MTP n=2` (`ALL4BIT`)** | **`ALL4BIT` + `MTP 4.41 bpw`** | **100.07 tok/s** | 95.9 / **110.1** / 94.2 | — | **`>100 tok/s` `B=1` in pure `llama.cpp`**, `48–68%` acc |
+| `MTP n=3` / `n=4` (`ALL4BIT`) | `ALL4BIT` + `MTP 4.41 bpw` | 90.54 / 84.37 tok/s | 85.1–79.4 / 104.4–95.1 | — | Expert fan-out + decay makes `n=2` the GB10 optimum |
+| `C=4` / `C=8` (`ALL4BIT`) | `ALL4BIT` (`4.37 bpw`) | — | — | **172.11** / **252.46 tok/s** | `C=4` beats typical Q8 4-stream (~98.6) by `+75%` |
+| `C=16` (`ALL4BIT`) | `ALL4BIT` (`4.37 bpw`) | — | — | **333.90 tok/s** | `2,048 tok` in `6.13 s` |
+| **🏆 `C=32` (`ALL4BIT`)** | **`ALL4BIT` (`4.37 bpw`)** | — | — | **421.65 tok/s** | **`4,096 tok` in `9.71 s`** (`+83%` over 230 tok/s single-GB10 reports) |
 
-> **Diagnosis (`B=1` vs. Custom NVFP4 Engines)**: On 1× GB10 (273 GB/s), `C=16` reaches `324.85 tok/s` cleanly inside `llama.cpp` `SM_121a`. For `B=1` single-stream, `llama.cpp` `MXFP4_SPEED` (`81.72 tok/s`) still keeps `attn_q`, `ssm_*`, `hc_*`, and `shexp` in `Q8_0` and does not yet use native Blackwell `tcgen05` W4A4 fused kernels (which specialized NVFP4 engines use to reach `124–136 tok/s` single-stream).
+> **Diagnosis (`B=1` vs. Custom NVFP4 Engines)**: Quantizing all DeltaNet/HC/Attention linear weights to `Q4_K` (`ALL4BIT`, `4.37 bpw` — matching NVFP4 `4.50 bpw`) boosted `llama.cpp` `SM_121a` single-stream to **`100.07 tok/s` (`110.1` Code)** and `C=32` to **`421.65 tok/s`**. Specialized Blackwell W4A4 NVFP4 engines (e.g., Infernix `124–136 tok/s` `B=1`) remain ~20–35% faster on `B=1` because `llama.cpp` does not yet use fused native Blackwell `tcgen05` W4A4 kernels for `qwen4exp`.
 
 ---
 
