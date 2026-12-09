@@ -1,6 +1,6 @@
 # Single DGX Spark (GB10) Standalone Setup & Benchmarks — 510B `DeepSeek-V4.1-Flash-1017` × KISNnoichigeki V5 (Zero RoCE / Zero 2nd PC)
 
-> **Navigation:** **[⬆️ Top (`README`)](../README.md)** · **[V5 Full Benchmark Report](versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · **[GB10 R846a Build & Repack Guide](REPRODUCTION_GB10.md)**
+> **Navigation:** **[⬆️ Top (`README`)](../README.md)** · **[🆕 Mac MLX + DGX Spark & `SM_121a` MXFP4 PTX (`R861`)](MAC_MLX_PLUS_DGX_SPARK_AND_SM121_MXFP4_PTX.md)** · **[V5 Full Benchmark Report](versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · **[GB10 R846a Build & Repack Guide](REPRODUCTION_GB10.md)**
 
 Run **510B `DeepSeek-V4.1-Flash-1017` (341 GiB 4-bit MXFP4)** + a **local fast drafter (`Qwen4-35B-A3B ALL_MXFP4 + DFlash2 Q8_0`)** — and optionally a **3rd vision model (`Jev-Vision-V9` 4-bit NF4 for raw-screen + USB HID automation)** — **simultaneously on ONE single NVIDIA DGX Spark (GB10, 117 GiB UMA, 1 TB NVMe)** with **ZERO RoCE, ZERO second server, ZERO cloud API, and `Swap = 0 B`**.
 

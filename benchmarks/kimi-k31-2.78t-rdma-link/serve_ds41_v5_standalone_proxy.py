@@ -92,7 +92,7 @@ def pick_critical_wrinkle_v51(wrinkles: list[dict[str, Any]]) -> dict[str, Any] 
 
 def post_local_drafter(drafter_url: str, messages: list[dict[str, str]], max_tokens: int) -> tuple[str, float]:
     payload = {
-        "model": "local-drafter",
+        "model": os.environ.get("KISN_DRAFTER_MODEL", "local-drafter"),
         "messages": messages,
         "temperature": 0.0,
         "max_tokens": max_tokens,
