@@ -27,6 +27,8 @@
 
 → Full single-user V5 report (510B DS41 + 2.78T Kimi `10.22 tok/s` + honest caveats): **[`docs/versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md`](docs/versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · **[`docs/versions/V5_2.78T_CROSSWORD_B512.md`](docs/versions/V5_2.78T_CROSSWORD_B512.md)**
 
+![DeepSeek-V4.1-Flash-1017 Community Speed Comparison vs. KISNnoichigeki V1-V5](docs/KISNnoichigeki_DS41_Community_Comparison.png)
+
 ---
 
 ## 📚 Version Pages (`V5 → V1`) / バージョン別ページ一覧

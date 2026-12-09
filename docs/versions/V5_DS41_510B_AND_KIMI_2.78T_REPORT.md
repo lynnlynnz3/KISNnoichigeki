@@ -4,6 +4,8 @@
 
 **All measurements below are single-user (`B = 1` chat, NOT multi-user batching) on a single NVIDIA GB10 / DGX Spark (`117 GiB` UMA, `Swap = 0 B`), with 100% of every answer token verified through all layers of the target frontier model (no Oracle / local-routing average).**
 
+![DeepSeek-V4.1-Flash-1017 Community Speed Comparison vs. KISNnoichigeki V1-V5](../KISNnoichigeki_DS41_Community_Comparison.png)
+
 ---
 
 ## 1. Executive Summary (Single-User Chat, `Swap = 0 B`)
