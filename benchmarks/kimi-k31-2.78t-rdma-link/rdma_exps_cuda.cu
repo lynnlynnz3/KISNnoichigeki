@@ -46,6 +46,12 @@ constexpr uint8_t kMaxSupportedGclockRef = 15;
 // Prefill スキャン耐性のトークン数しきい値。0 は無効（従来通り）。
 // n_tokens >= prefill_scan_tokens のとき、新規 miss を ref=0 で挿入して decode の hot expert 追い出しを防ぐ。
 constexpr int64_t kDefaultPrefillScanTokens = 0;
+// V5 B128/B512 並列クロスワード用: 1 層あたりの Tier-1 常駐ホット expert 上限（0 は無効）。
+// 大規模バッチ (n_tokens >= 16) で上位 K 件だけ ref=gclock_max_ref で保護し、残り cold tail を ref=0 にして
+// プール全体の循環スキャン追い出し (0% hit) を防ぐ。
+constexpr int32_t kDefaultCrosswordHotPerLayer = 0;
+constexpr int64_t kCrosswordMinBatchTokens = 16;
+constexpr size_t kCrosswordScratchSafetySlots = 2;
 constexpr size_t kStagingBytes = 256ULL * 1024ULL * 1024ULL;
 constexpr size_t kInitialMappedIdsCap = 65536;
 
@@ -139,6 +145,7 @@ struct CachePool {
     std::vector<uint64_t> slot_pin_epoch;
     std::unordered_map<uint64_t, int32_t> key_to_slot;
     size_t clock_hand = 0;
+    size_t scratch_hand = 0;
 };
 
 struct TensorLookup {
@@ -219,9 +226,10 @@ struct RdmaExpsEngine {
     size_t last_ids_nb1 = 0;
     uint32_t last_which_mask = 0;
 
-    // Opt-in Tier-1 キャッシュ保護設定 (R834 GCLOCK + Prefill スキャン耐性)
+    // Opt-in Tier-1 キャッシュ保護設定 (R834 GCLOCK + Prefill スキャン耐性 + V5 Crossword ホット保持)
     uint8_t gclock_max_ref = kDefaultGclockMaxRef;
     int64_t prefill_scan_tokens = kDefaultPrefillScanTokens;
+    int32_t crossword_hot_per_layer = kDefaultCrosswordHotPerLayer;
 
     // Telemetry
     uint64_t report_interval = kDefaultReportInterval;
@@ -597,6 +605,7 @@ struct RdmaExpsEngine {
         const char * rep_env = std::getenv("LLAMA_KIMI_RDMA_REPORT");
         const char * gclock_env = std::getenv("LLAMA_KIMI_RDMA_GCLOCK_MAX_REF");
         const char * scan_env = std::getenv("LLAMA_KIMI_RDMA_PREFILL_SCAN_TOKENS");
+        const char * cw_hot_env = std::getenv("LLAMA_KIMI_RDMA_CROSSWORD_HOT_PER_LAYER");
 
         const std::string host = (host_env && host_env[0]) ? host_env : kDefaultHost;
         const uint16_t port = (port_env && port_env[0]) ? static_cast<uint16_t>(std::atoi(port_env)) : kDefaultPort;
@@ -614,6 +623,9 @@ struct RdmaExpsEngine {
         if (scan_env && scan_env[0]) {
             prefill_scan_tokens = std::max<int64_t>(0, std::atoll(scan_env));
         }
+        if (cw_hot_env && cw_hot_env[0]) {
+            crossword_hot_per_layer = std::max<int32_t>(0, std::atoi(cw_hot_env));
+        }
 
         if (!load_manifest_and_allocate(manifest_env, cache_gb)) {
             GGML_ABORT("KIMI_RDMA: failed to load manifest / allocate GPU cache");
@@ -623,21 +635,27 @@ struct RdmaExpsEngine {
         }
         std::fprintf(
             stderr,
-            "KIMI_RDMA: cache_policy gclock_max_ref=%u prefill_scan_tokens=%lld\n",
+            "KIMI_RDMA: cache_policy gclock_max_ref=%u prefill_scan_tokens=%lld crossword_hot_per_layer=%d\n",
             static_cast<unsigned>(gclock_max_ref),
-            static_cast<long long>(prefill_scan_tokens));
+            static_cast<long long>(prefill_scan_tokens),
+            crossword_hot_per_layer);
         initialized = true;
     }
 
-    // Tier-1 GPU キャッシュから空きスロットまたは追い出し対象スロットを 1 つ確保する。
+    // 指定スロット範囲 [range_begin, range_end) から空き/追い出しスロットを 1 つ確保する。
     // 安全不変条件: slot_pin_epoch[idx] == step_epoch のスロットは現在層の演算が使用中のため絶対に追い出さない。
-    // gclock_max_ref > 1 のときは参照カウンタを 1 ずつ減算する GCLOCK (R834) として動作する。
-    int32_t allocate_or_evict_slot(CachePool & pool) {
-        const size_t n = pool.n_slots;
-        const size_t max_probes = n * (static_cast<size_t>(gclock_max_ref) + 2);
+    // V5 Crossword 分離モードでは Hot 領域 [0, hot_limit) と Cold スクラッチ環 [hot_limit, n_slots) を分離し、
+    // Cold ミスが Hot 領域の GCLOCK 参照カウンタを減算・追い出しするのを物理的に防ぐ。
+    int32_t allocate_or_evict_slot_range(CachePool & pool, size_t range_begin, size_t range_end, size_t & hand) {
+        const size_t span = range_end - range_begin;
+        GGML_ASSERT(span > 0 && range_end <= pool.n_slots);
+        if (hand < range_begin || hand >= range_end) {
+            hand = range_begin;
+        }
+        const size_t max_probes = span * (static_cast<size_t>(gclock_max_ref) + 2);
         for (size_t probes = 0; probes < max_probes; ++probes) {
-            const size_t idx = pool.clock_hand;
-            pool.clock_hand = (pool.clock_hand + 1 == n) ? 0 : (pool.clock_hand + 1);
+            const size_t idx = hand;
+            hand = (hand + 1 == range_end) ? range_begin : (hand + 1);
             if (pool.slot_pin_epoch[idx] == step_epoch) {
                 continue;
             }
@@ -652,7 +670,11 @@ struct RdmaExpsEngine {
             pool.slot_key[idx] = UINT64_MAX;
             return static_cast<int32_t>(idx);
         }
-        GGML_ABORT("KIMI_RDMA: all %zu cache slots pinned in single step", n);
+        GGML_ABORT("KIMI_RDMA: all %zu cache slots in [%zu, %zu) pinned in single step", span, range_begin, range_end);
+    }
+
+    int32_t allocate_or_evict_slot(CachePool & pool) {
+        return allocate_or_evict_slot_range(pool, 0, pool.n_slots, pool.clock_hand);
     }
 
     void fetch_misses_chunked(
@@ -835,10 +857,55 @@ struct RdmaExpsEngine {
         // prefill_scan_tokens > 0 のときは新規 miss を ref=0 で入れて decode の hot expert を保護する。
         const bool is_prefill_scan = (prefill_scan_tokens > 0) && (n_tokens >= prefill_scan_tokens);
 
+        // V5 Crossword バッチ用: プール末尾 n_layer_experts (384) 枠を専用スクラッチ環に分離し、
+        // 先頭 [0, hot_limit) に各層の上位 K ホット expert を永久保護する（Cold ミスが Hot を追い出せない構造）。
+        const size_t n_layer_experts = static_cast<size_t>(lt.m[0].ne2);
+        const bool use_crossword_hot =
+            (crossword_hot_per_layer > 0) &&
+            (n_tokens >= kCrosswordMinBatchTokens) &&
+            (pool.n_layers > 0) &&
+            (pool.n_slots > n_layer_experts);
+        const size_t hot_limit = use_crossword_hot ? (pool.n_slots - n_layer_experts) : pool.n_slots;
+        std::vector<uint8_t> cw_hot_mask;
+        if (use_crossword_hot) {
+            const size_t raw_safe_hot = hot_limit / static_cast<size_t>(pool.n_layers);
+            const size_t max_safe_hot =
+                (raw_safe_hot > 1) ? (raw_safe_hot - 1) : raw_safe_hot;
+            const size_t keep_k = std::min<size_t>(static_cast<size_t>(crossword_hot_per_layer), max_safe_hot);
+            if (keep_k > 0) {
+                std::vector<uint32_t> freq(n_layer_experts, 0);
+                for (size_t i = 0; i < total_ids; ++i) {
+                    const int32_t eid = h_ids[i];
+                    if (eid >= 0 && static_cast<size_t>(eid) < n_layer_experts) {
+                        freq[static_cast<size_t>(eid)]++;
+                    }
+                }
+                std::vector<std::pair<uint32_t, int32_t>> ranked;
+                ranked.reserve(n_layer_experts);
+                for (size_t eid = 0; eid < n_layer_experts; ++eid) {
+                    if (freq[eid] > 0) {
+                        ranked.emplace_back(freq[eid], static_cast<int32_t>(eid));
+                    }
+                }
+                const size_t top_n = std::min(keep_k, ranked.size());
+                std::partial_sort(
+                    ranked.begin(),
+                    ranked.begin() + static_cast<std::ptrdiff_t>(top_n),
+                    ranked.end(),
+                    [](const std::pair<uint32_t, int32_t> & a, const std::pair<uint32_t, int32_t> & b) {
+                        return (a.first != b.first) ? (a.first > b.first) : (a.second < b.second);
+                    });
+                cw_hot_mask.assign(n_layer_experts, 0);
+                for (size_t j = 0; j < top_n; ++j) {
+                    cw_hot_mask[static_cast<size_t>(ranked[j].second)] = 1;
+                }
+            }
+        }
+
         // First pass: pin already-cached experts so eviction cannot touch them,
         // and collect deduplicated misses.
         std::vector<int32_t> unique_misses;
-        unique_misses.reserve(std::min<size_t>(total_ids, static_cast<size_t>(lt.m[0].ne2)));
+        unique_misses.reserve(std::min<size_t>(total_ids, n_layer_experts));
 
         for (size_t i = 0; i < total_ids; ++i) {
             const int32_t exp_id = h_ids[i];
@@ -849,7 +916,13 @@ struct RdmaExpsEngine {
                 const int32_t slot = found->second;
                 if (pool.slot_pin_epoch[slot] != step_epoch) {
                     pool.slot_pin_epoch[slot] = step_epoch;
-                    if (is_prefill_scan) {
+                    if (!cw_hot_mask.empty()) {
+                        if (cw_hot_mask[static_cast<size_t>(exp_id)] != 0) {
+                            pool.slot_ref[slot] = gclock_max_ref;
+                        } else {
+                            pool.slot_ref[slot] = std::max<uint8_t>(1, pool.slot_ref[slot]);
+                        }
+                    } else if (is_prefill_scan) {
                         // Prefill hit では既存の強い参照値 (2..gclock_max_ref) を落とさず最低 1 を維持する。
                         pool.slot_ref[slot] = std::max<uint8_t>(1, pool.slot_ref[slot]);
                     } else {
@@ -871,16 +944,34 @@ struct RdmaExpsEngine {
         std::vector<std::pair<int32_t, int32_t>> misses_with_slots;
         misses_with_slots.reserve(unique_misses.size());
         for (int32_t exp_id : unique_misses) {
-            const int32_t slot = allocate_or_evict_slot(pool);
+            const bool is_cw_hot = !cw_hot_mask.empty() && (cw_hot_mask[static_cast<size_t>(exp_id)] != 0);
+            int32_t slot = -1;
+            if (!cw_hot_mask.empty()) {
+                if (is_cw_hot) {
+                    slot = allocate_or_evict_slot_range(pool, 0, hot_limit, pool.clock_hand);
+                } else {
+                    slot = allocate_or_evict_slot_range(pool, hot_limit, pool.n_slots, pool.scratch_hand);
+                }
+            } else {
+                slot = allocate_or_evict_slot(pool);
+            }
             const uint64_t key = make_expert_key(layer_id, exp_id);
             pool.slot_key[slot] = key;
-            pool.slot_ref[slot] = is_prefill_scan ? 0 : 1;
+            if (!cw_hot_mask.empty()) {
+                pool.slot_ref[slot] = is_cw_hot ? gclock_max_ref : 0;
+            } else {
+                pool.slot_ref[slot] = is_prefill_scan ? 0 : 1;
+            }
             pool.slot_pin_epoch[slot] = step_epoch;
             pool.key_to_slot[key] = slot;
             misses_with_slots.emplace_back(exp_id, slot);
             total_expert_lookups++;
             total_expert_misses++;
-            if (is_prefill_scan) {
+            if (!cw_hot_mask.empty()) {
+                if (!is_cw_hot) {
+                    total_prefill_scan_inserts++;
+                }
+            } else if (is_prefill_scan) {
                 total_prefill_scan_inserts++;
             }
         }

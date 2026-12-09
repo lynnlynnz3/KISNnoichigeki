@@ -1,30 +1,31 @@
 # KISNnoichigeki v5
 
-**2.78T `Kimi-K3.1-Pro` Parallel Crossword (`B128/B512`, `8.77 tok/s`) · Provisional Hidden Shortcuts (`仮hidden`, `-51.4%` MoE, `2.23 tok/s` pure 2.78T) · Single-GB10 NVFP4+DFlash2 (`152 tok/s`) · Single-Node 510B–560B UMA & Heterogeneous Multi-GPU**
+**Single-User `B128/B512` Parallel Crossword on 1× GB10 (`Swap = 0 B`): 510B `DeepSeek-V4.1-Flash` at `30–91 draft / 38–114 total tok/s` · 2.78T `Kimi-K3.1-Pro` at `7.86 draft / 10.22 total tok/s` (`20.4×` vs S1) & `2.23 tok/s` Pure 2.78T (`仮hidden`, `-51.4%` MoE)**
 
-*単一 GB10（117 GiB UMA, `Swap = 0 B`）＋ 100GbE RoCEv2・既存 GPU 群で、35B〜**2.78T** 級スパース MoE モデルを実用速度へ引き上げるカーネル統合推論ランタイム*
+*単一 GB10（117 GiB UMA, `Swap = 0 B`）＋ 100GbE RoCEv2・既存 GPU 群で、35B〜510B〜**2.78T** 級スパース MoE モデルを実用速度へ引き上げるカーネル統合推論ランタイム*
 
-> **🚀 Latest (V5):** **[V5: 2.78T Parallel Crossword `B128/B512` + 仮hidden Shortcuts](docs/versions/V5_2.78T_CROSSWORD_B512.md)** &nbsp;|&nbsp; **📄 2.78T Paper:** **[Markdown](paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX](paper/latex_v4/main.tex)) &nbsp;|&nbsp; **🔍 Technical Deep Dive:** **[V4/V5 Code & Novelty Analysis](docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md)** &nbsp;|&nbsp; **💻 2.78T Code:** [`benchmarks/kimi-k31-2.78t-rdma-link/`](benchmarks/kimi-k31-2.78t-rdma-link/README.md)
+> **🚀 Latest (V5):** **[🆕 V5 Full Benchmark Report (510B DS41 `114 tok/s` + 2.78T Kimi `10.2 tok/s`)](docs/versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** &nbsp;|&nbsp; **[V5 Overview](docs/versions/V5_2.78T_CROSSWORD_B512.md)** &nbsp;|&nbsp; **📄 2.78T Paper:** **[Markdown](paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX](paper/latex_v4/main.tex)) &nbsp;|&nbsp; **🔍 Technical Deep Dive:** **[V4/V5 Code & Novelty Analysis](docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md)** &nbsp;|&nbsp; **💻 Code:** [`benchmarks/kimi-k31-2.78t-rdma-link/`](benchmarks/kimi-k31-2.78t-rdma-link/README.md)
 
 ---
 
-## 🔥 V5 Headline: 2.78T `Kimi-K3.1-Pro` (592.68 GB) Verified Achievements (`Swap = 0 B`)
+## 🔥 V5 Headline: Single-User (`B=1` Chat) Verified Achievements on 1× GB10 (`Swap = 0 B`)
 
-> **No Oracle Routing Mixed In (Oracle 逃げなし):** Every number below measures **100% of tokens passing through all 92 layers of the real 2.78T `Kimi-K3.1-Pro` weights** on a single GB10 (`117 GiB UMA`, `Swap = 0 B`) + 100GbE RoCEv2 (`2× NVMe`, `~6 GB/s`). Mixed-routing averages (`V4 RoCE Oracle`) are excluded here so pure 2.78T throughput is unmistakable.
+> **No Oracle Routing Mixed In (Oracle 逃げなし・シングルチャット実測):** Every number below is **single-user (`B = 1` chat)** with **100% of answer tokens passing through all layers of the target 510B / 2.78T model**. Mixed-routing averages (`V4 RoCE Oracle`) are excluded here so pure frontier-model throughput is unmistakable.
 
-### Key 2.78T Milestones (All Tokens Through All 92 Layers)
-1. **Pure 2.78T Exact Streaming (`RDMA v4` + Tier-1 GCLOCK, no Qwen4 / no shortcut)** — `0.50 → 1.06 tok/s` (`2.1×`, `4/4` exact): `O_DIRECT` + 88 GiB prefaulted Tier-2 DRAM (`4.36–6.8 GB/s`, `7.0×` vs buffered `v3`, `95.6%` wire hidden).
-2. **Pure 2.78T Provisional Hidden Shortcuts (`仮hidden`, no Qwen4 / no Oracle)** — **`1.68 tok/s`** (`S0_mid_topk8`, `-34.2%` MoE) → **`2.23 tok/s`** (`S2_mid_topk4`, **`-51.4%` MoE**, **`-64.2%` RDMA/tok = `2.63 GB/tok`**, `Tier-1 hit 49.8%`, **5/5 PASS** incl. `537→536`). Hits **98% of the `6 GB/s` 2-NVMe roofline** (`6.0 ÷ 2.63 = 2.28 tok/s`).
-3. **Full-92-Layer 2.78T Parallel Crossword (`B128/B512`, `mid_topk=4`, NOT Oracle routing)** — **`5.98–7.06 draft / 8.50–8.77 total tok/s` (`17.5×` vs Stage 1)**: Qwen4 only supplies the initial `200–463 tok` draft board (ultra-long speculative draft), and **2.78T Kimi verifies 100% of those tokens across all 92 layers in 1 pass** (`~214 GB` amortized → **`0.46 GB/tok`**), sniper-catching math errors (`"537"→"536"`, `margin=10.96`) and JP lexical drift (`"思路"→"問題"`, `margin=9.52`).
+### Key V5 Milestones (All 100% Through All Target-Model Layers)
+1. **🆕 510B `DeepSeek-V4.1-Flash-1017` × V5 `B128/B512` Crossword (1× GB10 Local 8 KB NVMe + 72 GiB Arena)** — **Cold: `19.3–30.4` draft / `20.8–38.4` total tok/s** (`488-tok` 1-pass E2E `25.7 s` = `19.0 tok/s` E2E) · **Warm: `33.8–90.7` draft / `36.5–114.1` total tok/s** (`70.3–73.4%` Arena hit, `90.7–96.7%` valid, **`2.0×–7.5×`** vs. `R859c` AR, `Swap = 0 B`).
+2. **🆕 2.78T `Kimi-K3.1-Pro` × V5 `B128/B512` Crossword + Partitioned Tier-1 Hot/Scratch Cache (`mid_topk=4`)** — **`7.34–7.86` draft / `8.87–10.22` total tok/s (`20.4×` vs. Stage 1)**: Partitioning GB10's `40 GiB` Tier-1 GPU cache into `35.1 GiB` Hot + `384`-slot Cold Scratch Ring raised B512 Tier-1 hits from **`0.0% → 16.6%` (`-32.3 GB/pass`)**, sniper-catching `"537"→"536"` (`margin=10.96`), `"思路"→"問題"` (`margin=9.4`), and `"anything"→"lists"` (`margin=8.1`).
+3. **Pure 2.78T Provisional Hidden Shortcuts (`仮hidden`, zero Qwen4 / zero Oracle)** — **`1.68 tok/s`** (`S0_mid_topk8`, `-34.2%` MoE) → **`2.23 tok/s`** (`S2_mid_topk4`, **`-51.4%` MoE**, **`-64.2%` RDMA/tok = `2.63 GB/tok`**, `Tier-1 hit 49.8%`, **5/5 PASS**, hits **98% of the `6 GB/s` 2-NVMe roofline**).
+4. **Pure 2.78T Exact Streaming (`RDMA v4` + Tier-1 GCLOCK, zero Qwen4 / zero shortcut)** — `0.50 → 1.06 tok/s` (`2.1×`, `4/4` exact): `O_DIRECT` + `88 GiB` prefaulted Tier-2 DRAM (`4.36–6.8 GB/s`, `7.0×` vs. buffered `v3`, `95.6%` wire hidden).
 
-| 2.78T Mode (All 100% Through 92 Layers) | Edge Draft Board? | MoE Compute / RDMA | Verified 2.78T Speed | Quality / Fault Gate |
+| Target Model & V5 Mode (Single-User Chat, 100% Through All Layers) | Edge Draft Board? | Weight Transfer / Hit | Verified Speed | Quality / Fault Gate |
 |---|---|---:|---:|---|
-| **1. Pure 2.78T Exact (`RDMA v4` + GCLOCK `top-16`)** | **None (pure 2.78T)** | `100%` / `7.34 GB/tok` | `1.03–1.06 tok/s` | `4/4` exact, `Swap = 0 B` |
-| **2A. Pure 2.78T 仮hidden (`S0_mid_topk8`)** | **None (pure 2.78T)** | **`-34.2%` MoE / `-37.6%` RDMA** | **`1.68 tok/s`** (`pp 3.10`) | **5/5 PASS** (incl. `537→536`, concise `329 tok`) |
-| **2B. Pure 2.78T 仮hidden (`S2_mid_topk4`)** | **None (pure 2.78T)** | **`-51.4%` MoE / `-64.2%` RDMA** | **`2.23 tok/s`** (`pp 3.30`, `hit 49.8%`) | **5/5 PASS** (`98%` of NVMe roofline, `Swap = 0 B`) |
-| **3. Full-2.78T `B128/B512` Parallel Crossword (`mid_topk=4`)** | Qwen4 draft → **100% verified by all 92 layers of 2.78T Kimi** | **`0.46 GB/tok`** (`1 pass / 463 tok`) | **`5.98–7.06` draft / `8.50–8.77` total tok/s** (`17.5×` vs S1) | Sniper catch: `"537"→"536"` (`margin=10.96`), `"思路"→"問題"` (`margin=9.52`) |
+| **🆕 510B `DeepSeek-V4.1-Flash` — V5 `B128/B512` Crossword** | Qwen4 draft → **100% verified by all 510B layers** | Local 8 KB NVMe, **`70.3–73.4%`** Arena hit | **Cold `19–30` / `21–38` · Warm `34–91` / `37–114` tok/s** | `90.7–96.7%` valid (`CW04` 1-pass `25.7 s` E2E), `Swap = 0 B` |
+| **🆕 2.78T `Kimi-K3.1-Pro` — V5 `B128/B512` Crossword + Tier-1 Hot/Scratch** | Qwen4 draft → **100% verified by all 92 layers of 2.78T** | **`0.46 GB/tok`**, **`16.6%`** Tier-1 hit (`-32 GB/pass`) | **`7.34–7.86` draft / `8.87–10.22` total tok/s** (`20.4×` vs S1) | Sniper catch: `"537"→"536"`, `"思路"→"問題"`, `"anything"→"lists"` |
+| **2.78T `Kimi-K3.1-Pro` — Pure 2.78T 仮hidden (`S0` / `S2`)** | **None (pure 2.78T)** | **`-34%` to `-51%` MoE**, `2.63 GB/tok` (`-64%` RDMA) | **`1.68` (`S0`) → `2.23 tok/s` (`S2`)** | **5/5 PASS** (`98%` of NVMe roofline, `Swap = 0 B`) |
+| **2.78T `Kimi-K3.1-Pro` — Pure 2.78T Exact (`RDMA v4` + GCLOCK)** | **None (pure 2.78T)** | `7.34 GB/tok`, `95.6%` wire hidden | `1.03–1.06 tok/s` (`2.1×` vs S1) | `4/4` exact, `Swap = 0 B` |
 
-→ Full V5 details, ablation tables (`S0`–`S3`, `CW00`–`CW04`), and live proxy: **[`docs/versions/V5_2.78T_CROSSWORD_B512.md`](docs/versions/V5_2.78T_CROSSWORD_B512.md)**
+→ Full single-user V5 report (510B DS41 + 2.78T Kimi `10.22 tok/s` + honest caveats): **[`docs/versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md`](docs/versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · **[`docs/versions/V5_2.78T_CROSSWORD_B512.md`](docs/versions/V5_2.78T_CROSSWORD_B512.md)**
 
 ---
 
