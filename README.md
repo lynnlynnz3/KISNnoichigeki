@@ -1,10 +1,10 @@
-# KISNnoichigeki v2
+# KISNnoichigeki v4
 
-**Kernel-Integrated Single-Node Inference & Multi-Model Compressed Orchestration for 35B–560B Sparse MoE Models**
+**Kernel-Integrated Single-Node Inference, Blackwell Native FP4 + DFlash2 (`152 tok/s`), & 2.78T Giant-Model 100GbE RoCEv2 Link (`35B–2.78T` Sparse MoE)**
 
-*既存ハードウェア資源を最大限に活かす、35B〜560B 級スパース MoE モデル向けカーネル統合推論ランタイム ＆ マルチモデル圧縮オーケストレーション（単一 UMA ノード NVMe ストリーミング × 静音異種マルチ GPU 協調）*
+*既存ハードウェア資源を最大限に活かす、35B〜2.78T 級スパース MoE モデル向けカーネル統合推論ランタイム ＆ 100GbE 巨大モデルリンク（単一 GB10 NVFP4+DFlash2 × 単一 UMA NVMe ストリーミング × 異種マルチ GPU × 2.78T RoCEv2 知識 Oracle）*
 
-> **📄 Technical Paper (16-page Preprint PDF):** **[`paper/KISNnoichigeki.pdf`](paper/KISNnoichigeki.pdf)** &nbsp;|&nbsp; **LaTeX Source:** [`paper/latex/`](paper/latex/) &nbsp;|&nbsp; **Single-GB10 Bench:** [`benchmarks/gb10-qwen4-35b/`](benchmarks/gb10-qwen4-35b/README.md) &nbsp;|&nbsp; **Multi-V100 Bench:** [`benchmarks/multi-v100-qwen4-35b/`](benchmarks/multi-v100-qwen4-35b/README.md) ([🇯🇵](benchmarks/multi-v100-qwen4-35b/README_JA.md))
+> **📄 Technical Paper (16-page Preprint PDF):** **[`paper/KISNnoichigeki.pdf`](paper/KISNnoichigeki.pdf)** &nbsp;|&nbsp; **🚀 v4 2.78T Link:** [`benchmarks/kimi-k31-2.78t-rdma-link/`](benchmarks/kimi-k31-2.78t-rdma-link/README.md) &nbsp;|&nbsp; **⚡ Single-GB10 NVFP4+DFlash2:** [`benchmarks/gb10-qwen4-35b/`](benchmarks/gb10-qwen4-35b/V4_NVFP4_DFLASH2.md) &nbsp;|&nbsp; **Multi-V100:** [`benchmarks/multi-v100-qwen4-35b/`](benchmarks/multi-v100-qwen4-35b/README.md) ([🇯🇵](benchmarks/multi-v100-qwen4-35b/README_JA.md))
 
 ![KISNnoichigeki Verified All-Platform Benchmark Overview](docs/KISNnoichigeki_Benchmark_Overview.png)
 
@@ -25,6 +25,7 @@ To keep architecture design, external attributions, and experimental data cleanl
 |---|---|
 | **[`docs/CORE_TECHNOLOGY.md`](docs/CORE_TECHNOLOGY.md)** | **Original Core Technologies vs. Adopted Foundations** — Explicit separation of KISNnoichigeki's own kernel/system designs (8 KB/12 KB unit DMA, SVD sketch, Segmented CUDA Graphs, Elastic Arena, `KISN-CS`, 3-tier Tree-SoT + DP) vs. upstream open-source & literature (`llama.cpp`, `io_uring`, GCLOCK, MTP, Skeleton-of-Thought, OCP MXFP4/FP8). |
 | **[`docs/CASE_STUDIES_AND_BENCHMARKS.md`](docs/CASE_STUDIES_AND_BENCHMARKS.md)** | **Case Studies, Full Benchmarks & Negative Ablations** — End-to-end verified measurements across 6 hardware/model setups (GB10 510B DeepSeek-V4.1, 2× RTX 3090 lossless FP8-down, 11-GPU heterogeneous PC, 560B LingSante-3.1, Quiet V100 3-Replica DP `304.5 tok/s`, Single-GB10 Qwen4 `ALL4BIT` `100.1 tok/s` `B=1` / `421.7 tok/s` `C=32`, plus negative ablations `R847`–`R856`). |
+| **[`benchmarks/kimi-k31-2.78t-rdma-link/`](benchmarks/kimi-k31-2.78t-rdma-link/README.md)** | **🆕 v4 Giant-Model 100GbE RoCEv2 Link (`2.78T Kimi-K3.1-Pro`, 592.68 GB)** — Single-GB10 `Swap = 0 B` streaming (`12.24 GB/s` RDMA, `88%` hidden via `v3-pipeline`), `nvcc 13.2.51` PTX bug fix, DSpark (`80.8%` acc), Edge-LLM Verifier (`2.64×–5.55×`, `2/2` fault gate), & RoCE Preprocessor + 2.78T Oracle (`3.6×–4.4×` compression, `2.52 tok/s` / `92.2 tok/s` local). |
 | **[`benchmarks/gb10-qwen4-35b/`](benchmarks/gb10-qwen4-35b/README.md)** ([V4 NVFP4 + DFlash2](benchmarks/gb10-qwen4-35b/V4_NVFP4_DFLASH2.md)) | **Turnkey Single-GB10 (DGX Spark) Package (V4)** — Full-model Blackwell **`ALL_NVFP4`** / **`ALL_MXFP4`** (552 tensors) + **`DFlash2`** (`122.8 tok/s` avg / **`151.3–152.0` peak** CoT, `110.5` `no-think`, `2,944` `pp2048`, `403.7–421.7` conc, `8/8` exact, `Swap = 0 B`, plus practical chat caveats). |
 | **[`benchmarks/multi-v100-qwen4-35b/`](benchmarks/multi-v100-qwen4-35b/README.md)** ([🇯🇵 日本語ガイド](benchmarks/multi-v100-qwen4-35b/README_JA.md)) | **Turnkey Multi-V100 (16 GB / 32 GB) Package** — 1-command Volta `SM_70` build, 3/4-replica Data-Parallel launcher, and benchmark (`105.7 tok/s` `B=1` on 2× V100, **`304.5 tok/s`** 1-user 3-Replica Tree-SoT, **`747.6 tok/s`** `C=128`). |
 | **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** | Newcomer-friendly codebase map, glossary, data-flow diagrams, and unit-test commands. |
@@ -53,6 +54,7 @@ All runs pass explicit quality gates (`temp=0`, unseen math/reasoning/JP-EN chec
 | **4. 560B + Multi-Model Debate (`R853`/`R854`)** | 560B `LingSante-3.1-flash` ↔ 35B `Qwen4` (`KISN-CS`) | 1× GB10 (56 GB Elastic Arena) ↔ Quiet V100s | **5.88–6.64 avg / 7.24 peak** (560B) · **`1.91×` (`2.35×` max) KISN-CS** | `68.5%` Prefix-KV reuse, `Swap = 0 B` |
 | **5. Quiet V100 3-Replica DP + Tree-SoT (`R857`/`v2.3`)** | 35B `Qwen4-35B-A3B` (`MXFP4_MOE + MTP-Q8`) | 6× Quiet V100 (`3 × 2× V100` DP, zero 3090s) | **`105.7 tok/s`** `B=1` · **`272–304.5 tok/s`** 1-user SoT · **`747.6`** `C=128` | `5,043 tok` in `16.8 s`, `15/16` EOS |
 | **6. Single-GB10 `SM_121a` (`V4` + `DFlash2` / `R858`)** | 35B `Qwen4-35B-A3B` (**`ALL_NVFP4` / `ALL_MXFP4` + `DFlash2 Q8_0`**) | 1× NVIDIA GB10 (`CUDA 13.0 SM_121a`) | **122.8 tok/s avg (`151.3–152.0` peak)** `B=1` CoT · **110.5** `no-think` · **2,944** `pp2048` · **403.7–421.7** conc | **8/8** exact, `Swap = 0 B` |
+| **7. 🆕 v4 Giant-Model Link (`2.78T Kimi-K3.1-Pro`)** | **2.78T** `Kimi-K3.1-Pro` (`KLX-IQ1_S`, **592.68 GB**) + DSpark + Edge Qwen4 | 1× GB10 (42 GiB Tier-1) ↔ 100GbE RoCEv2 (`12.24 GB/s`) | **0.75 tok/s** pure (`80.8%` DSpark) · **`2.64×–5.55×`** Edge Verifier (`15 KB` wire) · **`1.94–2.52 tok/s`** RoCE Oracle (**`92.2`** local) | **4/4** exact, **2/2** fault gate, `Swap = 0 B` |
 
 ---
 
