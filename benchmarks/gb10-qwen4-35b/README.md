@@ -1,6 +1,8 @@
 # Single-GB10 (DGX Spark / ThinkStation PGX) — Qwen4-35B-A3B Turnkey Benchmark Package
 
-**Reproducible 1-Command Build, Bandwidth-Matched 4-Bit Quantization (`4.37 bpw`), and Single-/Multi-Stream Benchmark Suite for NVIDIA GB10 (`SM_121a`, CUDA 13.2)**
+> **🆕 V4 Update — Full-Model Blackwell Native FP4 (`ALL_NVFP4` & `ALL_MXFP4`) + `DFlash2` Parallel Drafting**: See **[`V4_NVFP4_DFLASH2.md`](V4_NVFP4_DFLASH2.md)** and [`quantize_gguf_nvfp4.cpp`](quantize_gguf_nvfp4.cpp) — **122.8 tok/s weighted avg (`151.3–152.0 tok/s` peak)** single-user `B=1` reasoning chat, **110.5 tok/s (`139.3` peak)** `no-think`, **2,943.8 tok/s** `pp2048` (`+14.1%`), **403.7–421.7 tok/s** concurrent, **8/8 exact accuracy**, **`Swap = 0 B`** (with full practical chat caveats & limitations documented).
+
+**Reproducible 1-Command Build, Bandwidth-Matched 4-Bit & Blackwell Native FP4 Quantization, and Single-/Multi-Stream Benchmark Suite for NVIDIA GB10 (`SM_121a`, CUDA 13.0)**
 
 *単一 NVIDIA GB10（DGX Spark / Lenovo ThinkStation PGX, 117 GiB LPDDR5X UMA @ 273 GB/s, Swap = 0 B）上で **Qwen4-35B-A3B** をネイティブビルド・4-bit 量子化・再現ベンチマークするための独立パッケージです。*
 
@@ -62,6 +64,8 @@ python3 run_gb10_bench.py \
 ---
 
 ## Package Files
+- [`V4_NVFP4_DFLASH2.md`](V4_NVFP4_DFLASH2.md) — **V4 Full-Model Blackwell `ALL_NVFP4` / `ALL_MXFP4` + `DFlash2` benchmark report, practical chat notes, and recommended commands** (`122.8–152.0 tok/s` `B=1` CoT, `2,944 tok/s` `pp2048`, `8/8` exact, `Swap = 0 B`)
+- [`quantize_gguf_nvfp4.cpp`](quantize_gguf_nvfp4.cpp) — Streaming C++ two-level Blackwell `NVFP4` GGUF quantizer (`tensor_scale = amax / (6.0 * 448.0)` per 2D matrix and per MoE expert slice)
 - [`build_gb10_sm121a.sh`](build_gb10_sm121a.sh) — Native CUDA 13.x `SM_121a` `llama.cpp` builder
 - [`quantize_all4bit.sh`](quantize_all4bit.sh) — `MXFP4` MoE + `Q4_K` Dense/SSM/HC/Output + `Q4_0` PLE quantizer
 - [`run_gb10_bench.py`](run_gb10_bench.py) — End-to-end quality-gated `B=1` & multi-stream benchmark harness
