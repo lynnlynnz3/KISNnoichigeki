@@ -1,6 +1,6 @@
 # KISNnoichigeki v4 — 2.78T Giant-Model 100GbE RoCEv2 Link (`Kimi-K3.1-Pro` 592.68 GB on a Single DGX Spark)
 
-> **📄 Dedicated Technical Paper:** **[`paper/KISNnoichigeki_v4_2.78T_Paper.md`](../../paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX Source](../../paper/latex_v4/main.tex))
+> **📄 Dedicated Technical Paper:** **[`paper/KISNnoichigeki_v4_2.78T_Paper.md`](../../paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX Source](../../paper/latex_v4/main.tex)) &nbsp;|&nbsp; **🔧 Detailed Code & Novelty Deep Dive (🇯🇵/🇺🇸):** **[`docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md`](../../docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md)**
 >
 > **Running a 2.78-Trillion-Parameter MoE (`Kimi-K3.1-Pro`, `KLX-IQ1_S`, 592.68 GB) on a Single 117 GiB DGX Spark (GB10) with `Swap = 0 B`** via `O_DIRECT` + 88 GiB Prefaulted Tier-2 DRAM RoCEv2 Streaming (**`4.36–5.83 GB/s`**, `95.6%` wire hidden), Tier-1 GCLOCK + Prefill-Scan Resistance, Vertical Significant-Direction Hidden Shortcuts (**`-34%` to `-51%` MoE compute**, **`1.68–2.23 tok/s`** pure 2.78T), Edge-Seeded Parallel Crossword Verification (**`B128/B512`**, **`3.30 draft_tok/s` / `5.59 total_tok/s`**, sniper-catching planted `537→536` bugs at `margin = 10.96`), and RoCE-Side Compressed Preprocessor + 2.78T Oracle (**`6.70 tok/s`** overall = **`13.4×` vs Stage 1**, **`96.6 tok/s`** local).
 
