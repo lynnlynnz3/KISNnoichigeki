@@ -1,6 +1,6 @@
-# KISNnoichigeki v4 — 2.78T Giant-Model 100GbE RoCEv2 Link (`Kimi-K3.1-Pro` 592.68 GB on a Single DGX Spark)
+# KISNnoichigeki v4/v5 — 2.78T Giant-Model 100GbE RoCEv2 Link (`Kimi-K3.1-Pro` 592.68 GB on a Single DGX Spark)
 
-> **📄 Dedicated Technical Paper:** **[`paper/KISNnoichigeki_v4_2.78T_Paper.md`](../../paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX Source](../../paper/latex_v4/main.tex)) &nbsp;|&nbsp; **🔧 Detailed Code & Novelty Deep Dive (🇯🇵/🇺🇸):** **[`docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md`](../../docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md)**
+> **🚀 Version Pages:** **[V5 (B128/B512 Crossword + 仮hidden)](../../docs/versions/V5_2.78T_CROSSWORD_B512.md)** · **[V4 (`RDMA v4` + NVFP4)](../../docs/versions/V4_RDMA_2.78T_AND_GB10_NVFP4.md)** &nbsp;|&nbsp; **📄 Dedicated Technical Paper:** **[`paper/KISNnoichigeki_v4_2.78T_Paper.md`](../../paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX Source](../../paper/latex_v4/main.tex)) &nbsp;|&nbsp; **🔧 Detailed Code & Novelty Deep Dive (🇯🇵/🇺🇸):** **[`docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md`](../../docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md)**
 >
 > **Running a 2.78-Trillion-Parameter MoE (`Kimi-K3.1-Pro`, `KLX-IQ1_S`, 592.68 GB) on a Single 117 GiB DGX Spark (GB10) with `Swap = 0 B`** via `O_DIRECT` + 88 GiB Prefaulted Tier-2 DRAM RoCEv2 Streaming (**`4.36–5.83 GB/s`**, `95.6%` wire hidden), Tier-1 GCLOCK + Prefill-Scan Resistance, Vertical Significant-Direction Hidden Shortcuts (**`-34%` to `-51%` MoE compute**, **`1.68–2.23 tok/s`** pure 2.78T), Edge-Seeded Parallel Crossword Verification (**`B128/B512`**, **`3.30 draft_tok/s` / `5.59 total_tok/s`**, sniper-catching planted `537→536` bugs at `margin = 10.96`), and RoCE-Side Compressed Preprocessor + 2.78T Oracle (**`6.70 tok/s`** overall = **`13.4×` vs Stage 1**, **`96.6 tok/s`** local).
 
@@ -33,7 +33,8 @@
 | [`kimi_crossword_b128.cpp`](kimi_crossword_b128.cpp) | **2.78T Parallel Crossword Verification Kernel (`B128/B512`)**: links directly to `libllama.so`, evaluates all `P+D` tokens in one `llama_decode` pass, and emits UTF-8-safe per-cell margins & wrinkle patches. |
 | [`bench_crossword_b128_kimi.py`](bench_crossword_b128_kimi.py) | Reproducible Edge Qwen4-driven `B128/B512` Crossword orchestrator & poison-wrinkle (`537→536`) benchmark harness. |
 | [`bench_roce_preprocessor_kimi_oracle.py`](bench_roce_preprocessor_kimi_oracle.py) | Reproducible RoCE-side compressed preprocessor + 2.78T pinpoint oracle benchmark harness. |
-| [`serve_kimi_v4_oracle_proxy.py`](serve_kimi_v4_oracle_proxy.py) | OpenAI-compatible proxy (`8 s` SSE keep-alive, Open WebUI utility fast-path, `ORACLE_MAX_TOKENS=52`, shared system KV prefix). |
+| [`serve_kimi_v5_crossword_proxy.py`](serve_kimi_v5_crossword_proxy.py) | **V5 Live OpenAI-Compatible B512 Crossword Proxy**: wraps persistent `kimi_crossword_b128` (`mid_topk=4`, `-b 1024`, `8 s` SSE keep-alive, surgical full-document wrinkle repair, `0.3 s` edge fast-path). |
+| [`serve_kimi_v4_oracle_proxy.py`](serve_kimi_v4_oracle_proxy.py) | V4 OpenAI-compatible Oracle proxy (`8 s` SSE keep-alive, Open WebUI utility fast-path, `ORACLE_MAX_TOKENS=52`, shared system KV prefix). |
 | [`probe_kimi_real_x_svd.cpp`](probe_kimi_real_x_svd.cpp) / [`analyze_kimi_real_x_svd.py`](analyze_kimi_real_x_svd.py) | Reproducible real-input `RMSNorm(token_embd)` + `blk.1` router SVD neuron-extraction negative-ablation probe (`rank=128` energy `14.7%`, `recall=0.283`). |
 
 ---
