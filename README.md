@@ -8,17 +8,21 @@
 
 ---
 
-## 🔥 V5 Headline: 2.78T `Kimi-K3.1-Pro` (592.68 GB) on Single GB10 + 100GbE RoCEv2 (`Swap = 0 B`)
+## 🔥 V5 Headline: 2.78T `Kimi-K3.1-Pro` (592.68 GB) Verified Achievements (`Swap = 0 B`)
 
-All three 2.78T tracks are reported **separately** so pure 2.78T standalone provisional hidden shortcuts (**仮hidden**, zero edge drafter / zero oracle) are never mixed with edge-seeded Crossword or Oracle routing:
+> **No Oracle Routing Mixed In (Oracle 逃げなし):** Every number below measures **100% of tokens passing through all 92 layers of the real 2.78T `Kimi-K3.1-Pro` weights** on a single GB10 (`117 GiB UMA`, `Swap = 0 B`) + 100GbE RoCEv2 (`2× NVMe`, `~6 GB/s`). Mixed-routing averages (`V4 RoCE Oracle`) are excluded here so pure 2.78T throughput is unmistakable.
 
-| 2.78T Mode | Edge Model / Oracle? | MoE Compute / RDMA | Verified Speed | Quality / Fault Gate |
+### Key 2.78T Milestones (All Tokens Through All 92 Layers)
+1. **Pure 2.78T Exact Streaming (`RDMA v4` + Tier-1 GCLOCK, no Qwen4 / no shortcut)** — `0.50 → 1.06 tok/s` (`2.1×`, `4/4` exact): `O_DIRECT` + 88 GiB prefaulted Tier-2 DRAM (`4.36–6.8 GB/s`, `7.0×` vs buffered `v3`, `95.6%` wire hidden).
+2. **Pure 2.78T Provisional Hidden Shortcuts (`仮hidden`, no Qwen4 / no Oracle)** — **`1.68 tok/s`** (`S0_mid_topk8`, `-34.2%` MoE) → **`2.23 tok/s`** (`S2_mid_topk4`, **`-51.4%` MoE**, **`-64.2%` RDMA/tok = `2.63 GB/tok`**, `Tier-1 hit 49.8%`, **5/5 PASS** incl. `537→536`). Hits **98% of the `6 GB/s` 2-NVMe roofline** (`6.0 ÷ 2.63 = 2.28 tok/s`).
+3. **Full-92-Layer 2.78T Parallel Crossword (`B128/B512`, `mid_topk=4`, NOT Oracle routing)** — **`5.98–7.06 draft / 8.50–8.77 total tok/s` (`17.5×` vs Stage 1)**: Qwen4 only supplies the initial `200–463 tok` draft board (ultra-long speculative draft), and **2.78T Kimi verifies 100% of those tokens across all 92 layers in 1 pass** (`~214 GB` amortized → **`0.46 GB/tok`**), sniper-catching math errors (`"537"→"536"`, `margin=10.96`) and JP lexical drift (`"思路"→"問題"`, `margin=9.52`).
+
+| 2.78T Mode (All 100% Through 92 Layers) | Edge Draft Board? | MoE Compute / RDMA | Verified 2.78T Speed | Quality / Fault Gate |
 |---|---|---:|---:|---|
-| **V4 Baseline (`RDMA v4` + GCLOCK `top-16`)** | None (pure 2.78T exact) | `100%` / `7.34 GB/tok` | `1.03–1.06 tok/s` | `4/4` exact, `Swap = 0 B` |
-| **V5 Track 1A — 仮hidden `S0_mid_topk8` (Pure 2.78T)** | **None (pure 2.78T only)** | **`-34.2%` MoE / `-37.6%` RDMA** | **`1.68 tok/s`** (`pp 3.10`) | **5/5 PASS** (incl. `537→536`, concise `329 tok`) |
-| **V5 Track 1B — 仮hidden `S2_mid_topk4` (Pure 2.78T)** | **None (pure 2.78T only)** | **`-51.4%` MoE / `-64.2%` RDMA** | **`2.23 tok/s`** (`pp 3.30`, `hit 49.8%`) | **5/5 PASS** (incl. `537→536`, `Swap = 0 B`) |
-| **V5 Track 2 — `B128/B512` Parallel Crossword (`mid_topk=4`)** | Edge Qwen4 draft → 2.78T 1-pass verify | 1 pass amortizes `200–530 tok` | **`5.98–7.06` draft / `8.50–8.77` total tok/s** (`17.5×` vs S1) | Sniper catch: `"537"→"536"` (`margin=10.96`), `"思路"→"問題"` (`margin=9.52`) |
-| **V4 Track — RoCE Preprocessor + 2.78T Oracle** | Local Qwen4 + compressed `29.3 KB` brief | Mixed routing | `6.70 tok/s` overall (`96.6` local, `13.4×` vs S1) | `Swap = 0 B` |
+| **1. Pure 2.78T Exact (`RDMA v4` + GCLOCK `top-16`)** | **None (pure 2.78T)** | `100%` / `7.34 GB/tok` | `1.03–1.06 tok/s` | `4/4` exact, `Swap = 0 B` |
+| **2A. Pure 2.78T 仮hidden (`S0_mid_topk8`)** | **None (pure 2.78T)** | **`-34.2%` MoE / `-37.6%` RDMA** | **`1.68 tok/s`** (`pp 3.10`) | **5/5 PASS** (incl. `537→536`, concise `329 tok`) |
+| **2B. Pure 2.78T 仮hidden (`S2_mid_topk4`)** | **None (pure 2.78T)** | **`-51.4%` MoE / `-64.2%` RDMA** | **`2.23 tok/s`** (`pp 3.30`, `hit 49.8%`) | **5/5 PASS** (`98%` of NVMe roofline, `Swap = 0 B`) |
+| **3. Full-2.78T `B128/B512` Parallel Crossword (`mid_topk=4`)** | Qwen4 draft → **100% verified by all 92 layers of 2.78T Kimi** | **`0.46 GB/tok`** (`1 pass / 463 tok`) | **`5.98–7.06` draft / `8.50–8.77` total tok/s** (`17.5×` vs S1) | Sniper catch: `"537"→"536"` (`margin=10.96`), `"思路"→"問題"` (`margin=9.52`) |
 
 → Full V5 details, ablation tables (`S0`–`S3`, `CW00`–`CW04`), and live proxy: **[`docs/versions/V5_2.78T_CROSSWORD_B512.md`](docs/versions/V5_2.78T_CROSSWORD_B512.md)**
 
