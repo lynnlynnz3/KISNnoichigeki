@@ -185,8 +185,9 @@ class Ds41CrosswordWorker:
 
 
 def extract_text_and_check_images(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str, bool]:
-    """Preserve OpenAI multipart image_url content for the local VLM drafter while extracting text for 510B verify."""
-    recent_raw = [m for m in messages[-6:] if m.get("role") in ("user", "assistant")]
+    """Preserve system prompts and OpenAI multipart image_url content for local VLM drafter."""
+    sys_msgs = [m for m in messages if m.get("role") == "system"][:1]
+    recent_raw = sys_msgs + [m for m in messages[-6:] if m.get("role") in ("user", "assistant")]
     has_images = False
     text_lines: list[str] = []
     for m in recent_raw:

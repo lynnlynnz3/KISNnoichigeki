@@ -20,7 +20,8 @@
 
 | Target Model & V5 Mode (Single-User Chat, 100% Through All Layers) | Edge Draft Board? | Weight Transfer / Hit | Verified Speed | Quality / Fault Gate |
 |---|---|---:|---:|---|
-| **🆕 510B `DeepSeek-V4.1-Flash` — V5 `B128/B512` Crossword** | Qwen4 draft → **100% verified by all 510B layers** | Local 8 KB NVMe, **`70.3–73.4%`** Arena hit | **Cold `19–30` / `21–38` · Warm `34–91` / `37–114` tok/s** | `90.7–96.7%` valid (`CW04` 1-pass `25.7 s` E2E), `Swap = 0 B` |
+| **🆕 510B `DeepSeek-V4.1-Flash` — 100% Standalone 1× GB10 ([Setup](docs/SINGLE_DGX_SPARK_DS41_V5_INSTALL.md))** | **Local `Qwen4-35B` on same GB10 (Zero RoCE)** | Local 8 KB NVMe, `44 GiB` Arena (**`63–68%`** hit) | **E2E `11.2–14.3` · Hot 510B `66–87` / `99–115` tok/s** | **`5/5` (100%)** poison fixed + live `255→510` catch, **`Swap = 0 B`** |
+| **🆕 510B `DeepSeek-V4.1-Flash` — V5 Full-Arena 1× GB10 (`72 GiB`)** | Qwen4 draft → **100% verified by all 510B layers** | Local 8 KB NVMe, **`70.3–73.4%`** Arena hit | **Cold `19–30` / `21–38` · Hot `34–91` / `37–114` tok/s** (E2E avg `17.1` / peak `48.3`) | **`10/10` (100%)** poison fixed, `90.7–96.7%` valid, `Swap = 0 B` |
 | **🆕 2.78T `Kimi-K3.1-Pro` — V5 `B128/B512` Crossword + Tier-1 Hot/Scratch** | Qwen4 draft → **100% verified by all 92 layers of 2.78T** | **`0.46 GB/tok`**, **`16.6%`** Tier-1 hit (`-32 GB/pass`) | **`7.34–7.86` draft / `8.87–10.22` total tok/s** (`20.4×` vs S1) | Sniper catch: `"537"→"536"`, `"思路"→"問題"`, `"anything"→"lists"` |
 | **2.78T `Kimi-K3.1-Pro` — Pure 2.78T 仮hidden (`S0` / `S2`)** | **None (pure 2.78T)** | **`-34%` to `-51%` MoE**, `2.63 GB/tok` (`-64%` RDMA) | **`1.68` (`S0`) → `2.23 tok/s` (`S2`)** | **5/5 PASS** (`98%` of NVMe roofline, `Swap = 0 B`) |
 | **2.78T `Kimi-K3.1-Pro` — Pure 2.78T Exact (`RDMA v4` + GCLOCK)** | **None (pure 2.78T)** | `7.34 GB/tok`, `95.6%` wire hidden | `1.03–1.06 tok/s` (`2.1×` vs S1) | `4/4` exact, `Swap = 0 B` |
