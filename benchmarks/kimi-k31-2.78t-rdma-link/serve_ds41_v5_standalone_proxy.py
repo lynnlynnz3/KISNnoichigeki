@@ -133,7 +133,7 @@ class Ds41CrosswordWorker:
         env["LLAMA_UNIT_GPU_CORE"] = str(WORKDIR / "core.bin")
         env["LLAMA_UNIT_GPU_CACHE_GB"] = self._cache_gb
         env["LLAMA_UNIT_GPU_M"] = "768"
-        env["LLAMA_UNIT_GPU_M_DEMAND"] = "256"
+        env["LLAMA_UNIT_GPU_M_DEMAND"] = os.environ.get("LLAMA_UNIT_GPU_M_DEMAND", "256")
         env["LLAMA_UNIT_GPU_W_DEMAND"] = "1"
         env["LLAMA_UNIT_GPU_M_MIN"] = "64"
         env["LLAMA_UNIT_GPU_M_DEMAND_PREFILL"] = "1"
@@ -149,7 +149,7 @@ class Ds41CrosswordWorker:
         stderr_path = WORKDIR / "ds41_v5_standalone_stderr.log"
         self._stderr_f = stderr_path.open("w", encoding="utf-8")
         self._proc = subprocess.Popen(
-            [str(DS41_CW_BIN), "-m", str(DS41_MODEL), "-c", "4096", "-b", "1024", "-ub", "128", "-ngl", "99"],
+            [str(DS41_CW_BIN), "-m", str(DS41_MODEL), "-c", "4096", "-b", "1024", "-ub", os.environ.get("KISN_DS41_UBATCH", "128"), "-ngl", "99"],
             env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

@@ -1,6 +1,6 @@
 # Single DGX Spark (GB10) Standalone Setup & Benchmarks — 510B `DeepSeek-V4.1-Flash-1017` × KISNnoichigeki V5 (Zero RoCE / Zero 2nd PC)
 
-> **Navigation:** **[⬆️ Top (`README`)](../README.md)** · **[🆕 Mac MLX + DGX Spark & `SM_121a` MXFP4 PTX (`R861`)](MAC_MLX_PLUS_DGX_SPARK_AND_SM121_MXFP4_PTX.md)** · **[V5 Full Benchmark Report](versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · **[GB10 R846a Build & Repack Guide](REPRODUCTION_GB10.md)**
+> **Navigation:** **[⬆️ Top (`README`)](../README.md)** · **[🆕 Mac MLX + DGX Spark & `SM_121a` Full-TC MXFP4 PTX (`R862`: `148.7 tok/s`)](MAC_MLX_PLUS_DGX_SPARK_AND_SM121_MXFP4_PTX.md)** · **[V5 Full Benchmark Report](versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · **[GB10 R846a Build Guide](REPRODUCTION_GB10.md)**
 
 Run **510B `DeepSeek-V4.1-Flash-1017` (341 GiB 4-bit MXFP4)** + a **local fast drafter (`Qwen4-35B-A3B ALL_MXFP4 + DFlash2 Q8_0`)** — and optionally a **3rd vision model (`Jev-Vision-V9` 4-bit NF4 for raw-screen + USB HID automation)** — **simultaneously on ONE single NVIDIA DGX Spark (GB10, 117 GiB UMA, 1 TB NVMe)** with **ZERO RoCE, ZERO second server, ZERO cloud API, and `Swap = 0 B`**.
 
@@ -14,7 +14,8 @@ Run **510B `DeepSeek-V4.1-Flash-1017` (341 GiB 4-bit MXFP4)** + a **local fast d
 
 | Single-DGX-Spark (1× GB10) Configuration | Arena Cache | Hit Rate | **Single-User E2E Speed** | **510B Verify Pass (Draft / Total)** | Bug Catch & Repair | Memory Safety |
 |---|---:|---:|---:|---:|---|---|
-| **100% Standalone 1-Box (`Qwen4-35B` 31 GiB co-resident)** | `44 GiB` | `63.0–67.6%` | **`11.2–14.3 tok/s`** (1-pass) | **Cold `12.7–13.4` / `14.8` · Hot `65.7–86.7` / `98.6–114.7 tok/s`** | **`5/5 (100%)`** + live `255→510` catch | `13.8–17.4 GiB` free, **`Swap = 0 B`** |
+| **🆕 Silent Mac MLX + 1× GB10 `R862` Full-TC PTX ([Guide](MAC_MLX_PLUS_DGX_SPARK_AND_SM121_MXFP4_PTX.md))** | `68 GiB` | `73.4%` (`union=0.249`) | **Cold `19.0–25.4` · Hot `20.4–26.1 tok/s`** | **Avg `88.7` · Peak `148.7 total tok/s`** (`Gate+Up+Down` TC, `2.25×` vs R859) | **`15/16` (MMLU `7/8`, GSM8K `4/4`, HumanEval `4/4`)** | **`15.4 GiB` free, `42–47°C`, `Swap = 0 B`** |
+| **100% Standalone 1-Box (`Qwen4-35B` 31 GiB co-resident, `R859`)** | `44 GiB` | `63.0–67.6%` | **`11.2–14.3 tok/s`** (1-pass) | **Cold `12.7–13.4` / `14.8` · Hot `65.7–86.7` / `98.6–114.7 tok/s`** | **`5/5 (100%)`** + live `255→510` catch | `13.8–17.4 GiB` free, **`Swap = 0 B`** |
 | **Full-Arena GB10 (`72 GiB` Arena, lightweight or external drafter)** | `72 GiB` | `70.3–73.4%` | **Avg `17.1` · Peak `29.8–48.3 tok/s`** | **Cold `19.3–30.4` / `20.8–38.4` · Hot `33.8–90.7` / `36.5–114.1 tok/s`** | **`10/10 (100%)`** (`1.64–3.06 s/task`) | **`Swap = 0 B`** |
 | **3-Model Standalone (+ `Jev-Vision-V9` 4-bit NF4, `7.0 GiB`)** | `36 GiB` | Warm | Planning `24.2 s` (`1-pass 123 tok`) + Vision **`1.31–1.54 s/pass`** | `11.2–12.7 total tok/s` (cold 36 GiB) | Raw pixel grounding **`0.992`** conf, `effect 0.976` | **`14.36–17.65 GiB` free, `Swap = 0 B`** |
 
