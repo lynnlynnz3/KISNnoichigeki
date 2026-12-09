@@ -1,72 +1,83 @@
 # KISNnoichigeki v4 — 2.78T Giant-Model 100GbE RoCEv2 Link (`Kimi-K3.1-Pro` 592.68 GB on a Single DGX Spark)
 
-> **Running a 2.78-Trillion-Parameter MoE (`Kimi-K3.1-Pro`, `KLX-IQ1_S`, 592.68 GB) on a Single 117 GiB DGX Spark (GB10) with `Swap = 0 B`** via 100GbE RoCEv2 RDMA Expert Streaming (`12.24 GB/s` wire), Official DSpark Speculative Verification (`80.8%` acceptance), Pipelined `pread` ∥ `RDMA_WRITE` (`88%` RDMA latency hidden), and Edge-LLM Compressed Orchestration / Pinpoint Knowledge Oracle (**`2.64×–5.55×`** speedup, **`13.9–25.4 KB`** dialogue wire traffic).
+> **📄 Dedicated Technical Paper:** **[`paper/KISNnoichigeki_v4_2.78T_Paper.md`](../../paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX Source](../../paper/latex_v4/main.tex))
+>
+> **Running a 2.78-Trillion-Parameter MoE (`Kimi-K3.1-Pro`, `KLX-IQ1_S`, 592.68 GB) on a Single 117 GiB DGX Spark (GB10) with `Swap = 0 B`** via `O_DIRECT` + 88 GiB Prefaulted Tier-2 DRAM RoCEv2 Streaming (**`4.36–5.83 GB/s`**, `95.6%` wire hidden), Tier-1 GCLOCK + Prefill-Scan Resistance, Vertical Significant-Direction Hidden Shortcuts (**`-34%` to `-51%` MoE compute**, **`1.68–2.23 tok/s`** pure 2.78T), Edge-Seeded Parallel Crossword Verification (**`B128/B512`**, **`3.30 draft_tok/s` / `5.59 total_tok/s`**, sniper-catching planted `537→536` bugs at `margin = 10.96`), and RoCE-Side Compressed Preprocessor + 2.78T Oracle (**`6.70 tok/s`** overall = **`13.4×` vs Stage 1**, **`96.6 tok/s`** local).
 
 ---
 
-## Executive Summary
+## Executive Summary of Verified Milestones (`Swap = 0 B`)
 
-Frontier MoE models have crossed **2.78 trillion parameters** (`Kimi-K3.1-Pro`, 79 MoE layers × 896 experts/layer, **592.68 GB** even in `KLX-IQ1_S` / `IQ2_XXS` quantization)—nearly **5× larger** than a single DGX Spark's 117 GiB Unified Memory.
-
-**KISNnoichigeki v4** turns a single DGX Spark (GB10) + a commodity storage/edge-GPU host connected over **100GbE RoCEv2** into a swap-free 2.78T inference & knowledge-oracle system:
-
-1. **100GbE RoCEv2 GPU-Resident Expert Cache (`rdma_exps_cuda.cu` + `kimi_k31_rdma_server.cpp`)**:
-   - Keeps the dense spine (`46 GiB`) + official DSpark drafter (`2.5 GiB`) + a **42 GiB Tier-1 GPU CLOCK-LRU expert cache** resident on GB10 (`Swap = 0 B`).
-   - Intercepts `GGML_OP_MUL_MAT_ID` misses and fetches missing `(up, gate, down)` expert triplets over **100GbE RoCEv2 RDMA at `12.24 GB/s`** without touching GB10's local SSD.
-   - **v3 Chunked Pipeline (`--pipeline`)**: Overlaps 24-thread NVMe `pread` with async `IBV_WR_RDMA_WRITE`, hiding **`88%`** of RDMA wire time (`51.2 s` tail across **`5.25 TB`** transferred).
-2. **Official DSpark Integration + `nvcc 13.2.51` Bug Root-Cause Fix**:
-   - Fixed a silent **`nvcc 13.2.51` PTX miscompilation** on `SM_121a` (dropping `& 0xFF` masks in `get_int_b2` callers inside `vecdotq.cuh`, which corrupted `IQ1_S` matmuls by `575%`) by pinning **CUDA 13.0** (`<0.42%` matmul error, `4/4` exact answers).
-   - Added `t_layer_inp[il] = prefix_sum` in `kimi-k31.cpp` (`apply_kimi_rdma_patch.py`), raising official `Inferact/Kimi-K3.1-Pro-DSpark` acceptance from `19.5% → 80.8%` (`mean len 4.23/5`).
-3. **Edge-LLM Compressed Orchestration & RoCE-Side Preprocessor + 2.78T Knowledge Oracle**:
-   - **Verifier Mode (`Qwen4-35B` draft ↔ `Kimi-K3.1-Pro` `thinking=false`)**: Edge `Qwen4-35B` drafts in `1.0–4.5 s`; GB10 2.78T Kimi verifies with `<think>` natively suppressed (`chat_template_kwargs: {"thinking": false}`) in `9` tokens (`~10–14 s` generation). Passes a **2/2 fault-injection gate** (catching subtle off-by-1 math and missing-train-length errors without rubber-stamping) and achieves **`2.64×` vs Stage 1 / `2.37×` vs Stage 2** across 4 identical tasks (`1,120.4 s` vs `2,957.4 s`, **`15.0 KB`** wire dialogue, `Swap = 0 B`).
-   - **RoCE-Side Compressed Preprocessor + Pinpoint Knowledge Oracle**: Edge `Qwen4-35B` routes trivial requests locally (`2.27 s`, **`92.2 tok/s`**, `0 B` RDMA) and compresses verbose 320–360 token prompts by **`3.6×–4.4×`** (`→ 82–95 tok`) before querying 2.78T Kimi (`pp` drops from `361 s → 78.7–83.1 s`), achieving **`1.94 tok/s` overall (`2.52 tok/s` on deep RDMA/ARM64 concurrency specs — `5.0×` over pure Kimi)**.
+| System / Milestone | Pure / Effective Speed | Quality & Fault-Injection Gate | Key Mechanism |
+|---|---:|---|---|
+| **Stage 1** (`RDMA v1`, Pure AR) | `0.50 tok/s` | `4/4` exact | Baseline 100GbE RDMA expert streaming (`Swap = 0 B`) |
+| **Stage 2** (`RDMA v2`, DSpark `n=4`) | `0.75 tok/s` | `4/4` exact (`80.8%` acc) | Fixed `nvcc 13.2.51` PTX bug + `t_layer_inp = prefix_sum` |
+| **`RDMA v4`** (`O_DIRECT` + 88 GiB Tier-2 + Pipeline) | `0.94 tok/s` (`4.36–6.8 GB/s`) | `2/2` exact | Eliminated `v3` buffered `kswapd` regression (`0.62 → 4.36 GB/s`, `7.0×`) |
+| **`RDMA v4` + Tier-1 GCLOCK (`A`)** | **`1.06 tok/s`** | **`4/4` exact** | `R834` GCLOCK (`max_ref=4`) + Prefill-Scan Guard (`n>=16` `ref=0`) |
+| **Vertical Hidden Shortcut `S0` (`mid_topk=8`)** | **`1.68 tok/s`** (`pp 3.10`) | **`5/5` PASS** (incl. `F00` `537→536`) | `-34.2%` MoE compute, `-37.6%` RDMA/tok, `Tier-1 hit 37.2%` |
+| **Vertical Hidden Shortcut `S2` (`mid_topk=4`)** | **`2.23 tok/s`** (`pp 3.30`) | **`5/5` PASS** (incl. `F00` `537→536`) | `-51.4%` MoE compute, `-64.2%` RDMA/tok, `Tier-1 hit 49.8%` |
+| **Edge-Seeded Crossword `B128/B256`** (`mid_topk=8`) | **`3.19–3.30 draft` / `5.59 total`** | **`4/4` PASS** (`CW00` poison `537→536`) | 1-pass parallel 2.78T logit verification (`94–100%` valid, `margin=10.96` bug catch) |
+| **RoCE Preprocessor + 2.78T Oracle (`RDMA v4`)** | **`6.70 tok/s`** (`13.4×` S1) / **`96.6`** local | `4/4` routing, `29.3 KB` wire | `2.9×–5.7×` prompt compression + `thinking=false` pinpoint oracle |
 
 ---
 
-## Verified Benchmarks (Single GB10 + 100GbE Storage/Edge Node, `Swap = 0 B`)
+## Reproducible Code Bundle (All Sanitized, Strictly Opt-In)
 
-### 1. Stage 1 → Stage 2 → v3-Pipeline → Edge-Verified Orchestration (Identical 4-Task Suite)
-
-| Configuration | Accuracy | `Q00` Arith (`536`) | `Q01` GSM (`36`) | `Q02` JP Train (`20s`) | `Q03` Code (`merge`) | 4-Task Total Wall | Speedup vs S1 | `Swap` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Stage 1** (Pure AR, RDMA `v1`) | **4/4** | 702.9s (`0.52 tok/s`) | 460.9s (`0.50`) | 633.1s (`0.57`) | 1,160.6s (`0.45`) | 2,957.4s | 1.00× | **0 B** |
-| **Stage 2** (DSpark `n=7`, RDMA `v2`) | **4/4** | 410.0s (`0.63`; `n=4`: **364.9s / `0.75`**) | 376.3s (`0.61`) | 578.4s (`0.53`) | 1,286.7s (`0.42`) | 2,651.4s | 1.12× | **0 B** |
-| **Stage 2 + `RDMA v3-pipeline`** (`n=4`) | **2/2** | 769.5s (cold NVMe) | **324.6s (`0.73 tok/s`)** | — | — | — | **1.42×** (`Q01`) | **0 B** |
-| **v4 Edge Draft + 2.78T Verifier** (`v2`, `no-think`) | **4/4** (+**2/2** fault gate) | 128.9s (`5.45×`) | 377.9s (`1.22×`) | **145.9s (`4.34×`)** | 610.1s (caught truncation!) | 1,262.8s | **2.34×** | **0 B** |
-| **v4 Edge Draft + 2.78T Verifier** (`v3-pipeline`, `no-think`) | **4/4** | **126.7s (`5.55×`)** | **133.1s (`3.46×`)** | 377.7s (`1.68×`) | **483.0s** (caught input-mutation bug!) | **1,120.4s** | **2.64×** | **0 B** |
-
-*Real-world safety proof*: On `Q03_code`, edge `Qwen4-35B` wrote a working `merge_intervals` function in `4.5 s` that subtly mutated the caller's input list (`intervals.sort(...)`). Even with `<think>` suppressed (`think_len = 0`), 2.78T `Kimi-K3.1-Pro` flagged `"the function mutates its input and can fail on an empty list"` and rewrote a clean non-mutating version with `75.0%` DSpark acceptance (`mean len = 4.00`).
-
-### 2. RoCE-Side Compressed Preprocessor + 2.78T Pinpoint Knowledge Oracle (`v3-pipeline`)
-
-| Task | Route (`4/4` accurate) | Prompt Compression | Kimi `pp` (`no-think`) | Kimi Oracle (`tg`) | Edge Expand | E2E Wall | Effective Speed | Wire Dialogue |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `K00_long_math_distractors` | `ORACLE` | `323 → 90 tok` (`3.59×`) | **83.1 s** | 107.7 s (`48 tok`) | 6.9 s (`420 tok`) | 199.3 s | **2.11 tok/s** | 7.1 KB |
-| `K01_long_algo_bug` | `ORACLE` | `361 → 95 tok` (`3.80×`) | 294.1 s (cold) | 87.7 s (`48 tok`) | 4.2 s (`420 tok`) | 387.5 s | 1.08 tok/s | 7.4 KB |
-| `K02_rdma_lockfree_spec` | `ORACLE` | `361 → 82 tok` (`4.40×`) | **78.7 s** | 82.0 s (`48 tok`) | 4.7 s (`420 tok`) | **166.6 s** | **2.52 tok/s** (`5.0×` vs S1) | 7.8 KB |
-| `K03_easy_local_route` | **`LOCAL`** | skipped (`0 tok`) | **0.0 s** | **0.0 s** | 2.0 s (`209 tok`) | **2.27 s** | **92.17 tok/s** | 3.1 KB |
-| **4-Task Aggregate** | **4/4** | **3.6×–4.4×** | — | — | 1,469 tok | **755.6 s** | **1.94 tok/s** (`3.9×` vs S1) | **25.4 KB** |
-
-*(Honest note: In this first prototype run, the edge expansion cap `max_tokens = 420` clipped the trailing lines of `K01` and `K02`'s verbose Markdown explanations even though both 2.78T Kimi's 48-token core answer and the edge diagnosis were accurate; raise `--expand-max-tokens` to `1024` for production use.)*
+| File | Role |
+|---|---|
+| [`kimi_k31_rdma_server.cpp`](kimi_k31_rdma_server.cpp) | **100GbE RoCEv2 `v4` Expert Server**: `--o-direct` unaligned-safe bounce buffers, parallel 4 KiB startup prefault (`--dram-cache-gb 88`), `--admit-hits 2 --scan-batch-threshold 96`, `--pipeline` async chunked `RDMA_WRITE ∥ pread`, and `--self-test`. |
+| [`rdma_exps_cuda.cu`](rdma_exps_cuda.cu) / [`rdma_exps_cuda.h`](rdma_exps_cuda.h) | **GB10 Tier-1 GPU Expert Cache**: intercepts `GGML_OP_MUL_MAT_ID` on placeholder `*_exps.weight`, batched RoCEv2 RDMA fetch, opt-in `R834` GCLOCK (`LLAMA_KIMI_RDMA_GCLOCK_MAX_REF=4`), and Prefill-Scan Resistance (`LLAMA_KIMI_RDMA_PREFILL_SCAN_TOKENS=16`). |
+| [`apply_kimi_rdma_patch.py`](apply_kimi_rdma_patch.py) | Opt-in `llama.cpp` patcher for RDMA expert streaming + `kimi-k31.cpp` `t_layer_inp = prefix_sum` DSpark feature extraction. |
+| [`apply_kimi_spec_predictors.py`](apply_kimi_spec_predictors.py) | Opt-in `R689` EOG-guarded Relaxed Acceptance (`LLAMA_SPEC_RELAX_TOPK`, `LLAMA_SPEC_RELAX_MARGIN`) + `R665/R714` DSpark Confidence Chain Gate (`LLAMA_DSPARK_MIN_P_CHAIN`). |
+| [`apply_kimi_hidden_shortcut.py`](apply_kimi_hidden_shortcut.py) | Opt-in Vertical Provisional Hidden Shortcuts (`LLAMA_KIMI_SHORTCUT_START_LAYER`, `END_LAYER`, `MID_TOPK`, `SKIP_STRIDE`, `REUSE_ALPHA`) + `llama-graph.cpp` `n_expert_used_il` bound fix. |
+| [`kimi_crossword_b128.cpp`](kimi_crossword_b128.cpp) | **2.78T Parallel Crossword Verification Kernel (`B128/B512`)**: links directly to `libllama.so`, evaluates all `P+D` tokens in one `llama_decode` pass, and emits UTF-8-safe per-cell margins & wrinkle patches. |
+| [`bench_crossword_b128_kimi.py`](bench_crossword_b128_kimi.py) | Reproducible Edge Qwen4-driven `B128/B512` Crossword orchestrator & poison-wrinkle (`537→536`) benchmark harness. |
+| [`bench_roce_preprocessor_kimi_oracle.py`](bench_roce_preprocessor_kimi_oracle.py) | Reproducible RoCE-side compressed preprocessor + 2.78T pinpoint oracle benchmark harness. |
+| [`serve_kimi_v4_oracle_proxy.py`](serve_kimi_v4_oracle_proxy.py) | OpenAI-compatible proxy (`8 s` SSE keep-alive, Open WebUI utility fast-path, `ORACLE_MAX_TOKENS=52`, shared system KV prefix). |
+| [`probe_kimi_real_x_svd.cpp`](probe_kimi_real_x_svd.cpp) / [`analyze_kimi_real_x_svd.py`](analyze_kimi_real_x_svd.py) | Reproducible real-input `RMSNorm(token_embd)` + `blk.1` router SVD neuron-extraction negative-ablation probe (`rank=128` energy `14.7%`, `recall=0.283`). |
 
 ---
 
-## Measured Negative Ablations & Physical Roofline
+## Quick Start
 
-1. **Physical Bandwidth Limit for Pure Single-Stream 2.78T Chat**:
-   - `Kimi-K3.1-Pro` touches ~`108 MB/layer × 79 layers ≈ 8.5 GB/token` (`896` experts/layer, `top-16`). Even with `42 GiB` GB10 GPU cache + `116 GiB` storage-node RAM (`~26%` of `592 GB`), ~`6 GB/token` still traverses NVMe + 100GbE.
-   - On 2× consumer PCIe Gen4 NVMe RAID0 (`~3.5–7 GB/s` random read), pure single-stream AR/DSpark sits at **`0.5–0.75 tok/s`** (absolute 100GbE wire ceiling `12.24 GB/s` ≈ `2.0–3.5 tok/s`). Real-time `10+ tok/s` chat requires either edge-model orchestration/oracle architectures (above) or multi-node DRAM/HBM pools.
-2. **Negative Ablation — User-Space 80 GiB DRAM Cache vs. Linux Page Cache (`v3`)**:
-   - Enabling an explicit `--dram-cache-gb 80` user-space cache alongside buffered `O_RDONLY` `pread` caused **double-buffering + `kswapd` THP compaction stalls** on a 128 GiB storage host (dropping `Q00` from `0.75 → 0.43 tok/s`), whereas **`--dram-cache-gb 0 --pipeline --threads 24`** freed all `116 GiB` for zero-double-buffer Linux page cache while keeping **`88%` RDMA overlap** (`51.2 s` tail across `5.25 TB`).
-3. **Entropy & Near-Storage Split-MoE Probes**:
-   - Real `blk.1.ffn_up_exps` `IQ1_S` weights sit at **`98.05%` Shannon entropy** (`10.77/11.0` bits, `zlib = 0.986×`), ruling out lossless wire compression.
-   - Prototype **Near-Storage Split-MoE** (sending `7 KB` FP16 activations over 100GbE instead of `108.2 MB/layer` weights) achieved **`7,465.0×` wire reduction** (`1.229 ms` avg net RTT, `0.312 ms` min), confirming the next frontier if expert compute is offloaded to storage-side accelerators.
+### 1. Storage Node: Build & Launch `RDMA v4` (`O_DIRECT` + 88 GiB Tier-2 DRAM)
+```bash
+g++ -O3 -std=c++17 -pthread -Wall -Wextra kimi_k31_rdma_server.cpp -libverbs -o kimi_k31_rdma_server_v4
+./kimi_k31_rdma_server_v4 --self-test --dir /path/to/kimi-k31-gguf-shards
+./kimi_k31_rdma_server_v4 \
+  --dir /path/to/kimi-k31-gguf-shards \
+  --port 19880 --dev mlx5_0 --gid 3 \
+  --threads 24 --o-direct --sort-items \
+  --dram-cache-gb 88 --admit-hits 2 --scan-batch-threshold 96 \
+  --pipeline --pipeline-chunk-items 16
+```
 
----
+### 2. GB10 Node: Patch & Build `llama.cpp` (CUDA 13.0 Required for `SM_121a`)
+```bash
+cp rdma_exps_cuda.cu rdma_exps_cuda.h /path/to/llama.cpp/ggml/src/ggml-cuda/
+python3 apply_kimi_rdma_patch.py --root /path/to/llama.cpp
+python3 apply_kimi_spec_predictors.py --root /path/to/llama.cpp
+python3 apply_kimi_hidden_shortcut.py --root /path/to/llama.cpp
+cmake -S /path/to/llama.cpp -B build-kimi-rdma \
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=121a \
+  -DCUDAToolkit_ROOT=/usr/local/cuda-13.0
+cmake --build build-kimi-rdma --target llama-server -j 16
+```
 
-## Package Files
+### 3. Run Pure 2.78T (`S0_mid_topk8`) or Parallel Crossword `B128/B512`
+```bash
+# Pure 2.78T Kimi + DSpark + GCLOCK + S0 vertical shortcut (5/5 verified, Swap = 0 B)
+LLAMA_KIMI_RDMA_EXPS=/path/to/experts_manifest.tsv \
+LLAMA_KIMI_RDMA_HOST=10.0.0.11 LLAMA_KIMI_RDMA_PORT=19880 \
+LLAMA_KIMI_RDMA_CACHE_GB=40 LLAMA_KIMI_RDMA_GCLOCK_MAX_REF=4 \
+LLAMA_KIMI_RDMA_PREFILL_SCAN_TOKENS=16 \
+LLAMA_KIMI_SHORTCUT_START_LAYER=13 LLAMA_KIMI_SHORTCUT_END_LAYER=75 \
+LLAMA_KIMI_SHORTCUT_MID_TOPK=8 \
+./build-kimi-rdma/bin/llama-server -m /path/to/spine.gguf \
+  --spec-type draft-dspark --model-draft /path/to/kimi-k31-pro-dspark-q8_0.gguf \
+  --gpu-layers-draft 999 --spec-draft-n-max 4 \
+  -ngl 999 --fit off -fa on -c 4096 -b 512 -ub 512 --jinja --no-warmup
 
-- [`kimi_k31_rdma_server.cpp`](kimi_k31_rdma_server.cpp) — 100GbE RoCEv2 batched expert server (`v3`: persistent thread pool, `--pipeline` async chunked `RDMA_WRITE` ∥ `pread`, opt-in `--dram-cache-gb`, `--self-test` unit gate).
-- [`rdma_exps_cuda.cu`](rdma_exps_cuda.cu) & [`rdma_exps_cuda.h`](rdma_exps_cuda.h) — GB10 CUDA Tier-1 GPU CLOCK-LRU expert cache + batched RoCEv2 client hook for `llama.cpp`.
-- [`apply_kimi_rdma_patch.py`](apply_kimi_rdma_patch.py) — Opt-in `llama.cpp` patcher (includes `kimi-k31.cpp` `t_layer_inp = prefix_sum` DSpark fix).
-- [`bench_roce_preprocessor_kimi_oracle.py`](bench_roce_preprocessor_kimi_oracle.py) — Reproducible Edge Preprocessor + 2.78T Kimi Pinpoint Knowledge Oracle harness.
+# Edge-seeded 1-pass Parallel Crossword B128/B512 Verification
+python3 bench_crossword_b128_kimi.py --mid-topk 8
+```

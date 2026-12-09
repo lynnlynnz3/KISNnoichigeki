@@ -1,0 +1,104 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{microtype}
+
+\title{\textbf{KISNnoichigeki v4: Practical Inference on a 2.78-Trillion-Parameter Sparse MoE (\texttt{Kimi-K3.1-Pro}) over 100GbE RoCEv2 via \texttt{O\_DIRECT} Tiered Caching, Vertical Significant-Direction Hidden Shortcuts, and Edge-Seeded Parallel Crossword Verification}}
+
+\author{KISNnoichigeki Project \\ \texttt{https://github.com/lynnlynnz3/KISNnoichigeki}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Frontier sparse Mixture-of-Experts (MoE) models now exceed 2.78 trillion parameters (\texttt{Kimi-K3.1-Pro}: 93 layers, 92 MoE layers $\times$ 896 experts/layer, top-16, 592.68\,GB even in \texttt{KLX-IQ1\_S}/\texttt{IQ2\_XXS})---nearly $5\times$ larger than a single 117\,GiB Unified Memory workstation (NVIDIA DGX Spark / GB10). We present \textbf{KISNnoichigeki v4}, a swap-free (\texttt{Swap = 0\,B}) 100GbE RoCEv2 inference and hybrid verification architecture coupling one GB10 with a commodity storage/edge-GPU host. Four verified mechanisms push performance from 0.50\,tok/s (Stage~1 AR) into practical multi-tok/s regimes while passing strict fault-injection gates:
+(1) \textbf{\texttt{RDMA v4}} (\texttt{O\_DIRECT} + 88\,GiB 4\,KiB-prefaulted Tier-2 DRAM + chunked \texttt{pread}\,$\parallel$\,\texttt{RDMA\_WRITE} + GB10 Tier-1 GCLOCK/scan guard) fixes buffered double-buffering stalls (0.62\,GB/s $\to$ \textbf{4.36--5.83\,GB/s}, 95.6\% wire hidden, pure 2.78T decode \textbf{1.06\,tok/s});
+(2) \textbf{Vertical Significant-Direction Hidden Shortcuts} preserve full top-16 on foundation (1..12) and convergence/DSpark (76..92) layers while restricting middle layers (13..75) to top-$K$ router directions, cutting MoE compute by \textbf{$-34.2\%$ to $-51.4\%$} and RDMA/token by \textbf{$-37.6\%$ to $-64.2\%$} (Tier-1 hit $27.3\% \to 49.8\%$, pure 2.78T \textbf{1.68--2.23\,tok/s}, 5/5 including fault injection);
+(3) \textbf{Edge-Seeded Parallel Crossword Verification (\texttt{kimi\_crossword\_b128})} evaluates an entire 70--400 token draft board from edge \texttt{Qwen4-35B} ($\sim$100\,tok/s) in \emph{one} 2.78T parallel pass, sniper-catching a planted off-by-1 poison bug (\texttt{537}\,$\to$\,\texttt{536}) at \textbf{10.96\,logit margin} ($\sim$57,500$\times$ probability ratio) while confirming clean 72--203 token boards in a single pass (94.4\% exact / 100\% valid on GSM, 157 Japanese tokens in 47.6\,s = \textbf{3.30\,draft\_tok/s} / \textbf{5.59\,total\_tok/s});
+(4) \textbf{RoCE-Side Compressed Preprocessor + 2.78T Pinpoint Oracle} attains \textbf{6.70\,tok/s} overall ($13.4\times$ over Stage~1) and \textbf{96.6\,tok/s} on local fast-path queries. We also report four negative ablations, including why DeepSeek-style SVD neuron extraction fails on 896-expert \texttt{Kimi-K3.1-Pro} (rank-128 captures only 14.7\% singular-value energy; real-input recall 0.283 vs.\ 0.222 random).
+\end{abstract}
+
+\section{Introduction and Hardware Context}
+Running a 592.68\,GB sparse MoE model on a single 117\,GiB UMA workstation (GB10) requires streaming missing routed experts over 100GbE RoCEv2 without invoking OS swap (\texttt{Swap = 0\,B}). \texttt{Kimi-K3.1-Pro} keeps its 30\,GiB dense spine (KDA recurrent attention, Gated DSA MLA, \texttt{AttnRes} cross-layer residuals, and dense Shared Experts) permanently resident on GB10 alongside a 40--42\,GiB Tier-1 GPU expert cache and the 2.64\,GB official \texttt{DSpark} drafter. Three prerequisite bring-up fixes enabled bit-accurate execution: (i) pinning CUDA 13.0 to avoid an \texttt{nvcc 13.2.51} \texttt{SM\_121a} PTX miscompilation in \texttt{vecdotq.cuh} (575\% \texttt{IQ1\_S} matmul corruption $\to$ $<0.42\%$), (ii) exposing \texttt{t\_layer\_inp[il] = prefix\_sum} before \texttt{res\_mix} at layers $[76,80,84,88,92]$ (raising \texttt{DSpark} acceptance from $19.5\% \to 80.8\%$), and (iii) setting \texttt{chat\_template\_kwargs: \{"thinking": false\}} for concise verification/oracle outputs.
+
+\section{\texttt{RDMA v4}: \texttt{O\_DIRECT} Tiered Memory and GCLOCK}
+In \texttt{RDMA v3}, combining an 80\,GiB \texttt{MADV\_HUGEPAGE} user-space cache with buffered \texttt{O\_RDONLY} reads caused OS page-cache double-buffering ($80+80 > 123$\,GiB) and \texttt{kswapd}/THP compaction stalls (0.62\,GB/s, decode 0.43\,tok/s). \texttt{RDMA v4} (\texttt{kimi\_k31\_rdma\_server.cpp}) replaces buffered I/O with per-worker 4\,KiB-aligned \texttt{O\_DIRECT} bounce buffers (verified bit-exact on unaligned offsets by \texttt{--self-test}), parallel 4\,KiB prefaulting of 88\,GiB Tier-2 DRAM in 19.3\,s (leaving 28\,GiB free), and scan-resistant admission (\texttt{--admit-hits 2 --scan-batch-threshold 96}). On GB10 (\texttt{rdma\_exps\_cuda.cu}), opt-in GCLOCK (\texttt{max\_ref=4}) and prefill-scan resistance (\texttt{n\_tokens >= 16} inserted at \texttt{ref=0}) prevent prompt prefills from flushing hot decode experts. Across 3.80\,TB transferred, sustained I/O rose $7.0\times$ to \textbf{4.36\,GB/s} (\textbf{5.83--6.8\,GB/s} warm), hiding \textbf{95.6\%} of 100GbE transfer time (\texttt{rdma\_tail = 38.2\,s / 871.8\,s}) and raising pure 2.78T decode to \textbf{1.03--1.06\,tok/s} (\texttt{Swap = 0\,B}).
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Evolution of 100GbE RoCEv2 Transport and Pure 2.78T Decode (\texttt{Swap = 0\,B}).}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Stage / Config & Eff.\ GB/s & Wire Hidden & Pure \texttt{tg} & RAM Hit \\
+\midrule
+Stage 1 (\texttt{v1}, AR) & $\sim$2.50 & 0\% & 0.50 & $\sim$20\% \\
+Stage 2 (\texttt{v2}, DSpark $n{=}4$) & $\sim$2.80 & 0\% & 0.75 & $\sim$25\% \\
+\texttt{v3} buffered 80\,GiB (neg.) & 0.62 & 88\% & 0.43 & thrash \\
+\texttt{v4} (\texttt{O\_DIRECT}+88\,GiB) & \textbf{4.36} (6.8) & \textbf{95.6\%} & 0.94 (1.20) & $\sim$44\% \\
+\texttt{v4} + Tier-1 GCLOCK (\texttt{A}) & \textbf{5.63} & 93.6\% & \textbf{1.06} & $\sim$46\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Negative Ablation: SVD Neuron Extraction on 896-Expert \texttt{Kimi-K3.1-Pro}}
+Probing real dequantized \texttt{IQ1\_S}/\texttt{IQ2\_XXS} weights on \texttt{blk.1} with real routed inputs $x_0 = \mathrm{RMSNorm}(\mathrm{token\_embd})$ via \texttt{blk.1.ffn\_gate\_inp} top-16 (\texttt{probe\_kimi\_real\_x\_svd.cpp}) shows strong oracle SwiGLU sparsity (top 22.2\% neurons hold 89.8\% output energy, $y_{\cos}=0.966$), \emph{but} Kimi's 896 latent experts ($3072\times 3584$) are nearly full-rank: rank-128 SVD captures only \textbf{14.7\%} singular-value energy, yielding real-input top-22.2\% recall of just \textbf{0.283} (random 0.222, $y_{\text{rel\_L2}} = 0.759$) while requiring 60.3\,GB of Q4 sketches. Intra-expert SVD slicing is therefore unsuitable for Kimi-3.1.
+
+\section{Speculative Width Cliff (\texttt{A/B/C/D}) and Vertical Hidden Shortcuts (\texttt{S0--S3})}
+Unlocking \texttt{DSpark}'s native \texttt{block\_size = 7} (\texttt{B}) reduced passes ($15\to 12$) on \texttt{P00} but expanded per-layer unique experts ($\sim$100/layer) beyond GB10's 40\,GiB Tier-1 budget ($\sim$70 slots/layer), collapsing Tier-1 hit from $27.3\% \to 15.9\%$ and increasing RDMA volume by $+28.6\%$ (2,262 $\to$ 2,908\,GB). Our \texttt{R665/R714} confidence gate (\texttt{C}) recovered $+16\text{--}21\%$ over \texttt{B} with 4/4 exactness, while \texttt{R689} relaxed acceptance (\texttt{D}, $k{=}2, m{=}1.0$) reached 85.7\% acceptance (7.1\,tok/pass) on \texttt{P00} but branched on \texttt{P02}.
+
+To cut I/O directly without repacking, \texttt{apply\_kimi\_hidden\_shortcut.py} keeps layers 1..12 and 76..92 (including all five \texttt{DSpark} feature layers) at full top-16 while narrowing middle layers 13..75 to top-$K$ router directions (fixing an upstream \texttt{llama-graph.cpp} \texttt{n\_expert\_used\_il} bound). Table~\ref{tab:shortcut} summarizes our 5-task suite including fault injection (\texttt{F00}: refuting $17\times 23+145=537 \to 536$).
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Vertical Provisional Hidden Shortcuts (\texttt{1..12} \& \texttt{76..92} full top-16, \texttt{Swap = 0\,B}).}
+\label{tab:shortcut}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Config & MoE Cut & RDMA/tok & T1 Hit & Peak \texttt{tg}/\texttt{pp} & 5Q Gate \\
+\midrule
+Baseline \texttt{A} (all top-16) & 0.0\% & 7.34\,GB & 27.3\% & 1.06 / 2.04 & 4/4 \\
+\texttt{S0} (mid top-8) & \textbf{$-$34.2\%} & \textbf{4.58\,GB} & \textbf{37.2\%} & \textbf{1.68} / \textbf{3.10} & \textbf{5/5} \\
+\texttt{S1} (mid top-6) & $-$42.8\% & 3.84\,GB & 40.6\% & 2.11 / 3.70 & 4/5* \\
+\texttt{S2} (mid top-4) & \textbf{$-$51.4\%} & \textbf{2.63\,GB} & \textbf{49.8\%} & \textbf{2.23} / \textbf{3.30} & \textbf{5/5} \\
+\texttt{S3} (skip 31 odd) & $-$33.7\% & --- & --- & 1.92 / 2.58 & verbose \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+{\raggedright \tiny *Caught 1 carry-digit slip (\texttt{546} vs \texttt{536}) on \texttt{F00}; \texttt{S0} stayed spotless and concise (329 tok/5Q).\par}
+\end{table}
+
+\section{Edge-Seeded Parallel Crossword Verification (\texttt{B128/B512}) and RoCE Oracle}
+In \texttt{kimi\_crossword\_b128.cpp}, edge \texttt{Qwen4-35B} ($\sim$100\,tok/s) writes an entire 70--400 token candidate board in 1--3\,s; GB10's 2.78T Kimi evaluates \emph{every} position simultaneously in one \texttt{llama\_decode} pass (reading each of the 896 experts/layer at most once). Tokens within top-5 and $\le 2.5$ logits of Kimi's top-1 are confirmed in parallel; only high-margin \emph{forbidden states} (rank $>5$, digit margin $\ge 5.0$ or general $\ge 7.5$) trigger suffix repair.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Qwen4-Driven 2.78T Crossword \texttt{B128/B256} (\texttt{mid\_topk=8}, 4/4 Pass, \texttt{Swap=0\,B}).}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Task & Rnds & Exact & Valid & 1-Pass \texttt{draft}/\texttt{tot} & E2E \\
+\midrule
+\texttt{CW00} (poison \texttt{537}) & \textbf{2} & 84.5\% & \textbf{95.1\%} & 2.44 / 3.81 & 88.7\,s \\
+\texttt{CW01} (GSM, 72t) & \textbf{1} & \textbf{94.4\%} & \textbf{100.0\%} & 1.66 / 3.73 & \textbf{44.3\,s}* \\
+\texttt{CW02} (JP, 157t) & \textbf{1} & 80.9\% & \textbf{95.5\%} & \textbf{3.30} / \textbf{5.59} & \textbf{49.3\,s} \\
+\texttt{CW03} (Py, 203t) & \textbf{1} & \textbf{90.6\%} & \textbf{98.0\%} & 2.38 / 3.52 & 87.5\,s \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+{\raggedright \tiny \texttt{CW00} R1 sniper-flagged \texttt{pos=89: "537"$\to$"536"} at \textbf{10.96\,margin} (9.93 even at \texttt{mid\_topk=4}, where warm passes reached \textbf{3.47\,draft / 5.21\,total\,tok/s} and \texttt{CW01} confirmed 96.6\% exact in \textbf{34.5\,s} = $7.0\times$ vs \texttt{RDMA v4}). *Clean pass.\par}
+\end{table}
+
+Complementarily, our \textbf{RoCE-Side Compressed Preprocessor + 2.78T Oracle} (\texttt{RDMA v4}) compressed 320--360 token noisy prompts by $2.86\times\text{--}5.73\times$, achieving \textbf{6.70\,tok/s} aggregate ($13.4\times$ over Stage~1; \textbf{7.28\,tok/s} on algorithm debugging, \textbf{96.57\,tok/s} on local fast-path, 29.3\,KB wire, \texttt{Swap = 0\,B}).
+
+\section{Bottlenecks and Path to 10--30+ tok/s}
+With \texttt{S1} telemetry showing 72\% wall time in storage-node NVMe reads (plus periodic GC stalls from a 97\%-full consumer QLC RAID0), freeing $\ge 1$\,TB + \texttt{fstrim} removes tail spikes, and pooling storage-side idle V100 VRAM (128--224\,GiB) with host DRAM (88--105\,GiB) and GB10 Tier-1 (40\,GiB) provides 256--369\,GiB of zero-SSD memory ($50\text{--}72\%$ of MoE weights), putting single-pass \texttt{B256--B512} 2.78T verification squarely in the \textbf{15--30+\,tok/s} regime.
+
+\end{document}

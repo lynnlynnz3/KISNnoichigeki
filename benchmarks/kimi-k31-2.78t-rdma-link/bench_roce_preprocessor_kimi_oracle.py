@@ -2,13 +2,13 @@
 
 責務:
   ユーザー提案の 2 機構を統合して実機検証する:
-    1. RoCE サーバー (edge :18325) 上の Qwen4-35B が「プリプロセッサ兼ルーター」として動作し、
+    1. RoCE サーバー (storage-node :18325) 上の Qwen4-35B が「プリプロセッサ兼ルーター」として動作し、
        - 簡単な質問は 1〜2 秒でローカル即答 (Kimi 呼び出し 0 回・RDMA 0 B)
        - 長文・難問・専門知識が必要な質問は、300〜450 トークンの入力を 35〜60 トークンの
          「極短ピンポイント知識クエリ」へ圧縮する (Kimi の prefill expert 爆発を防ぐ)。
     2. GB10 上の 2.78T Kimi-K3.1-Pro (`thinking=False`) へ 100GbE 経由で極短クエリのみを照会し、
        20〜40 トークンの権威ある知識コア・結論だけを受け取る。
-    3. edge Qwen4-35B がその 2.78T 知識コアを根拠に 250〜400 トークンの完全回答へ展開する。
+    3. storage-node Qwen4-35B がその 2.78T 知識コアを根拠に 250〜400 トークンの完全回答へ展開する。
 ここでは扱わないこと:
   サーバーの起動・停止、重みの改変。
 """
@@ -21,14 +21,18 @@ import time
 import urllib.request
 from pathlib import Path
 
-DEFAULT_ORCH_URL = "http://10.0.0.1:18325/v1/chat/completions"
+DEFAULT_ORCH_URL = "http://10.0.0.11:18325/v1/chat/completions"
 DEFAULT_KIMI_URL = "http://127.0.0.1:18410/v1/chat/completions"
 DEFAULT_ORCH_MODEL_NAME = "Qwen4-35B-A3B-FP16-V100x7"
 DEFAULT_KIMI_MODEL_NAME = "kimi-k31-pro"
 DEFAULT_TIMEOUT_SECONDS = 900
 DEFAULT_PREPROC_MAX_TOKENS = 96
-DEFAULT_ORACLE_MAX_TOKENS = 48
+DEFAULT_ORACLE_MAX_TOKENS = 32
 DEFAULT_EXPAND_MAX_TOKENS = 1024
+KIMI_ORACLE_SYSTEM_PROMPT = (
+    "You are a 2.78T technical knowledge oracle. "
+    "Reply in <=25 words with exact facts, formulas, or core fixes only. No filler."
+)
 KIB_PER_GIB = 1024.0 * 1024.0
 BYTES_PER_KIB = 1024
 
@@ -218,22 +222,20 @@ def main() -> None:
 
         oracle = None
         if need_oracle:
-            # Stage 2 (GB10 2.78T Kimi-K3.1-Pro, thinking=False):
-            # 圧縮済み極短クエリを受け、核心となる事実・数式・修正方針だけを 1〜2 文で返す。
-            oracle_prompt = (
-                "Answer in <=35 words with exact facts, formula, or core fixes only. No filler.\n"
-                f"Q: {compressed_query}"
-            )
+            # Stage 2 (GB10 2.78T Kimi-K3.1-Pro, thinking=False + shared system prompt KV prefix):
             oracle = post_chat(
                 args.kimi_url,
                 DEFAULT_KIMI_MODEL_NAME,
-                [{"role": "user", "content": oracle_prompt}],
+                [
+                    {"role": "system", "content": KIMI_ORACLE_SYSTEM_PROMPT},
+                    {"role": "user", "content": f"Q: {compressed_query}"},
+                ],
                 max_tokens=DEFAULT_ORACLE_MAX_TOKENS,
                 timeout_s=args.timeout,
                 template_kwargs=kimi_kw,
             )
 
-            # Stage 3 (edge Qwen4-35B):
+            # Stage 3 (storage-node Qwen4-35B):
             # 2.78T Kimi の権威ある知識コアを根拠に、ユーザー向けの完全な長文回答＋コードを高速展開。
             expand_prompt = (
                 "Using the verified 2.78T expert facts below as authoritative ground truth, write a complete, "

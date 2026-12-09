@@ -3,7 +3,7 @@
 // Intercepts GGML_OP_MUL_MAT_ID on placeholder *_exps.weight tensors tagged with
 // GGML_CUDA_RDMA_EXPS_MAGIC, maintains a GPU-resident CLOCK-LRU cache of whole
 // (up, gate, down) expert triplets in their exact original GGUF quantization
-// types (IQ1_S, IQ2_XXS, etc.), fetches cache misses from storage host over
+// types (IQ1_S, IQ2_XXS, etc.), fetches cache misses from storage-node over
 // 100GbE RoCEv2 RDMA in a single batched RPC per layer, and dispatches back
 // into upstream ggml_cuda_mul_mat_id (mmvq / mmq_few / mmq) for bit-exact GPU
 // computation.
@@ -34,12 +34,18 @@
 
 namespace {
 
-constexpr const char * kDefaultHost = "10.0.0.1";
+constexpr const char * kDefaultHost = "10.0.0.11";
 constexpr uint16_t kDefaultPort = 19880;
 constexpr const char * kDefaultDev = "rocep1s0f1";
 constexpr int kDefaultGidIndex = 3;
 constexpr double kDefaultCacheGb = 64.0;
 constexpr uint64_t kDefaultReportInterval = 200;
+// R834 GCLOCK の参照カウンタ上限。1 のときは従来の 1-bit CLOCK と完全に同じ動作（opt-in）。
+constexpr uint8_t kDefaultGclockMaxRef = 1;
+constexpr uint8_t kMaxSupportedGclockRef = 15;
+// Prefill スキャン耐性のトークン数しきい値。0 は無効（従来通り）。
+// n_tokens >= prefill_scan_tokens のとき、新規 miss を ref=0 で挿入して decode の hot expert 追い出しを防ぐ。
+constexpr int64_t kDefaultPrefillScanTokens = 0;
 constexpr size_t kStagingBytes = 256ULL * 1024ULL * 1024ULL;
 constexpr size_t kInitialMappedIdsCap = 65536;
 
@@ -213,6 +219,10 @@ struct RdmaExpsEngine {
     size_t last_ids_nb1 = 0;
     uint32_t last_which_mask = 0;
 
+    // Opt-in Tier-1 キャッシュ保護設定 (R834 GCLOCK + Prefill スキャン耐性)
+    uint8_t gclock_max_ref = kDefaultGclockMaxRef;
+    int64_t prefill_scan_tokens = kDefaultPrefillScanTokens;
+
     // Telemetry
     uint64_t report_interval = kDefaultReportInterval;
     uint64_t total_prepares = 0;
@@ -220,6 +230,7 @@ struct RdmaExpsEngine {
     uint64_t total_expert_lookups = 0;
     uint64_t total_expert_hits = 0;
     uint64_t total_expert_misses = 0;
+    uint64_t total_prefill_scan_inserts = 0;
     uint64_t total_rdma_bytes = 0;
     uint64_t total_sync_ns = 0;
     uint64_t total_rdma_rpc_ns = 0;
@@ -584,6 +595,8 @@ struct RdmaExpsEngine {
         const char * gid_env = std::getenv("LLAMA_KIMI_RDMA_GID");
         const char * cache_env = std::getenv("LLAMA_KIMI_RDMA_CACHE_GB");
         const char * rep_env = std::getenv("LLAMA_KIMI_RDMA_REPORT");
+        const char * gclock_env = std::getenv("LLAMA_KIMI_RDMA_GCLOCK_MAX_REF");
+        const char * scan_env = std::getenv("LLAMA_KIMI_RDMA_PREFILL_SCAN_TOKENS");
 
         const std::string host = (host_env && host_env[0]) ? host_env : kDefaultHost;
         const uint16_t port = (port_env && port_env[0]) ? static_cast<uint16_t>(std::atoi(port_env)) : kDefaultPort;
@@ -593,6 +606,14 @@ struct RdmaExpsEngine {
         if (rep_env && rep_env[0]) {
             report_interval = static_cast<uint64_t>(std::max(1, std::atoi(rep_env)));
         }
+        if (gclock_env && gclock_env[0]) {
+            const int parsed_ref = std::atoi(gclock_env);
+            gclock_max_ref = static_cast<uint8_t>(
+                std::clamp(parsed_ref, 1, static_cast<int>(kMaxSupportedGclockRef)));
+        }
+        if (scan_env && scan_env[0]) {
+            prefill_scan_tokens = std::max<int64_t>(0, std::atoll(scan_env));
+        }
 
         if (!load_manifest_and_allocate(manifest_env, cache_gb)) {
             GGML_ABORT("KIMI_RDMA: failed to load manifest / allocate GPU cache");
@@ -600,12 +621,21 @@ struct RdmaExpsEngine {
         if (!connect_rdma(host, port, dev, gid)) {
             GGML_ABORT("KIMI_RDMA: failed to connect RDMA transport");
         }
+        std::fprintf(
+            stderr,
+            "KIMI_RDMA: cache_policy gclock_max_ref=%u prefill_scan_tokens=%lld\n",
+            static_cast<unsigned>(gclock_max_ref),
+            static_cast<long long>(prefill_scan_tokens));
         initialized = true;
     }
 
+    // Tier-1 GPU キャッシュから空きスロットまたは追い出し対象スロットを 1 つ確保する。
+    // 安全不変条件: slot_pin_epoch[idx] == step_epoch のスロットは現在層の演算が使用中のため絶対に追い出さない。
+    // gclock_max_ref > 1 のときは参照カウンタを 1 ずつ減算する GCLOCK (R834) として動作する。
     int32_t allocate_or_evict_slot(CachePool & pool) {
         const size_t n = pool.n_slots;
-        for (size_t probes = 0; probes < n * 3; ++probes) {
+        const size_t max_probes = n * (static_cast<size_t>(gclock_max_ref) + 2);
+        for (size_t probes = 0; probes < max_probes; ++probes) {
             const size_t idx = pool.clock_hand;
             pool.clock_hand = (pool.clock_hand + 1 == n) ? 0 : (pool.clock_hand + 1);
             if (pool.slot_pin_epoch[idx] == step_epoch) {
@@ -615,7 +645,7 @@ struct RdmaExpsEngine {
                 return static_cast<int32_t>(idx);
             }
             if (pool.slot_ref[idx] != 0) {
-                pool.slot_ref[idx] = 0;
+                pool.slot_ref[idx] -= 1;
                 continue;
             }
             pool.key_to_slot.erase(pool.slot_key[idx]);
@@ -801,6 +831,10 @@ struct RdmaExpsEngine {
 
         step_epoch++;
 
+        // 大規模 prefill バッチでは 1 層あたり数百 expert を一度きりで走査するため、
+        // prefill_scan_tokens > 0 のときは新規 miss を ref=0 で入れて decode の hot expert を保護する。
+        const bool is_prefill_scan = (prefill_scan_tokens > 0) && (n_tokens >= prefill_scan_tokens);
+
         // First pass: pin already-cached experts so eviction cannot touch them,
         // and collect deduplicated misses.
         std::vector<int32_t> unique_misses;
@@ -815,7 +849,14 @@ struct RdmaExpsEngine {
                 const int32_t slot = found->second;
                 if (pool.slot_pin_epoch[slot] != step_epoch) {
                     pool.slot_pin_epoch[slot] = step_epoch;
-                    pool.slot_ref[slot] = 1;
+                    if (is_prefill_scan) {
+                        // Prefill hit では既存の強い参照値 (2..gclock_max_ref) を落とさず最低 1 を維持する。
+                        pool.slot_ref[slot] = std::max<uint8_t>(1, pool.slot_ref[slot]);
+                    } else {
+                        // Decode hit では GCLOCK 参照カウンタを上限まで加算し、頻出 expert を保護する。
+                        const uint8_t next_ref = static_cast<uint8_t>(pool.slot_ref[slot] + 1);
+                        pool.slot_ref[slot] = std::min<uint8_t>(gclock_max_ref, next_ref);
+                    }
                     total_expert_lookups++;
                     total_expert_hits++;
                 }
@@ -833,12 +874,15 @@ struct RdmaExpsEngine {
             const int32_t slot = allocate_or_evict_slot(pool);
             const uint64_t key = make_expert_key(layer_id, exp_id);
             pool.slot_key[slot] = key;
-            pool.slot_ref[slot] = 1;
+            pool.slot_ref[slot] = is_prefill_scan ? 0 : 1;
             pool.slot_pin_epoch[slot] = step_epoch;
             pool.key_to_slot[key] = slot;
             misses_with_slots.emplace_back(exp_id, slot);
             total_expert_lookups++;
             total_expert_misses++;
+            if (is_prefill_scan) {
+                total_prefill_scan_inserts++;
+            }
         }
 
         // Fetch missed triplets over 100GbE RoCEv2 RDMA and copy into GPU pool slots.
@@ -875,7 +919,7 @@ struct RdmaExpsEngine {
             const double h2d_s = static_cast<double>(total_h2d_ns) / 1e9;
             std::fprintf(
                 stderr,
-                "KIMI_RDMA: prep=%llu fast=%llu lookups=%llu hits=%llu misses=%llu (hit=%.3f) "
+                "KIMI_RDMA: prep=%llu fast=%llu lookups=%llu hits=%llu misses=%llu (hit=%.3f scan_ins=%llu) "
                 "xfer=%.2f GB rpc=%.2fs (%.2f GB/s) [srv_pread=%.2fs srv_rdma=%.2fs] sync=%.2fs h2d=%.2fs\n",
                 static_cast<unsigned long long>(total_prepares),
                 static_cast<unsigned long long>(total_fast_hits),
@@ -883,6 +927,7 @@ struct RdmaExpsEngine {
                 static_cast<unsigned long long>(total_expert_hits),
                 static_cast<unsigned long long>(total_expert_misses),
                 hit_rate,
+                static_cast<unsigned long long>(total_prefill_scan_inserts),
                 gb,
                 rpc_s,
                 rpc_s > 1e-6 ? gb / rpc_s : 0.0,

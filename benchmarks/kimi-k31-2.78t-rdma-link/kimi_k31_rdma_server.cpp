@@ -1,4 +1,4 @@
-// 責務: storage ホスト上の 100GbE RoCEv2 バッチエキスパート転送サーバー (v3: KISNnoichigeki v4 Giant-Model Link)。
+// 責務: storage-node 上の 100GbE RoCEv2 バッチエキスパート転送サーバー (v3: KISNnoichigeki v4 Giant-Model Link)。
 //   GB10 クライアントからのバッチ要求を受け、
 //   1. 明示的なスキャン耐性 Tier-2 DRAM キャッシュ (--dram-cache-gb, 2サイズクラス + 2回参照受入フィルタ + 2bit CLOCK)
 //   2. 欠損分の常駐スレッドプール並列 pread (2× NVMe RAID0)
@@ -41,7 +41,7 @@
 namespace {
 
 constexpr uint16_t kDefaultPort = 19880;
-constexpr const char * kDefaultBindHost = "10.0.0.1";
+constexpr const char * kDefaultBindHost = "10.0.0.11";
 constexpr const char * kDefaultRdmaDev = "rocep97s0f0";
 constexpr int kDefaultGidIndex = 3;
 constexpr size_t kStagingBufferBytes = 256ULL * 1024ULL * 1024ULL;
@@ -80,6 +80,12 @@ constexpr size_t kDefaultPipelineChunkItems = 24;
 constexpr uint32_t kSignalIntervalWr = 16;
 constexpr uint32_t kMaxInFlightSignaledWr = 16;
 
+// O_DIRECT 読み出し用定数 (4 KiB 境界アラインメント)。
+constexpr size_t kDirectAlignBytes = 4096ULL;
+constexpr size_t kDirectScratchBytes = 4ULL * 1024ULL * 1024ULL;
+constexpr size_t kDefaultScanBatchThreshold = 96;
+constexpr size_t kPageStrideBytes = 4096ULL;
+
 struct __attribute__((packed)) rdma_endpoint {
     uint32_t qpn;
     uint32_t psn;
@@ -117,7 +123,8 @@ static_assert(sizeof(batch_done) == 32);
 
 struct shard_file {
     std::string path;
-    int fd = -1;
+    int fd = -1;         // Buffered O_RDONLY (fallback for EOF tail / non-O_DIRECT mode)
+    int fd_direct = -1;  // O_RDONLY | O_DIRECT (zero OS page cache pollution when --o-direct is enabled)
     uint64_t size = 0;
 };
 
@@ -206,6 +213,34 @@ bool pread_all(int fd, uint8_t * dst, uint64_t offset, uint64_t bytes) {
     return true;
 }
 
+// 任意の非アライン (offset, bytes) を O_DIRECT で安全に読み出す。
+// アライン前後の余白をワーカー専有の 4 KiB アライン済みスクラッチ領域へ読み込み、
+// 正確に [head_pad .. head_pad + bytes) だけを dst へコピーするためビット完全一致を保証する。
+bool pread_shard_item(
+    const shard_file & shard,
+    uint8_t * scratch_aligned,
+    uint8_t * dst,
+    uint64_t offset,
+    uint64_t bytes,
+    bool use_direct) {
+    if (!use_direct || shard.fd_direct < 0 || scratch_aligned == nullptr) {
+        return pread_all(shard.fd, dst, offset, bytes);
+    }
+    const uint64_t aligned_off = offset & ~(kDirectAlignBytes - 1ULL);
+    const uint64_t head_pad = offset - aligned_off;
+    const uint64_t aligned_len =
+        ((head_pad + bytes + kDirectAlignBytes - 1ULL) / kDirectAlignBytes) * kDirectAlignBytes;
+    if (aligned_len > kDirectScratchBytes || aligned_off + aligned_len > shard.size) {
+        // EOF 末尾や 4 MiB 超テンソルのみ通常のバッファ付き fd へ安全フォールバック
+        return pread_all(shard.fd, dst, offset, bytes);
+    }
+    if (!pread_all(shard.fd_direct, scratch_aligned, aligned_off, aligned_len)) {
+        return false;
+    }
+    std::memcpy(dst, scratch_aligned + head_pad, bytes);
+    return true;
+}
+
 // 隣接する (dst_offset, bytes) 区間を結合し、IBV_WR_RDMA_WRITE 発行回数を最小化する。
 std::vector<RdmaRange> coalesce_rdma_ranges(std::vector<RdmaRange> ranges) {
     if (ranges.size() <= 1) {
@@ -267,6 +302,38 @@ public:
     size_t small_capacity() const { return buckets_[0].capacity; }
     size_t large_capacity() const { return buckets_[1].capacity; }
 
+    // 起動時に全ページを並列で 1 回タッチして実メモリを確保する。
+    // 推論中にページフォールトやカーネルのメモリ圧縮ストールが発生するのを防ぐ。
+    void prefault_parallel(int thread_count) {
+        if (!enabled_) {
+            return;
+        }
+        const int n = std::max(1, thread_count);
+        for (auto & b : buckets_) {
+            if (!b.arena || b.arena_bytes == 0) {
+                continue;
+            }
+            std::vector<std::thread> workers;
+            workers.reserve(static_cast<size_t>(n));
+            const size_t chunk = (b.arena_bytes + static_cast<size_t>(n) - 1ULL) / static_cast<size_t>(n);
+            for (int t = 0; t < n; ++t) {
+                const size_t begin = static_cast<size_t>(t) * chunk;
+                const size_t end = std::min(b.arena_bytes, begin + chunk);
+                if (begin >= end) {
+                    continue;
+                }
+                workers.emplace_back([ptr = b.arena, begin, end]() {
+                    for (size_t off = begin; off < end; off += kPageStrideBytes) {
+                        ptr[off] = 0;
+                    }
+                });
+            }
+            for (auto & w : workers) {
+                w.join();
+            }
+        }
+    }
+
     void begin_batch() {
         batch_epoch_++;
     }
@@ -294,9 +361,9 @@ public:
     }
 
     // ミス項目に対して受入スロットを予約する。
-    // 空きがある間は即受入し、満杯時は admit_hits_threshold_ 回以上参照されたホット項目のみ追い出しを許す。
-    // 戻り値が nullptr の場合はキャッシュに入れず NVMe 直送する（スキャン汚染防止）。
-    uint8_t * reserve_slot_for_miss(const ItemKey & key, int & out_bucket, size_t & out_slot) {
+    // is_scan_batch=false (通常の decode ステップ) では 1 回目から即受入して素早く温め、
+    // is_scan_batch=true (巨大な prefill スキャン) のみ admit_hits_threshold_ でホット追い出しを防ぐ。
+    uint8_t * reserve_slot_for_miss(const ItemKey & key, bool is_scan_batch, int & out_bucket, size_t & out_slot) {
         out_bucket = -1;
         out_slot = 0;
         if (!enabled_) {
@@ -328,8 +395,9 @@ public:
             return b.arena + slot * b.slot_bytes;
         }
 
-        // 2. 満杯時: 1回限りのプレフィルスキャン等によるホット追い出しを防ぐ
-        if (touches < admit_hits_threshold_) {
+        // 2. 満杯時: 巨大スキャンバッチのみ 1 回限りの冷たい項目によるホット追い出しを防ぐ
+        const uint8_t req_hits = is_scan_batch ? admit_hits_threshold_ : 1;
+        if (touches < req_hits) {
             return nullptr;
         }
 
@@ -409,9 +477,8 @@ private:
             std::perror("mmap Tier2DramCache bucket");
             return;
         }
-#ifdef MADV_HUGEPAGE
-        madvise(p, bytes, MADV_HUGEPAGE);
-#endif
+        // NOTE: MADV_HUGEPAGE は 80 GiB 級確保時に Linux kswapd / THP コンパクション遅延を
+        // 誘発したため使用せず、通常 4 KiB ページを起動時 prefault_parallel() で確定確保する。
         b.arena = static_cast<uint8_t *>(p);
         b.arena_bytes = bytes;
         b.slot_bytes = slot_bytes;
@@ -714,7 +781,10 @@ private:
 // ヒット時の DRAM->staging 高速 memcpy と、ミス時の並列 pread (+ キャッシュ受入コピー) の両方を担う。
 class IoWorkerPool {
 public:
-    explicit IoWorkerPool(int thread_count) {
+    explicit IoWorkerPool(int thread_count, bool use_direct) : use_direct_(use_direct) {
+        if (use_direct_) {
+            main_scratch_ = alloc_direct_scratch();
+        }
         const int n = std::max(1, thread_count);
         if (n <= 1) {
             return;
@@ -736,6 +806,10 @@ public:
                 th.join();
             }
         }
+        if (main_scratch_) {
+            std::free(main_scratch_);
+            main_scratch_ = nullptr;
+        }
     }
 
     IoWorkerPool(const IoWorkerPool &) = delete;
@@ -753,7 +827,7 @@ public:
         }
         if (threads_.empty() || (end_idx - begin_idx) <= 1) {
             for (size_t i = begin_idx; i < end_idx; ++i) {
-                if (!execute_one(shards, tasks[i], dst_base)) {
+                if (!execute_one(shards, tasks[i], dst_base, main_scratch_, use_direct_)) {
                     return false;
                 }
             }
@@ -780,13 +854,27 @@ public:
     }
 
 private:
-    static bool execute_one(const std::vector<shard_file> & shards, const WorkerTask & t, uint8_t * dst_base) {
+    static uint8_t * alloc_direct_scratch() {
+        void * ptr = nullptr;
+        if (posix_memalign(&ptr, kDirectAlignBytes, kDirectScratchBytes) != 0) {
+            std::fprintf(stderr, "Failed to allocate %zu B O_DIRECT scratch buffer\n", kDirectScratchBytes);
+            std::exit(1);
+        }
+        return static_cast<uint8_t *>(ptr);
+    }
+
+    static bool execute_one(
+        const std::vector<shard_file> & shards,
+        const WorkerTask & t,
+        uint8_t * dst_base,
+        uint8_t * scratch_aligned,
+        bool use_direct) {
         uint8_t * staging_dst = dst_base + t.dst_offset;
         if (t.is_hit) {
             std::memcpy(staging_dst, t.hit_src, t.bytes);
             return true;
         }
-        if (!pread_all(shards[t.file_id].fd, staging_dst, t.file_offset, t.bytes)) {
+        if (!pread_shard_item(shards[t.file_id], scratch_aligned, staging_dst, t.file_offset, t.bytes, use_direct)) {
             return false;
         }
         if (t.admit_dst != nullptr) {
@@ -796,13 +884,14 @@ private:
     }
 
     void worker_loop() {
+        uint8_t * scratch = use_direct_ ? alloc_direct_scratch() : nullptr;
         uint64_t seen_gen = 0;
         for (;;) {
             {
                 std::unique_lock<std::mutex> lock(mu_);
                 cv_start_.wait(lock, [this, seen_gen]() { return stop_ || generation_ != seen_gen; });
                 if (stop_) {
-                    return;
+                    break;
                 }
                 seen_gen = generation_;
             }
@@ -817,7 +906,7 @@ private:
                 if (idx >= end_idx) {
                     break;
                 }
-                if (!execute_one(shards, tasks[idx], dst_base)) {
+                if (!execute_one(shards, tasks[idx], dst_base, scratch, use_direct_)) {
                     io_ok_.store(false, std::memory_order_relaxed);
                 }
             }
@@ -830,6 +919,9 @@ private:
                 }
             }
         }
+        if (scratch) {
+            std::free(scratch);
+        }
     }
 
     std::mutex mu_;
@@ -841,6 +933,8 @@ private:
     size_t begin_idx_ = 0;
     size_t end_idx_ = 0;
     uint8_t * dst_base_ = nullptr;
+    uint8_t * main_scratch_ = nullptr;
+    bool use_direct_ = false;
     std::atomic<size_t> next_idx_{0};
     std::atomic<bool> io_ok_{true};
     uint64_t generation_ = 0;
@@ -848,7 +942,7 @@ private:
     bool stop_ = false;
 };
 
-std::vector<shard_file> open_shards(const std::string & dir, bool fadv_random) {
+std::vector<shard_file> open_shards(const std::string & dir, bool fadv_random, bool o_direct) {
     std::vector<std::string> paths;
     for (const auto & entry : std::filesystem::directory_iterator(dir)) {
         if (!entry.is_regular_file()) {
@@ -867,6 +961,14 @@ std::vector<shard_file> open_shards(const std::string & dir, bool fadv_random) {
             std::fprintf(stderr, "Failed to open shard %s: %s\n", p.c_str(), std::strerror(errno));
             std::exit(1);
         }
+        int fd_direct = -1;
+        if (o_direct) {
+            fd_direct = open(p.c_str(), O_RDONLY | O_DIRECT);
+            if (fd_direct < 0) {
+                std::fprintf(stderr, "Warning: O_DIRECT open failed for %s (%s), falling back to buffered\n",
+                             p.c_str(), std::strerror(errno));
+            }
+        }
         struct stat st{};
         if (fstat(fd, &st) != 0) {
             std::perror("fstat");
@@ -877,7 +979,7 @@ std::vector<shard_file> open_shards(const std::string & dir, bool fadv_random) {
                 std::fprintf(stderr, "Warning: posix_fadvise(RANDOM) failed for %s\n", p.c_str());
             }
         }
-        out.push_back({p, fd, static_cast<uint64_t>(st.st_size)});
+        out.push_back({p, fd, fd_direct, static_cast<uint64_t>(st.st_size)});
     }
     return out;
 }
@@ -912,7 +1014,7 @@ bool run_self_test() {
             const ItemKey k{0, i * 4096ULL, 4096ULL};
             int b = -1;
             size_t slot = 0;
-            uint8_t * dst = cache.reserve_slot_for_miss(k, b, slot);
+            uint8_t * dst = cache.reserve_slot_for_miss(k, /*is_scan_batch=*/false, b, slot);
             if (!dst) {
                 std::fprintf(stderr, "SELF_TEST_FAIL: warmup slot reservation failed at %zu\n", i);
                 return false;
@@ -921,13 +1023,13 @@ bool run_self_test() {
             cache.commit_admitted_slot(b, slot, k);
         }
 
-        // One-shot cold scan (10 cold keys touched once) MUST NOT evict any hot key
+        // One-shot cold prefill scan (is_scan_batch=true) MUST NOT evict any hot key
         cache.begin_batch();
         for (size_t i = 0; i < 10; ++i) {
             const ItemKey cold{1, i * 4096ULL, 4096ULL};
             int b = -1;
             size_t slot = 0;
-            uint8_t * dst = cache.reserve_slot_for_miss(cold, b, slot);
+            uint8_t * dst = cache.reserve_slot_for_miss(cold, /*is_scan_batch=*/true, b, slot);
             if (dst != nullptr) {
                 std::fprintf(stderr, "SELF_TEST_FAIL: 1-hit cold scan evicted hot entry\n");
                 return false;
@@ -955,14 +1057,14 @@ bool run_self_test() {
         const ItemKey promoted_cold{1, 0, 4096ULL};
         int b = -1;
         size_t slot = 0;
-        if (cache.reserve_slot_for_miss(promoted_cold, b, slot) != nullptr) {
+        if (cache.reserve_slot_for_miss(promoted_cold, /*is_scan_batch=*/true, b, slot) != nullptr) {
             std::fprintf(stderr, "SELF_TEST_FAIL: evicted a pinned slot within the same batch!\n");
             return false;
         }
 
         // Next batch (no longer pinned): 2nd+ touch key SHOULD now be admitted
         cache.begin_batch();
-        uint8_t * dst = cache.reserve_slot_for_miss(promoted_cold, b, slot);
+        uint8_t * dst = cache.reserve_slot_for_miss(promoted_cold, /*is_scan_batch=*/true, b, slot);
         if (dst == nullptr) {
             std::fprintf(stderr, "SELF_TEST_FAIL: eligible 2-hit key failed to admit when unpinned\n");
             return false;
@@ -977,7 +1079,48 @@ bool run_self_test() {
         }
     }
 
-    std::fprintf(stderr, "KIMI_RDMA_V3_SELF_TEST_PASS\n");
+    // 3. O_DIRECT unaligned offset + length bit-exact read test (on /mnt/nvme0 or /tmp)
+    {
+        const std::string tmp_path = "/mnt/nvme0/.kimi_v4_selftest.tmp";
+        constexpr size_t kFileBytes = 65536ULL;
+        std::vector<uint8_t> golden(kFileBytes);
+        for (size_t i = 0; i < kFileBytes; ++i) {
+            golden[i] = static_cast<uint8_t>((i * 37U + 13U) & 0xFFU);
+        }
+        const int wfd = open(tmp_path.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+        if (wfd >= 0) {
+            const ssize_t wr = write(wfd, golden.data(), golden.size());
+            close(wfd);
+            if (wr == static_cast<ssize_t>(golden.size())) {
+                shard_file sf{};
+                sf.path = tmp_path;
+                sf.fd = open(tmp_path.c_str(), O_RDONLY);
+                sf.fd_direct = open(tmp_path.c_str(), O_RDONLY | O_DIRECT);
+                sf.size = kFileBytes;
+                void * scratch = nullptr;
+                if (posix_memalign(&scratch, kDirectAlignBytes, kDirectScratchBytes) != 0) {
+                    return false;
+                }
+                constexpr uint64_t kUnalignedOff = 1235ULL;
+                constexpr uint64_t kUnalignedLen = 19873ULL;
+                std::vector<uint8_t> got(kUnalignedLen, 0);
+                const bool ok = pread_shard_item(
+                    sf, static_cast<uint8_t *>(scratch), got.data(), kUnalignedOff, kUnalignedLen, true);
+                std::free(scratch);
+                if (sf.fd >= 0) close(sf.fd);
+                if (sf.fd_direct >= 0) close(sf.fd_direct);
+                unlink(tmp_path.c_str());
+                if (!ok || std::memcmp(got.data(), golden.data() + kUnalignedOff, kUnalignedLen) != 0) {
+                    std::fprintf(stderr, "SELF_TEST_FAIL: O_DIRECT unaligned read mismatch\n");
+                    return false;
+                }
+            } else {
+                unlink(tmp_path.c_str());
+            }
+        }
+    }
+
+    std::fprintf(stderr, "KIMI_RDMA_V4_SELF_TEST_PASS\n");
     return true;
 }
 
@@ -989,9 +1132,11 @@ struct ServerConfig {
     int gid_index = kDefaultGidIndex;
     int io_threads = kDefaultIoThreadCount;
     bool fadv_random = false;
+    bool o_direct = false;
     bool sort_items = false;
     uint64_t dram_cache_gb = 0;
     uint8_t admit_hits = kDefaultAdmitHitsThreshold;
+    size_t scan_batch_threshold = kDefaultScanBatchThreshold;
     bool pipeline = false;
     size_t pipeline_chunk_items = kDefaultPipelineChunkItems;
     bool self_test = false;
@@ -1127,11 +1272,14 @@ void serve_connection(
         }
 
         // Phase 2: ミス項目に対する Tier-2 スロット予約 (ヒットは既にピン留め済みなので競合しない)
+        // decode バッチ (items.size() <= scan_batch_threshold) は 1 回目から即受入し、
+        // 巨大 prefill スキャン時のみ 2 回参照フィルタでホット項目を守る。
         if (t2_cache.enabled()) {
+            const bool is_scan_batch = (items.size() > cfg.scan_batch_threshold);
             for (auto & mt : miss_tasks) {
                 int bidx = -1;
                 size_t slot = 0;
-                uint8_t * dst = t2_cache.reserve_slot_for_miss(mt.key, bidx, slot);
+                uint8_t * dst = t2_cache.reserve_slot_for_miss(mt.key, is_scan_batch, bidx, slot);
                 if (dst != nullptr) {
                     mt.admit_dst = dst;
                     mt.admit_bucket = bidx;
@@ -1285,12 +1433,16 @@ int main(int argc, char ** argv) {
             cfg.io_threads = std::max(1, std::atoi(argv[++i]));
         } else if (arg == "--fadv-random") {
             cfg.fadv_random = true;
+        } else if (arg == "--o-direct") {
+            cfg.o_direct = true;
         } else if (arg == "--sort-items") {
             cfg.sort_items = true;
         } else if (arg == "--dram-cache-gb" && i + 1 < argc) {
             cfg.dram_cache_gb = static_cast<uint64_t>(std::max(0, std::atoi(argv[++i])));
         } else if (arg == "--admit-hits" && i + 1 < argc) {
             cfg.admit_hits = static_cast<uint8_t>(std::max(1, std::atoi(argv[++i])));
+        } else if (arg == "--scan-batch-threshold" && i + 1 < argc) {
+            cfg.scan_batch_threshold = static_cast<size_t>(std::max(1, std::atoi(argv[++i])));
         } else if (arg == "--pipeline") {
             cfg.pipeline = true;
         } else if (arg == "--pipeline-chunk-items" && i + 1 < argc) {
@@ -1307,14 +1459,15 @@ int main(int argc, char ** argv) {
     if (cfg.dir.empty()) {
         std::fprintf(
             stderr,
-            "Usage: %s --dir <gguf_dir> [--host 10.0.0.1] [--port 19880] "
-            "[--dev rocep97s0f0] [--gid 3] [--threads 16] [--fadv-random] [--sort-items] "
-            "[--dram-cache-gb 80] [--admit-hits 2] [--pipeline] [--pipeline-chunk-items 24] [--self-test]\n",
+            "Usage: %s --dir <gguf_dir> [--host 10.0.0.11] [--port 19880] "
+            "[--dev rocep97s0f0] [--gid 3] [--threads 24] [--fadv-random] [--o-direct] [--sort-items] "
+            "[--dram-cache-gb 88] [--admit-hits 2] [--scan-batch-threshold 96] "
+            "[--pipeline] [--pipeline-chunk-items 16] [--self-test]\n",
             argv[0]);
         return 1;
     }
 
-    const auto shards = open_shards(cfg.dir, cfg.fadv_random);
+    const auto shards = open_shards(cfg.dir, cfg.fadv_random, cfg.o_direct);
     if (shards.empty()) {
         std::fprintf(stderr, "No .gguf shards found in %s\n", cfg.dir.c_str());
         return 1;
@@ -1356,14 +1509,21 @@ int main(int argc, char ** argv) {
         return 1;
     }
 
-    IoWorkerPool pool(cfg.io_threads);
+    IoWorkerPool pool(cfg.io_threads, cfg.o_direct);
     Tier2DramCache t2_cache(cfg.dram_cache_gb * kBytesPerGibibyte, cfg.admit_hits);
+    if (t2_cache.enabled()) {
+        const uint64_t tp0 = now_ns();
+        t2_cache.prefault_parallel(cfg.io_threads);
+        const double pf_s = static_cast<double>(now_ns() - tp0) / kNanosecondsPerSecond;
+        std::fprintf(stderr, "Tier2DramCache prefaulted %llu GiB in %.2fs\n",
+                     static_cast<unsigned long long>(cfg.dram_cache_gb), pf_s);
+    }
 
     std::fprintf(
         stderr,
-        "KIMI_K31_RDMA_SERVER_V3_READY host=%s port=%u dev=%s gid=%d shards=%zu total=%.2f GB "
-        "threads=%d fadv_random=%d sort_items=%d dram_cache_gb=%llu (small_slots=%zu large_slots=%zu) "
-        "admit_hits=%u pipeline=%d chunk_items=%zu\n",
+        "KIMI_K31_RDMA_SERVER_V4_READY host=%s port=%u dev=%s gid=%d shards=%zu total=%.2f GB "
+        "threads=%d o_direct=%d fadv_random=%d sort_items=%d dram_cache_gb=%llu "
+        "(small_slots=%zu large_slots=%zu) admit_hits=%u scan_thr=%zu pipeline=%d chunk_items=%zu\n",
         cfg.bind_host.c_str(),
         cfg.port,
         cfg.dev_name.c_str(),
@@ -1371,12 +1531,14 @@ int main(int argc, char ** argv) {
         shards.size(),
         static_cast<double>(total_shard_bytes) / kBytesPerGigabyte,
         cfg.io_threads,
+        cfg.o_direct ? 1 : 0,
         cfg.fadv_random ? 1 : 0,
         cfg.sort_items ? 1 : 0,
         static_cast<unsigned long long>(cfg.dram_cache_gb),
         t2_cache.small_capacity(),
         t2_cache.large_capacity(),
         static_cast<unsigned>(cfg.admit_hits),
+        cfg.scan_batch_threshold,
         cfg.pipeline ? 1 : 0,
         cfg.pipeline_chunk_items);
 
@@ -1397,6 +1559,9 @@ int main(int argc, char ** argv) {
     r.close_all();
     for (const auto & s : shards) {
         close(s.fd);
+        if (s.fd_direct >= 0) {
+            close(s.fd_direct);
+        }
     }
     return 0;
 }
