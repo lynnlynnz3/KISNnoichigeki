@@ -47,6 +47,24 @@
 
 ---
 
+## 2.5. 20-Task Accuracy & Multi-Domain Fault-Catch Suite (510B DS41 V5.1) + Zero-RoCE Single-DGX-Spark Standalone
+
+![KISNnoichigeki V5.1 20-Task Verification & Throughput Suite](../KISNnoichigeki_V5_20Task_Verification.png)
+
+### V5.0 → V5.1 Filter Calibration Ablation (20 Tasks, 72 GiB Arena, `Swap = 0 B`)
+- **V5.0** (first-come wrinkle selection): `9/10` poison caught, `8/10` surgically repaired, `9/10` live pass (opening phrasing drift at `pos ≤ 2` caused false alarms).
+- **V5.1** (skip opening style drift `pos ≤ 2` + max-margin factual conflict priority):
+  - **Part A (10 Multi-Domain Poisoned Drafts)**: **`10/10` caught & `10/10` surgically repaired (100%)** in `1.64–3.06 s` per task (`537→536`, `3911→3901`, `98→99`, `74→72`, `Vitamin C→K`, `O(n²)→O(log n)`, `28→18`, `25→20`, `思路→平均`, `range(1,10)→11`).
+  - **Part B (10 Live Unseen Tasks)**: `9/10` pass (honest failure: `L08` triggered a prose heading synonym `'Example'→'Explanation'` at `m=6.6`), **`17.1 avg / 29.8 peak` E2E tok/s**, **`51.4 avg / 93.5 peak` draft tok/s**, **`67.9 avg / 107.7 peak` total tok/s**, `Swap = 0 B`.
+
+### 100% Standalone Single-DGX-Spark (Zero RoCE, Zero 2nd PC, `Swap = 0 B`)
+Co-locating **BOTH** `Qwen4-35B ALL_MXFP4 + DFlash2 Q8_0` (`~31 GiB`, `60–170 tok/s`) **AND** `510B DeepSeek-V4.1-Flash-1017` (`44 GiB` GCLOCK Arena, `63.0–67.6%` hit) on **ONE single 117 GiB GB10** (`MemAvail = 13.8–17.4 GiB`, **`Swap = 0 B`**):
+- **Poison Fault-Catch & Repair**: **`5/5` (100%) caught & fixed** in `2.72–5.46 s` (`537→536`, `74→72`, `Vit C→K`, `25→20`, `思路→平均`).
+- **Live Single-User Chats**: **`11.2–14.3 tok/s` E2E** (`12.7–86.7` draft / **`14.8–114.7` total tok/s**), plus live spontaneous hallucination catch (`'255'→'510'`, `m=6.1` on `S05`).
+- Full step-by-step installation guide: **[`docs/SINGLE_DGX_SPARK_DS41_V5_INSTALL.md`](../SINGLE_DGX_SPARK_DS41_V5_INSTALL.md)**
+
+---
+
 ## 3. 2.78T `Kimi-K3.1-Pro` × V5 Update — Partitioned Tier-1 Hot/Scratch Cache (`10.22 total tok/s`)
 
 ### Problem Diagnosed & Fixed in `rdma_exps_cuda.cu`

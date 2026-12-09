@@ -4,7 +4,7 @@
 
 *単一 GB10（117 GiB UMA, `Swap = 0 B`）＋ 100GbE RoCEv2・既存 GPU 群で、35B〜510B〜**2.78T** 級スパース MoE モデルを実用速度へ引き上げるカーネル統合推論ランタイム*
 
-> **🚀 Latest (V5):** **[🆕 V5 Full Benchmark Report (510B DS41 `114 tok/s` + 2.78T Kimi `10.2 tok/s`)](docs/versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** &nbsp;|&nbsp; **[V5 Overview](docs/versions/V5_2.78T_CROSSWORD_B512.md)** &nbsp;|&nbsp; **📄 2.78T Paper:** **[Markdown](paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX](paper/latex_v4/main.tex)) &nbsp;|&nbsp; **🔍 Technical Deep Dive:** **[V4/V5 Code & Novelty Analysis](docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md)** &nbsp;|&nbsp; **💻 Code:** [`benchmarks/kimi-k31-2.78t-rdma-link/`](benchmarks/kimi-k31-2.78t-rdma-link/README.md)
+> **🚀 Latest (V5):** **[🆕 Single DGX Spark Standalone Install Guide (Zero RoCE, 510B DS41 V5)](docs/SINGLE_DGX_SPARK_DS41_V5_INSTALL.md)** &nbsp;|&nbsp; **[V5 Full Benchmark Report (510B DS41 + 2.78T Kimi `10.2 tok/s`)](docs/versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** &nbsp;|&nbsp; **[V5 Overview](docs/versions/V5_2.78T_CROSSWORD_B512.md)** &nbsp;|&nbsp; **📄 2.78T Paper:** **[Markdown](paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX](paper/latex_v4/main.tex)) &nbsp;|&nbsp; **🔍 Deep Dive:** **[V4/V5 Code & Novelty](docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md)**
 
 ---
 
