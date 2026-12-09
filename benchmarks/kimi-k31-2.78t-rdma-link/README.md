@@ -16,7 +16,7 @@
 | **`RDMA v4` + Tier-1 GCLOCK (`A`)** | **`1.06 tok/s`** | **`4/4` exact** | `R834` GCLOCK (`max_ref=4`) + Prefill-Scan Guard (`n>=16` `ref=0`) |
 | **Vertical Hidden Shortcut `S0` (`mid_topk=8`)** | **`1.68 tok/s`** (`pp 3.10`) | **`5/5` PASS** (incl. `F00` `537→536`) | `-34.2%` MoE compute, `-37.6%` RDMA/tok, `Tier-1 hit 37.2%` |
 | **Vertical Hidden Shortcut `S2` (`mid_topk=4`)** | **`2.23 tok/s`** (`pp 3.30`) | **`5/5` PASS** (incl. `F00` `537→536`) | `-51.4%` MoE compute, `-64.2%` RDMA/tok, `Tier-1 hit 49.8%` |
-| **Edge-Seeded Crossword `B128/B256`** (`mid_topk=8`) | **`3.19–3.30 draft` / `5.59 total`** | **`4/4` PASS** (`CW00` poison `537→536`) | 1-pass parallel 2.78T logit verification (`94–100%` valid, `margin=10.96` bug catch) |
+| **Edge-Seeded Crossword `B128/B512`** (`mid_topk=8` / `4`) | **`3.30–7.06 draft` / `5.59–8.77 total`** | **`4/4` PASS** (`CW00` poison `537→536`, JP `"思路"→"問題"`) | 1-pass parallel 2.78T logit verification (`94–100%` valid, `margin=9.5–10.96` bug catch) |
 | **RoCE Preprocessor + 2.78T Oracle (`RDMA v4`)** | **`6.70 tok/s`** (`13.4×` S1) / **`96.6`** local | `4/4` routing, `29.3 KB` wire | `2.9×–5.7×` prompt compression + `thinking=false` pinpoint oracle |
 
 ---

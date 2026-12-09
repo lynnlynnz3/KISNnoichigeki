@@ -93,7 +93,7 @@ Task & Rnds & Exact & Valid & 1-Pass \texttt{draft}/\texttt{tot} & E2E \\
 \bottomrule
 \end{tabular}
 \vspace{2pt}
-{\raggedright \tiny \texttt{CW00} R1 sniper-flagged \texttt{pos=89: "537"$\to$"536"} at \textbf{10.96\,margin} (9.93 even at \texttt{mid\_topk=4}, where warm passes reached \textbf{3.47\,draft / 5.21\,total\,tok/s} and \texttt{CW01} confirmed 96.6\% exact in \textbf{34.5\,s} = $7.0\times$ vs \texttt{RDMA v4}). *Clean pass.\par}
+{\raggedright \tiny \texttt{CW00} R1 sniper-flagged \texttt{pos=89: "537"$\to$"536"} at \textbf{10.96\,margin} (9.93 at \texttt{mid\_topk=4}). On long-form \texttt{B256--B512} at \texttt{mid\_topk=4}, single-pass 2.78T verification reached \textbf{5.98\,draft / 8.50\,total\,tok/s} on 258 Japanese tokens (catching a Chinese-ism \texttt{"思路"$\to$"問題"} at 9.52\,margin), \textbf{7.06\,draft / 8.55\,total\,tok/s} on 463 Python tokens (95.5\% valid), and \textbf{6.72\,draft / 8.77\,total\,tok/s} on 406 RDMA/ARM64 tokens ($17.5\times$ vs Stage~1). *Clean pass.\par}
 \end{table}
 
 Complementarily, our \textbf{RoCE-Side Compressed Preprocessor + 2.78T Oracle} (\texttt{RDMA v4}) compressed 320--360 token noisy prompts by $2.86\times\text{--}5.73\times$, achieving \textbf{6.70\,tok/s} aggregate ($13.4\times$ over Stage~1; \textbf{7.28\,tok/s} on algorithm debugging, \textbf{96.57\,tok/s} on local fast-path, 29.3\,KB wire, \texttt{Swap = 0\,B}).

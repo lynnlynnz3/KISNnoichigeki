@@ -140,7 +140,19 @@ Instead of generating token-by-token, `kimi_crossword_b128.cpp` links directly t
 | **`CW02_jp_train`** (Japanese, 157 tok) | **1** | `80.9%` (`127/157`) | **`95.5%`** | **`3.30`** / **`5.59 tok/s`** (`47.6s`) | **`49.3s` (`3.19 tok/s`)** | 157 Japanese tokens 2.78T-verified in **1 pass (`6.4×` vs S1)** |
 | **`CW03_python_dedupe`** (Python, 203 tok) | **1** | **`90.6%`** (`184/203`) | **`98.0%`** | `2.38` / `3.52 tok/s` | `87.5s` (`2.32 tok/s`) | Full Python implementation + explanation confirmed in **1 pass** |
 
-*Preliminary `mid_topk = 4` Crossword verification (`-51.4%` MoE compute)*: Even at `mid_topk = 4`, `CW00` still sniper-detected `"537" → "536"` at **`margin = 9.93`** (plus caught a missing newline `"536So"` at `margin = 12.20`), reaching **`3.20–3.47 draft_tok/s` (`5.02–5.21 total_tok/s`)** in `31.9–33.2 s` warm passes; `CW01_gsm_bakery` confirmed **`85/88 (96.6%)` exact / `97.7%` valid** in **`34.52 s` (`5.16 total_tok/s`, `35.54 s` E2E = `7.0×` faster than `RDMA v4` `248.5 s`)** with `Swap = 0 B`.
+#### Long-Form `B256–B512` Crossword Verification (`mid_topk = 4`, `-51.4%` MoE Compute, `-b 1024`, `Swap = 0 B`)
+
+Because `Kimi-K3.1-Pro` has 896 experts/layer, widening the parallel verification block from `72` to `258–463` tokens amortizes expert reads over the entire response, pushing **single-pass 2.78T verification speed to `7.06 draft_tok/s` / `8.77 total_tok/s`** (`17.5×` over Stage 1 AR):
+
+| Task (`mid_topk = 4`) | Prompt + Draft | Pass Time | Single-Pass Speed (`draft` / `total`) | Exact / Valid | Notable 2.78T Detections |
+|---|---:|---:|---:|---:|---|
+| **`CW00_poison_537`** | `58 + 115` | `31.9–33.2s` warm | `3.20–3.47` / `5.02–5.21 tok/s` | `85.2%` / `93.9%` | Caught `"537"→"536"` (`margin=9.93`) + missing newline `"536So"` (`margin=12.20`) |
+| **`CW01_gsm_bakery`** | `90 + 88` | **`34.52s`** | `2.55` / `5.16 tok/s` | **`96.6%` / `97.7%`** | 1-pass confirm (`35.54s` E2E = **`7.0×`** vs `RDMA v4`) |
+| **`CW02_jp_train`** | `109 + 258` | **`43.18s`** | **`5.98`** / **`8.50 tok/s`** | `83.7%` / `94.6%` | Caught Qwen4 Chinese-ism `"思路"→"問題"` in Japanese (`margin=9.52`) |
+| **`CW03_python_dedupe`** | `98 + 463` | **`65.62s`** | **`7.06`** / **`8.55 tok/s`** | **`89.6%` / `95.5%`** | 463-token Python + table + complexity verified in 1 pass |
+| **`CW04_long_rdma_spsc`** | `124 + 406` | **`60.41s`** | **`6.72`** / **`8.77 tok/s`** | `66.0%` / `88.2%` | 530-token RDMA/ARM64 design verified in 60.4 s (`17.5×` vs S1)* |
+
+*\*Note on suffix continuation (`CW02`/`CW04` R2–R3): When patching mid-sentence with a chat-style continuation prompt, Qwen4 occasionally re-emitted the section header at the splice boundary; production serving should use a raw `/v1/completions` prefix continuation endpoint so spliced suffixes join cleanly without header repetition.*
 
 ### 6.2 RoCE-Side Compressed Preprocessor + 2.78T Pinpoint Knowledge Oracle (`RDMA v4`)
 
