@@ -21,6 +21,10 @@
 
 *All rows above are **100% single-user (`B=1`)**. Separately, multi-path **`B=16` Batch-Union Ensemble** (16 parallel reasoning paths for the same question, tiled `kGuTileM=4, kDnTileM=8`) reaches `70.55 tok/s` aggregate (`~4.41 tok/s/path`, `conf 93.8%` right vs `0.0%` wrong) — kept outside the `B=1` chart & table above.*
 
+### Optional 2-Box External Drafter (`Apple M1 Max 64 GB MLX` ↔ `1× GB10 552B`, `B=1`, `1GbE LAN`)
+
+![2-Box External Drafter B=1: Apple M1 Max 64 GB MLX <-> 1x DGX Spark GB10 552B R862 Verify](docs/KISNnoichigeki_V6_External_Drafter_M1Max_GB10.png)
+
 > **V6.0.1 Verification Disclosures:**
 > - **Verification Taxonomy:** We strictly distinguish (1) *Exact-weight verification* (`M=-1`, original 4-bit MXFP4 weights), (2) *Strict greedy verification* (Top-1 match gate), and (3) *Bit-exact decoding vs sequential AR* (not guaranteed under `SM_121a` FP4×FP8 Tensor Core `TC=1, cos=0.999105` due to FP8 activation quantization; under FP32 Scalar `TC=0`, `2/3` tasks match bit-exactly [`150/150` in `v6_lossless_proof_ds41.json`, `182/182` in `v6_gb10_speedup_freqfilter.json`], with rare close-tie splits from batch-vs-`T=1` FP32 `atomicAdd` ordering).
 > - **Fail-Closed KV Rollback & `v6.0.1` Bug Fix:** `kisn_v6_self_crossword.cpp` now checks every `llama_memory_seq_rm()` return value fail-closed and ships built-in `CHECK_KV_ROLLBACK` (verified bit-exact `cos = 1.00000000`, `max_diff = 0.000000`, `65.9 µs` on Pure H64-VQ). Running this gate also caught and fixed a lazy-init bug where `LLAMA_UNIT_GPU_RESIDUAL_M=0` could clobber a cold-start `M=-1`/`M=256` request before the first decode; `effective_residual_m` and `exact_kernel_dispatches` are now logged in every JSON response.
