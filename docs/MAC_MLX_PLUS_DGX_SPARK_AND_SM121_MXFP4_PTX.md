@@ -1,6 +1,9 @@
 # Silent Mac (Apple Silicon MLX) + DGX Spark (GB10) & Blackwell `SM_121a` Native MXFP4 PTX (`R862` Full-TC) — Install Guide & Standard Benchmarks
 
-> **Navigation:** **[⬆️ Top (`README`)](../README.md)** · **[1-Box Standalone Spark Guide](SINGLE_DGX_SPARK_DS41_V5_INSTALL.md)** · **[V5 Full Report](versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · **[GB10 R846a Build Guide](REPRODUCTION_GB10.md)**
+> **Navigation:** **[⬆️ Top (`README`)](../README.md)** · **[🆕 `v5.1` 3-Branch Adaptive & 5-Arm Hard Audit (`16/16` Std-16, `4/8` Hard-8 `R>=100%`)](V5_1_ADAPTIVE_3BRANCH_AND_4ARM_AUDIT.md)** · **[1-Box Standalone Spark Guide](SINGLE_DGX_SPARK_DS41_V5_INSTALL.md)** · **[V5 Full Report](versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · **[GB10 R846a Build Guide](REPRODUCTION_GB10.md)**
+
+> **🆕 `v5.1` Update Note (Parameter Count & High-Fidelity 3-Branch Mode):**
+> `DeepSeek-V4.1-Flash-1017` has **`552.0 B` MoE Transformer backbone parameters** (`+ 196.5 B` Engram = **`748.49 B` total loaded**, `334.72 GiB`, 44 GGUF shards; earlier notes below informally called it `510B`). The `R862` config below is our **Max-Throughput Fast-Approx** profile (`88.7 avg / 148.7 peak verify tok/s`, `19–26 tok/s` E2E, `15/16` Std-16). For **full 552B hard-reasoning fidelity (`16/16` Std-16, `4/8` Hard-8 `R>=100%`, `0%` unverified fallback)**, use **`KISN v5.1`** (`bash patches/gb10/build_v51.sh` + `bash scripts/serve_spark_ds41_v51_mac_mlx.sh`) — see **[`V5_1_ADAPTIVE_3BRANCH_AND_4ARM_AUDIT.md`](V5_1_ADAPTIVE_3BRANCH_AND_4ARM_AUDIT.md)**!
 
 Pair a **silent Apple Silicon Mac** (e.g., **M1 Max 64 GB** running `mlx-community/Qwen3-30B-A3B-4bit` over plain 1GbE LAN — **zero RoCE**) with a **single NVIDIA DGX Spark (GB10, 117 GiB UMA, `Swap = 0 B`)** running **510B `DeepSeek-V4.1-Flash-1017`** using our **`R862` Full-Projection Blackwell `SM_121a` Native MXFP4 Tensor Core (`Gate + Up + Down` all on `kind::mxf8f6f4`) + `-ub 512` Batch-Union + `m_demand=128` + `Cache-Bonus` + Middle-Layer `Mid-TopK=4`** engine.
 

@@ -1,0 +1,507 @@
+{
+  "summary": {
+    "arm": "arm3_r862_pure_ar_nothink",
+    "total": 16,
+    "max_temp_c": 59,
+    "GPQA-Diamond": {
+      "correct": 3,
+      "total": 8,
+      "acc_pct": 37.5,
+      "avg_wall_s": 56.24
+    },
+    "AIME-2024": {
+      "correct": 1,
+      "total": 8,
+      "acc_pct": 12.5,
+      "avg_wall_s": 64.92
+    },
+    "overall_correct": 4,
+    "overall_acc_pct": 25.0,
+    "avg_wall_s": 60.58,
+    "avg_e2e_tps": 15.32,
+    "patched_count": 0,
+    "fallback_count": 0
+  },
+  "results": [
+    {
+      "id": "GPQA_01",
+      "suite": "GPQA-Diamond",
+      "gold": "D",
+      "extracted": "D",
+      "correct": true,
+      "wall_s": 34.463,
+      "pred_n": 505,
+      "pred_tps": 15.15,
+      "prompt_ms": 1171.9,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.6,
+        "swap_kib": 0,
+        "temp_c": 49
+      },
+      "raw_reply": "Let's reason step by step.\n\nOption a: Earth-mass and Earth-radius → density = 1 Earth density (≈5.5 g/cm³).\n\nOption b: 2 Earth masses, density ≈5.5 g/cm³ → density given directly as 5.5 g/cm³.\n\nOption c: Same composition as Earth but 5× mass. For Earth-like composition, radius scales roughly as M^(1/3) (for similar interior density models, actually radius increases less than M^(1/3) due to compression; density increases with mass). Density ∝ M/R³. If R ∝ M^(1/3), density constant; but compression makes density higher than constant. For 5 Earth masses, density likely ~6–7 g/cm³ (more compressed). So density > 5.5.\n\nOption d: Same composition as Earth but half mass. For smaller mass, less compression → density lower than Earth's (≈5.5). Half Earth mass with same composition → density ~5.0–5.2 g/cm³ (roughly).\n\nCompare c vs b: b has density exactly 5.5. c has 5 Earth masses, same composition → density higher than Earth's uncompressed density due to compression. Earth's uncompressed density ~4 g/cm³? Wait, actual Earth density 5.5 includes compression. For 5× mass, compression increases density significantly. Realistic models: 5 Earth masses same composition → density ~6.5–7 g/cm³. So c > b.\n\nOption a density = 5.5 (Earth). b density = 5.5. c density > 5.5. d density < 5.5.\n\nThus highest density is c.\n\nCheck: For same composition, density increases with mass due to self-compression. So 5× mass > 2× mass > 1× mass > 0.5× mass in density (assuming same composition). b has 2× mass but density 5.5, which is lower than expected for 2× Earth mass same composition? Actually 2 Earth masses same composition density ~6.0? But b says density approx 5.5, maybe not same composition? But b is given density 5.5. c is 5× mass same composition → density definitely > 5.5. So c wins.\n\nFINAL_ANSWER: D</think>FINAL_ANSWER: D"
+    },
+    {
+      "id": "GPQA_02",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "",
+      "correct": false,
+      "wall_s": 67.329,
+      "pred_n": 1024,
+      "pred_tps": 15.49,
+      "prompt_ms": 1277.7,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.59,
+        "swap_kib": 0,
+        "temp_c": 53
+      },
+      "raw_reply": "The absorption line energy is 3.9 μeV, corresponding to a photon wavelength of about 318 μm (rest-frame frequency ~0.94 THz). At redshift z≈0.21 (2.1 Gpc), the observed wavelength is ~385 μm, so the rest-frame line falls in the submillimeter band. This energy matches the fine-structure transition of neutral atomic oxygen (O I) at 158 μm? Wait, 3.9 μeV corresponds to λ≈318 μm, which is close to the rotational transition of CO? Let's check: 3.9 μeV = 3.9e-6 eV; λ(μm)=1240/E(eV) ≈ 1240/3.9e-6 ≈ 3.18e8 μm? No, 1240/3.9e-6 = 3.18e8? That's wrong. 1240 eV·nm / 3.9e-6 eV = 3.18e8 nm = 318,000 μm? Wait, 1240 eV·nm = 1.24 eV·μm. So λ(μm)=1.24/E(eV). E=3.9e-6 eV → λ=1.24/3.9e-6 ≈ 3.18e5 μm = 318 mm? That's 0.318 mm = 318 μm. Yes, 318 μm. At z=0.21, observed λ=318/(1+0.21)≈385 μm. Rest-frame 318 μm corresponds to frequency ~0.94 THz. This is the [C II]? No, [C II] 158 μm. [O I] 63 μm? No. The 318 μm line is the fine-structure transition of neutral carbon? C I 3P→3P? Actually C I has fine structure at 609 μm and 158 μm? Wait, C I 3P1→3P2 at 158 μm? No, that's [C II]? Let's recall: [C II] 158 μm, [O I] 63 μm and 145 μm, C I 158 μm? Hmm. The 318 μm line might be the J=3→2 rotational transition of CO? CO J=3→2 at 345 GHz? No, 345 GHz is 870 μm. CO J=1→0 at 115 GHz (2.6 mm). J=~? 318 μm corresponds to 0.94 THz, which is CO J=~? CO rotational spacing B≈57.6 GHz? No, CO B≈57.6 cm^-1? Actually CO rotational constant B≈2.3 cm^-1? Wait, CO J=1→0 at 115 GHz (2.6 mm). J=3→2 at 345 GHz (870 μm). J=8→7 at 920 GHz (326 μm). So 318 μm is close to CO J=8→7? But absorption lines in extragalactic sources at z=0.21? The detected absorption line energy equivalent is 3.9 μeV. That's rest-frame? The problem says \"detected absorption line energy equivalent is about 3.9 micro electron volts\". Usually this means observed energy? If observed energy is 3.9 μeV, then rest-frame energy = 3.9 μeV * (1+z) = 3.9*1.21 ≈ 4.7 μeV. But the question asks what is most likely observed with this absorption line in the Milky Way. So we need to identify the transition from the observed energy? Wait, the absorption line is detected at Earth with energy 3.9 μeV. That corresponds to observed wavelength λ_obs = 1240/3.9e-6? No, 1240 eV·nm / 3.9e-6 eV = 3.18e8 nm = 318,000 nm = 318 μm. Wait, 1240 eV·nm = 1.24 eV·μm. So λ_obs = 1.24/3.9e-6 = 3.18e5 μm? That's 318 mm? I keep messing up. Let's do carefully: E(eV) = hc/λ = 1240 eV·nm / λ(nm). So λ(nm) = 1240 / E(eV). E=3.9e-6 eV → λ=1240/3.9e-6 = 3.18e8 nm = 3.18e5 μm = 318 mm? Wait, 1 nm=1e-9 m, 1 μm=1e-6 m, so 1 nm=1e-3 μm. 3.18e8 nm = 3.18"
+    },
+    {
+      "id": "GPQA_03",
+      "suite": "GPQA-Diamond",
+      "gold": "D",
+      "extracted": "",
+      "correct": false,
+      "wall_s": 68.488,
+      "pred_n": 1024,
+      "pred_tps": 15.41,
+      "prompt_ms": 2091.9,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.53,
+        "swap_kib": 0,
+        "temp_c": 55
+      },
+      "raw_reply": "We need to relate equilibrium temperature ratios to orbital distances and masses, then to orbital periods via Kepler's laws.\n\nEquilibrium temperature \\(T \\propto (L/a)^{1/4} (1-\\alpha)^{1/4} R^{1/2}\\), but for same star and albedo, \\(T \\propto a^{-1/2} R^{1/2}\\). Also \\(R \\propto M^{?}\\) depending on composition; but problem gives mass ratios and asks period ratio. Wait, TTV masses given, but equilibrium temp ratio between planets depends on distance and radius. However, if we assume similar density? Let's parse.\n\nGiven:\n\\(T_1/T_2 \\approx 1.4\\)\n\\(T_2/T_3 \\approx 2.3\\)\nMass ratios: \\(M_1/M_2 \\approx 1.15\\), \\(M_2/M_3 \\approx 1.35\\).\n\nWe want \\(P_3/P_1\\).\n\nEquilibrium temp for circular orbit around same star, albedo equal:\n\\(T \\propto (M_p R_p^{-2})^{1/4}? \\) Wait standard formula: \\(T = T_* (R_*/a)^{1/2} (1-\\alpha)^{1/4}\\). Actually \\(T_e = T_* (R_*/2a)^{1/2} (1-\\alpha)^{1/4}\\). So independent of planet mass/radius! Wait yes equilibrium temp depends only on star luminosity and distance (and albedo), not planet mass. But problem gives masses—maybe to use density-radius relation? Or maybe masses needed for TTV-derived masses but not temp? Hmm.\n\nIf T independent of mass, then \\(T \\propto a^{-1/2}\\). Then \\(T_1/T_mb = (a_2/a_1)^{1/2}\\). So distance ratios from temps:\n\\(a_2/a_1 = (T_1/T_2)^2 = 1.4^2 = 1.96\\).\n\\(a_3/a_2 = (T_2/T_3)^2 = 2.3^2 = 5.29\\).\nThus \\(a_3/a_1 = 1.96*5.29 ≈ 10.37\\).\n\nKepler's third law: \\(P^2 \\propto a^3/M_*\\) (same star). So \\(P_3/P_1 = (a_3/a_1)^{3/2} (M_* same)\\). ≈ \\(10.37^{1.5}\\). sqrt(10.37)≈3.22, times 10.37 ≈ 33.4. That matches D. But masses given? If we include planet mass in Kepler? For exoplanets orbiting same star, \\(P^2 \\propto a^3/(M_* + M_p)\\). Masses are small relative to star, so negligible. But given mass ratios maybe to compute something? Wait if temp independent of mass, masses irrelevant. But problem includes masses—red herring? Or maybe equilibrium temp formula includes planet radius, and radius derived from mass assuming constant density? Let's check.\n\nIf constant density, \\(R \\propto M^{1/3}\\). Then \\(T_e \\propto a^{-1/2} R^{1/2} \\propto a^{-1/2} M^{1/6}\\). Then \\(T_1/T_2 = (a_2/a_1)^{1/2} (M_1/M_2)^{1/6}\\). So \\(a_2/a_1 = (T_1/T_2)^2 (M_1/M_2)^{-1/3}\\). Wait rearrange: \\(T_1/T_2 = (a_2/a_1)^{1/2} (M_1/M_2)^{1/6}\\). So \\(a_2/a_1 = (T_1/T_2)^2 (M_1/M_2)^{-1/3}\\). Given M1/M2=1.15, cube root ~1.048, inverse ~0.954. So a2/a1 ≈1.96*0.954≈1.87. Similarly a3/a2 = (T2/T3)^2 (M2/M3)^{-1/3} = 5.29*(1.35^{-1/3}). cube root 1.35≈1.105, inverse≈0.905. So a3/a2≈4.79. Then a3/a1≈1.87*4.79≈8.96. Period ratio = (8.96)^{1.5} ≈ 26.8. Not among options. Hmm.\n\nIf constant radius? Then T independent of mass, same as first. If mass-radius relation different? For gas giants, R ∝ M^{0."
+    },
+    {
+      "id": "GPQA_04",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "C",
+      "correct": true,
+      "wall_s": 28.474,
+      "pred_n": 402,
+      "pred_tps": 15.35,
+      "prompt_ms": 2335.7,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.54,
+        "swap_kib": 0,
+        "temp_c": 55
+      },
+      "raw_reply": "We need ratio (no spots)/(spots) for Ti neutral level populations. Boltzmann ratio ∝ exp(ΔE/kT). Ratio_no_spots / Ratio_spots = exp(ΔE/kT_spot)/exp(ΔE/kT_no_spot) = exp[ΔE/k (1/5500 - 1/6000)].\n\nΔE = hc/λ = 1240 eV·nm / 144.8 nm ≈ 8.56 eV. Wait λ=1448 Å=144.8 nm. hc=1240 eV nm, so ΔE≈8.56 eV.\n\n1/5500 - 1/6000 = (6000-5500)/(5500*6000)=500/33,000,000=1/66,000 K^-1.\n\nΔE/k in K = 8.56 eV / (8.617e-5 eV/K) ≈ 99,400 K.\n\nProduct ≈ 99,400/66,000 ≈ 1.506. exp(1.506) ≈ 4.51.\n\nThus ratio no spots / spots ≈ 4.5. FINAL_ANSWER: C\n\nNeed concise key steps.</think>Boltzmann ratio ∝ exp(ΔE/kT). Ratio(no spots)/Ratio(spots) = exp[ΔE/k (1/5500 − 1/6000)].  \nΔE = hc/λ = 1240 eV·nm / 144.8 nm ≈ 8.56 eV → ΔE/k ≈ 9.94×10^4 K.  \nTemperature term: 1/5500 − 1/6000 = 1/66,000 K⁻¹.  \nExponent ≈ 9.94×10^4 / 66,000 ≈ 1.51; exp(1.51) ≈ 4.5.  \n\nFINAL_ANSWER: C"
+    },
+    {
+      "id": "GPQA_05",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "",
+      "correct": false,
+      "wall_s": 70.877,
+      "pred_n": 1024,
+      "pred_tps": 15.31,
+      "prompt_ms": 4036.2,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.53,
+        "swap_kib": 0,
+        "temp_c": 56
+      },
+      "raw_reply": "Let's break down the problem.\n\nWe are given:\n- Star mass \\( M_* = 1.5 M_\\odot \\), radius \\( R_* = 1.2 R_\\odot \\), Teff = 6300 K.\n- Planet1 mass \\( m_1 = 7 M_\\oplus \\), radius \\( r_1 = 1.7 R_\\oplus \\).\n- Planet2 mass \\( m_2 = 5 M_\\oplus \\), radius \\( r_2 = 1.3 R_\\oplus \\).\n- Both circular orbits.\n- RV method measures periodic Doppler shift in [OI] line at 6300 Å (rest wavelength).\n- Shift amplitude for Planet1: 0.03 Å; for Planet2: 0.04 Å.\n- Same albedo for both planets.\n- Asked: ratio of equilibrium temperatures \\( T_{eq1}/T_{eq2} \\).\n\n---\n\n### Step 1: Equilibrium temperature formula\nFor a planet in circular orbit around a star, equilibrium temperature (assuming uniform temperature, same albedo, fast rotation? Actually formula usually \\( T_{eq} = T_* (R_*/2a)^{1/2} (1-A)^{1/4} \\), but here same albedo and same star, so \\( T_{eq} \\propto a^{-1/2} \\). Wait, actually \\( T_{eq} = \\left( \\frac{(1-A) L_*}{4 \\pi a^2 \\sigma}\\right)^{1/4} \\propto a^{-1/2} \\). Yes.\n\nSo ratio \\( T_{eq1}/T_{eq2} = (a_2/a_1)^{1/2} \\).\n\nNeed orbital semi-major axes ratio.\n\n---\n\n### Step 2: RV shift amplitude relation to orbital parameters\nRV method: Doppler shift amplitude \\( \\Delta \\lambda / \\lambda = (K/c) \\) where \\( K \\) is RV semi-amplitude of star due to planet.\n\nFor circular orbit, star's RV semi-amplitude:\n\\[\nK_* = \\frac{m_p \\sin i}{M_*} \\frac{2 \\pi a}{P} \\frac{1}{\\sqrt{1-e^2}}? \n\\]\nActually standard formula: \\( K = \\frac{2 \\pi G^{1/3}}{c} \\frac{m_p \\sin i}{(M_*+m_p)^{2/3} P^{1/3}} \\) ... but easier: \\( K_* = \\frac{m_p}{M_*} v_* \\) where \\( v_* = \\frac{2\\pi a}{P} \\frac{m_p}{M_*+m_p} \\)?? Let's derive.\n\nIn circular orbit, center of mass: \\( m_p a_p = M_* a_* \\), separation \\( a = a_p + a_* \\). Orbital period \\( P = 2\\pi \\sqrt{a^3/(G(M_*+m_p))} \\). Star's orbital velocity amplitude \\( v_* = 2\\pi a_* / P = \\frac{m_p}{M_*+m_p} \\frac{2\\pi a}{P} \\). Using Kepler's third law \\( \\frac{2\\pi a}{P} = \\sqrt{G(M_*+m_p)/a} \\), so \\( v_* = \\frac{m_p}{M_*+m_p} \\sqrt{G(M_*+m_p)/a} = \\frac{m_p}{\\sqrt{a(M_*+m_p)}} \\sqrt{G}? \\) Wait, let's do carefully.\n\nActually \\( v_* = \\frac{m_p}{M_*+m_p} \\sqrt{G(M_*+m_p)/a} = \\frac{m_p \\sqrt{G}}{\\sqrt{a(M_*+m_p)}} \\). Hmm, but standard formula: \\( K = \\frac{m_p \\sin i}{M_*+m_p} \\sqrt{\\frac{G(M_*+m_p)}{a(1-e^2)}} \\). For circular e=0, sin i unknown but here we assume edge-on? Transit method implies edge-on (sin i ~ 1). But RV amplitude given as Doppler shift in Å, which is \\( \\Delta \\lambda = \\lambda_0 K/c \\). So \\( K = c \\Delta \\lambda / \\lambda_0 \\). Since both planets observed same line, same λ0, so K ∝ Δλ.\n\nThus \\( \\Delta \\lambda \\propto K \\propto \\frac{m_p}{M_*+m_p} \\sqrt{\\frac{G(M_*+m_p)}{a}} \\)?? Wait, let's check dimensions: \\( K \\) has velocity dimension. Standard formula: \\( K = \\frac{m_p \\sin i}{M_*"
+    },
+    {
+      "id": "GPQA_06",
+      "suite": "GPQA-Diamond",
+      "gold": "A",
+      "extracted": "A",
+      "correct": true,
+      "wall_s": 33.255,
+      "pred_n": 474,
+      "pred_tps": 15.38,
+      "prompt_ms": 2484.5,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.5,
+        "swap_kib": 0,
+        "temp_c": 56
+      },
+      "raw_reply": "To produce the same amplitude as spots covering 20% of one hemisphere with ΔT=1000K at Teff=6000K, first compute spot-induced amplitude. Using blackbody flux ratio: spot flux relative to quiet star is (5000/6000)^4 ≈ 0.482. The hemisphere filling factor 20% means average over visible hemisphere: f=0.2. Amplitude roughly f*(1 - Fspot/Fquiet) = 0.2*(1-0.482)=0.104 (peak-to-peak? Actually rotational modulation amplitude is half the difference between spot side and unspotted side? Need careful factor). For a single spot group covering 20% of one hemisphere, maximum flux deficit relative to unspotted is 0.2*(1-0.482)=0.104. But rotational modulation peak-to-peak is that deficit (max when spots face Earth, min when not). Exoplanet transit depth = (Rpl/Rstar)^2. Equating 0.104 = (Rpl/Rstar)^2 gives Rpl/Rstar ≈ 0.322. So A ~0.32. FINAL_ANSWER: A</think>Let's reason through the key steps.\n\n1. **Spot-induced flux deficit (maximum)**  \n   - Spot temperature = 6000K - 1000K = 5000K.  \n   - Flux ratio spot/quiet star (blackbody) = (5000/6000)^4 ≈ 0.482.  \n   - Flux deficit per spot area relative to quiet = 1 - 0.482 = 0.518.  \n   - Filling factor on one hemisphere = 20% = 0.2.  \n   - Maximum flux deficit when spots face Earth ≈ 0.2 × 0.518 ≈ 0.104 (10.4%).\n\n2. **Exoplanet transit depth**  \n   - Transit depth = (Rpl/Rstar)^2 (assuming uniform disk and small planet relative to star).\n\n3. **Equate amplitudes**  \n   - (Rpl/Rstar)^2 ≈ 0.104 → Rpl/Rstar ≈ √0.104 ≈ 0.322.\n\nThis matches choice A (~0.32).\n\nFINAL_ANSWER: A"
+    },
+    {
+      "id": "GPQA_07",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "",
+      "correct": false,
+      "wall_s": 76.793,
+      "pred_n": 1024,
+      "pred_tps": 14.81,
+      "prompt_ms": 7708.1,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.37,
+        "swap_kib": 0,
+        "temp_c": 57
+      },
+      "raw_reply": "Key reasoning steps:\n\n1. Convert RA to decimal degrees (15° = 1h, so RA in degrees = RA_h × 15):\n   - Star1: RA = 15° (given), Dec = -75°\n   - Star2: RA = 30°, Dec = 55°\n   - Star3: RA = 11h × 15 = 165°, Dec = 48°\n   - Star4: RA = 85°, Dec = -48°\n   - Star5: RA = 10h × 15 = 150°, Dec = 60°\n\n2. Determine visibility from each observatory site (Paranal: lat ≈ -24.6°, Keck: lat ≈ +19.8° or +20°). A star is circumpolar/always visible if |Dec| > 90° - |lat| (for same hemisphere) or if Dec is above horizon at some time (roughly |lat| + |Dec| > 0 for rising). More precisely, a star is observable (above horizon at some time) if Dec > lat - 90° and Dec < 90° + lat (for northern/southern limits). For simplicity, check if Dec is within the range of declinations that can rise above horizon at the site: Paranal (lat ≈ -24.6°): stars with Dec > -90° - (-24.6°) = -65.4°? Wait, formula: min Dec visible = lat - 90° = -24.6° - 90° = -114.6° (always below? No, that's wrong). Let's use: star rises if Dec > -(90° - |lat|) for opposite hemisphere? Actually, a star is visible from a site if its Dec satisfies: Dec > lat - 90° (for rising above horizon at some time) and Dec < 90° + lat (for circumpolar? No, circumpolar if Dec > 90° - |lat| for same hemisphere). Let's simplify: For a site at latitude φ, stars with Dec > φ - 90° can rise above horizon at some time (since altitude = 90° - |φ - Dec| > 0 when |φ - Dec| < 90°). So condition for observable at some time: Dec > φ - 90° and Dec < 90° + φ (but Dec max is 90°, so upper limit is 90° for northern φ? Actually, Dec < 90° + φ is always true for φ > 0? Wait, for φ negative, 90° + φ < 90°, so stars with Dec > 90° + φ are circumpolar? Let's be precise: A star is circumpolar (never sets) if Dec > 90° - |φ| for same hemisphere (φ and Dec same sign) or Dec < - (90° - |φ|) for opposite? Hmm, standard formula: \n   - Circumpolar (never sets): Dec > 90° - |φ| if φ and Dec same sign (for northern φ > 0, Dec > 90° - φ; for southern φ < 0, Dec < 90° + φ? Wait, let's use absolute: circumpolar if |Dec| > 90° - |φ| and same sign as φ? Actually, for φ = -24.6° (southern), stars with Dec < -90° + 24.6° = -65.4° are circumpolar (never set). So Dec < -65.4° is circumpolar at Paranal. Stars with Dec > -65.4° can rise above horizon at some time (and set). For Keck (φ ≈ +19.8°), circumpolar if Dec > 90° - 19.8° = +70.2° (never set). Stars with Dec < +70.2° can rise above horizon at some time (and set). Also, stars with Dec < -90° + 19.8° = -70.2°? Wait, for northern site, stars with Dec < -(90° - φ) = -70.2° are never visible (always below horizon). So observable range at Keck: Dec > -70.2° (can rise) and Dec < +70.2°? No, circumpolar if Dec > +70.2° (never set, always visible). Stars with Dec between -70.2° and +70.2° rise and set (visible at some time). Stars with Dec < -70.2° are circumpolar below horizon (never visible). Wait, formula: For latitude φ, a star is:\n     - Circumpolar (never sets): Dec > 90° - |φ| if φ > 0 (northern) or Dec < -"
+    },
+    {
+      "id": "GPQA_08",
+      "suite": "GPQA-Diamond",
+      "gold": "A",
+      "extracted": "",
+      "correct": false,
+      "wall_s": 70.23,
+      "pred_n": 1024,
+      "pred_tps": 15.13,
+      "prompt_ms": 2586.8,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.35,
+        "swap_kib": 0,
+        "temp_c": 58
+      },
+      "raw_reply": "The peak at 790 nm is the quasar's rest-frame peak, redshifted by cosmic expansion. For a blackbody/quasar peak, Wien's law relates observed wavelength λ_obs to rest wavelength λ_rest by λ_obs = λ_rest(1+z). The problem states the peak is at 790 nm and flux drops significantly at shorter wavelengths, so λ_obs = 790 nm. But we need λ_rest to infer z. For quasars, the rest-frame optical peak is often taken around 300–400 nm (or sometimes 121.6 nm Lyα, but that's not near infrared/optical peak). However, the wording \"peak at 790 nm\" likely refers to observed peak, and the \"shorter wavelengths <790 nm flux drops significantly\" confirms it's the peak. Without explicit rest wavelength, standard quasar spectral peak is often assumed at ~300 nm? Wait, typical quasar SED peaks in UV/optical around 300–400 nm. If λ_rest ≈ 300 nm, z ≈ 790/300 - 1 ≈ 1.63. If λ_rest ≈ 400 nm, z ≈ 0.975. If λ_rest ≈ 121.6 nm (Lyα), z ≈ 5.5, but that's not near infrared/optical peak. The problem likely assumes a specific rest-frame peak, perhaps 300 nm? Let's check distances for z ~ 1.6 in flat ΛCDM with H0=70, Ωm=0.3, ΩΛ=0.7. Comoving distance D_c = ∫0^z c dz'/H(z') with H(z)=H0 sqrt(Ωm(1+z)^3+ΩΛ). For z=1.63, D_c ≈ ? Standard tables: z=1.5 → D_c ≈ 4.3 Gpc? Wait, comoving distance to z=1.5 is about 4.3 Gpc? Actually luminosity distance ~ 7 Gpc? Let's recall: comoving distance to z=1 is ~4.2 Gpc? No, that's wrong. In ΛCDM, comoving distance to z=1 is ~3.3 Gpc? Let me compute roughly. H0=70 km/s/Mpc = 70/299792 ≈ 0.233 h? Actually c/H0 = 299792/70 ≈ 4286 Mpc ≈ 4.286 Gpc. So Hubble radius c/H0 ≈ 4.3 Gpc. Comoving distance to z=1 in Einstein-de Sitter (Ωm=1) is (2c/H0)(1-1/sqrt(1+z)) ≈ 2*4.3*(1-1/sqrt2) ≈ 8.6*0.293 ≈ 2.52 Gpc? Wait, formula for flat matter-dominated: D_c = (2c/H0)(1 - 1/sqrt(1+z)). For z=1: 2*4.286*(1-0.707)=8.572*0.293=2.51 Gpc. For ΛCDM with Ωm=0.3, ΩΛ=0.7, D_c is larger at same z? Actually acceleration makes comoving distance larger. At z=1, D_c ≈ 3.3 Gpc? Let me check standard cosmology tables. Comoving distance to z=1 in ΛCDM (Ωm=0.3, ΩΛ=0.7, H0=70) is about 3.3 Gpc? Wait, I recall luminosity distance to z=1 is ~7 Gpc? No, luminosity distance d_L = D_c(1+z). If D_c=3.3, d_L=6.6 Gpc. That sounds right for z=1. But comoving distance to z=1 is ~3.3 Gpc? Actually many tables list comoving distance to z= reflecting age? Let me verify. In flat ΛCDM, D_c(z) = (c/H0) ∫0^z dz'/sqrt(Ωm(1+z')^3+ΩΛ). For Ωm=0.3, ΩΛ=0.7, H0=70, c/H0=4.286 Gpc. Integral to z=1: integrand 1/sqrt(0.3*8+0.7)=1/sqrt(2.4+0.7)=1/sqrt3.1≈0.568. But integrand decreases from 1/sqrt(1.0)=1 at z=0 to 0.568 at z=1, average ~0.75, so D_c≈4.286*0.75≈3.2 Gpc. Yes, ~3.3 Gpc. For z=1.63, integrand at z"
+    },
+    {
+      "id": "AIME24_01",
+      "suite": "AIME-2024",
+      "gold": "204",
+      "extracted": "204",
+      "correct": true,
+      "wall_s": 43.002,
+      "pred_n": 618,
+      "pred_tps": 15.34,
+      "prompt_ms": 2774.7,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.45,
+        "swap_kib": 0,
+        "temp_c": 57
+      },
+      "raw_reply": "Let distance be 9 km, coffee stop time t minutes.\n\nAt speed s: walking time = 9/s hours, total = 4 h = 240 min, so 9/s + t/60 = 4 → 9/s = 4 - t/60.\n\nAt speed s+2: total = 2 h 24 min = 144 min, so 9/(s+2) + t/60 = 144/60 = 12/5.\n\nSubtract equations:\n9/s - 9/(s+2) = 4 - 12/5 = 8/5.\n9[(s+2)-s]/[s(s+2)] = 18/[s(s+2)] = 8/5.\nCross multiply: 90 = 8s(s+2) → s(s+2)=45/4 → 4s²+8s-45=0.\nDiscriminant 64+720=784=28². s=(-8+28)/8=20/8=5/2 km/h.\n\nThen 9/(5/2)=18/5=3.6 h=216 min walking. Total 240 min → t=24 min.\n\nAt speed s+1/2 = 5/2+1/2=3 km/h, walking time = 9/3=3 h=180 min. Total including t=24 min is 204 min.\n\nFINAL_ANSWER: 204</think>Let distance be 9 km, coffee stop time t minutes.\n\nAt speed s: walking time = 9/s hours, total = 4 h = 240 min, so 9/s + t/60 = 4 → 9/s = 4 - t/60.\n\nAt speed s+2: total = 2 h 24 min = 144 min, so 9/(s+2) + t/60 = 144/60 = 12/5.\n\nSubtract equations:\n9/s - 9/(s+2) = 4 - 12/5 = 8/5.\n9[(s+2)-s]/[s(s+2)] = 18/[s(s+2)] = 8/5.\nCross multiply: 90 = 8s(s+2) → s(s+2)=45/4 → 4s²+8s-45=0.\nDiscriminant 64+720=784=28². s=(-8+28)/8=20/8=5/2 km/h.\n\nThen 9/(5/2)=18/5=3.6 h=216 min walking. Total 240 min → t=24 min.\n\nAt speed s+1/2 = 5/2+1/2=3 km/h, walking time = 9/3=3 h=180 min. Total including t=24 min is 204 min.\n\nFINAL_ANSWER: 204"
+    },
+    {
+      "id": "AIME24_02",
+      "suite": "AIME-2024",
+      "gold": "113",
+      "extracted": "2",
+      "correct": false,
+      "wall_s": 69.528,
+      "pred_n": 1024,
+      "pred_tps": 15.08,
+      "prompt_ms": 1702.3,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.37,
+        "swap_kib": 0,
+        "temp_c": 58
+      },
+      "raw_reply": "We need to find \\(AP\\) where \\(AD\\) is a symmedian-like cevian? Actually, \\(D\\) is intersection of tangents at \\(B\\) and \\(C\\), so \\(AD\\) is the \\(A\\)-symmedian (or \\(A\\)-median? No, symmedian). Let's recall: In triangle \\(ABC\\), if tangents at \\(B\\) and \\(C\\) meet at \\(D\\), then \\(AD\\) is the \\(A\\)-symmedian, and it intersects the circumcircle again at \\(P\\). There is a known formula: \\(AP = \\frac{2bc}{b^2+c^2} \\cdot AM\\)? Wait, better: The symmedian point \\(K\\) divides \\(AP\\) in ratio? Let's derive.\n\nKnown result: If \\(AD\\) is symmedian from \\(A\\) (D on BC extended? Actually D is outside BC? Wait tangents at B and C meet at D, which lies on A-polar line of BC? No, D is pole of BC w.r.t. ω, so AD is symmedian of triangle ABC. Yes, AD is symmedian cevian from A to BC? Wait D is not on BC generally; AD meets BC at some point? Actually AD meets ω at P and BC at some point? Let's clarify: D is intersection of tangents at B and C. Line AD meets ω again at P. Also AD meets BC at some point, call it E? But D is not on BC. However, AD is symmedian of A in triangle ABC? Yes, known: The symmedian from A passes through the pole of BC w.r.t. circumcircle. So AD is symmedian. It meets BC at E such that BE/EC = (AB/AC)^2 = c^2/b^2? Wait standard symmedian ratio: BE/EC = (AB/AC)^2 = c^2/b^2? Actually symmedian from A to BC divides BC in ratio AB^2/AC^2 = c^2/b^2? Let's check: median divides in b/c? Symmedian divides in c^2/b^2? Let's recall: If cevian from A meets BC at E, then BE/EC = (AB/AC)^2 * (CE? no). By cevian theorem: BE/EC = (AB^2/AC^2) * (??) Actually Stewart theorem: b^2 BE + c^2 EC = a AE^2? Wait. Symmedian is isogonal of median. Median ratio BE/EC = c/b? Wait median from A to BC: E midpoint, BE=EC. Isogonal cevian ratio: If median has ratio BE/EC = c/b? No, median hits midpoint so ratio 1. Isogonal cevian (symmedian) ratio = (c/b)^2? Let's derive: If cevian AE has ratio BE/EC = x/y, then isogonal cevian AE' has ratio BE'/E'C = (c^2/y)/(b^2/x)? Actually known: If cevian divides opposite side in ratio m:n (near B:m, near C:n), then isogonal cevian divides in ratio (c^2/n)/(b^2/m)? Let's use barycentric: median barycentrics (1:1:1?) Wait barycentric coordinates: A=(1,0,0), B=(0,1,0), C=(0,0,1). Median from A meets BC at (0,1,1) barycentric? Actually midpoint of BC has barycentrics (0:1:1). Isogonal conjugate of median is symmedian. Isogonal conjugate in barycentric: If point P=(x:y:z), isogonal conjugate P*=(a^2/x : b^2/y : c^2/z). Median point centroid G=(1:1:1), isogonal conjugate = (a^2:b^2:c^2) = symmedian point K. Line AK meets BC at (0:b^2:c^2)? Wait barycentric of intersection of AK with BC: set x=0 in line through A and K? Line through A(1:0:0) and K(a^2:b^2:c^2) has points (t:b^2:c^2)? Actually barycentric line equation: determinant |x y z; 1 0 0; a^2 b^2 c^2| = 0 => -b^2 z + c^2 y =0 => y/z = b^2/c^2? Wait y/z = b^2/c^2? Let's compute determinant: x*(0*c^2 - 0*b^2) - y*(1*c^2 - 0*a^2) + z*(1*b^2 - 0*a^2) = -y c^2 + z b^2 ="
+    },
+    {
+      "id": "AIME24_03",
+      "suite": "AIME-2024",
+      "gold": "371",
+      "extracted": "4",
+      "correct": false,
+      "wall_s": 70.001,
+      "pred_n": 1024,
+      "pred_tps": 14.98,
+      "prompt_ms": 1706.4,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.33,
+        "swap_kib": 0,
+        "temp_c": 58
+      },
+      "raw_reply": "We need the probability that the blue set is congruent (under rotation) to the red set, i.e. the coloring is invariant under some nontrivial rotation combined with a color swap. Equivalently, the set of blue vertices is mapped to the red vertices by a rotation.\n\nLabel vertices 0,...,7. Let B be blue set. Condition: ∃ rotation r^k (k=cream irst 0,...,7) such that B + k ≡ complement(B) mod 8. This means B and its complement are translates by k. For such k, applying twice gives B ≡ B+2k, so 2k ≡ 0 mod 8, so k ∈ {0,4} for nontrivial? Wait k=0 gives B=comp(B) impossible unless empty? Actually k=0 means B=comp(B) impossible. k=4 gives B+4=comp(B), so B has exactly 4 vertices and is opposite symmetric (B=-B+4). k odd? 2k mod 8 = 2,6 not 0, so no odd k. Wait condition B+k=comp(B) implies B+2k=B, so 2k=0 mod 8, k=0 or 4. k=0 impossible. So only k=4. Thus condition is B invariant under 180 rotation? Wait B+4=comp(B) means B is mapped to complement by 180 rotation. That means for each antipodal pair, exactly one is blue. Number such B = 2^4=16. Total colorings 2^8=256. Probability 16/256=1/16? But wait: condition is ∃ rotation mapping blue to red. We found only k=4 works? Let's check: if B+4=comp(B), then rotation by 4 maps blue to red. Yes. Are there other k? Suppose B+k=comp(B). Then B+2k=B. Nontrivial rotations preserving B: identity and 180 (if B symmetric under 180). Wait B+2k=B means 2k=0 mod8 => k=0 or4. k=0 impossible. k=4 gives B+4=comp(B). So only k=4. But wait, what about k odd? B+k=comp(B) => B+2k=B. 2k mod8 can be 2,6 if k odd, not 0. So no odd. So only k=4. Thus condition exactly B+4=comp(B). That's 16 colorings. Probability 16/256=1/16. m+n=17? But AIME answer 0-999, 17 plausible. Wait maybe I mislabeled? Let's recheck: rotation mapping blue to red means there exists rotation r such that r(B)=R=comp(B). So B = r^{-1}(comp(B)) = comp(r(B))? Actually r(B)=comp(B) => B = r^{-1}(comp(B)) = comp(r^{-1}(B))? Let's do group action: rotation group acts on colorings by shifting. Condition: ∃g such that g(B)=comp(B). Equiv: ∃g such that g(B)=comp(B). Apply g: g^2(B)=g(comp(B))=comp(g(B))=comp(comp(B))=B. So g^2 stabilizes B. g^2 is rotation by 2k if g rotation by k. So 2k ≡0 mod8 => k=0,4. k=0 impossible. k=4 works if B+4=comp(B). So yes only k=4. Number B with B+4=comp(B): for each antipodal pair {v,v+4}, exactly one blue. 4 pairs => 2^4=16. Total 2^8=256. Prob=1/16. m+n=17.\n\nBut wait: is it possible that rotation by k maps blue to red but also B invariant under some other rotation? We already considered g^2 stabilizes B. If g order  eig? g rotation by k. g^2=id or 180. If g^2=id then k=0 or4. k=0 impossible. k=4 gives g^2=id? Wait rotation by 4 squared is rotation by 8=id. So g order 2. Then g(B)=comp(B) implies g^2(B)=B, but g^2=id so B=comp(B) impossible. Wait careful: g(B)=comp(B). Apply g: g^2(B)=g(comp(B))=comp(g(B))=comp(comp(B))=B. So g^2 stabilizes B. If g=rotation by 4, g^2=id, so id stabilizes B trivially. But g(B)=comp(B) means B+4="
+    },
+    {
+      "id": "AIME24_04",
+      "suite": "AIME-2024",
+      "gold": "385",
+      "extracted": "2",
+      "correct": false,
+      "wall_s": 69.319,
+      "pred_n": 1024,
+      "pred_tps": 15.08,
+      "prompt_ms": 1490.9,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.45,
+        "swap_kib": 0,
+        "temp_c": 57
+      },
+      "raw_reply": "Let's break down the problem.\n\nWe have:\n\\[\nf(x) = \\left|\\,|x| - \\tfrac12\\,\\right|, \\qquad g(x) = \\left|\\,|x| - \\tfrac14\\,\\right|.\n\\]\nWe need intersections of:\n\\[\ny = 4 g(f(\\sin(2\\pi x))) \\tag{1}\n\\]\nand\n\\[\nx = 4 g(f(\\cos(3\\pi y))). \\tag{2}\n\\]\n\n---\n\n### Step 1: Simplify \\(f\\) and \\(g\\) on relevant ranges\n\nSince \\(\\sin\\) and \\(\\cos\\) outputs are in \\([-1,1]\\), \\(f(\\sin)\\) and \\(f(\\cos)\\) are in \\([0,1]\\).\n\nLet's compute \\(g(f(t))\\) for \\(t\\in[-1,1]\\).\n\nFirst, \\(f(t) = \\left|\\,|t|-\\tfrac12\\,\\right|\\).\n\nFor \\(t\\in[-1,1]\\):\n\n- If \\(|t| \\ge 1/2\\), then \\(|t|-1/2 \\ge 0\\), so \\(f(t) = |t|-1/2\\). This ranges from \\(0\\) (at \\(|t|=1/2\\)) to \\(1/2\\) (at \\(|t|=1\\)).\n- If \\(|t| \\le 1/2\\), then \\(|t|-1/2 \\le 0\\), so \\(f(t) = 1/2 - |t|\\). This ranges from \\(1/2\\) (at \\(t=0\\)) down to \\(0\\) (at \\(|t|=1/2\\)).\n\nSo \\(f(t)\\) is a \"tent\" shape on \\([-1,1]\\): peaks at \\(t=0\\) with value \\(1/2\\), zeros at \\(t=\\pm 1/2\\), and value \\(1/2\\) again at \\(t=\\pm 1\\). Wait, let's check:\n\nAt \\(t= tangents? Let's tabulate:\n\n- \\(t=0\\): \\(f(0)=1/2\\).\n- \\(t=1/2\\): \\(f(1/2)=0\\).\n- \\(t=1\\): \\(f(1)=1/2\\).\n- \\(t=-1/2\\): \\(f(-1/2)=0\\).\n- \\(t=-1\\): \\(f(-1)=1/2\\).\n\nSo indeed, \\(f(t)\\) on \\([-1,1]\\) is like a W-shape? No, it's: from \\(t=-1\\) (value 1/2) down to \\(t=-1/2\\) (0), up to \\(t=0\\) (1/2), down to \\(t=1/2\\) (0), up to \\(t=1\\) (1/2). That's an M-shape? Actually it's like two tents joined at zero? Wait, let's see: It's symmetric, even. On [0,1]: from 0 (value 1/2) down to 1/2 (value 0), up to 1 (value 1/2). So it's a V-shape on [0,1]? No, it's decreasing then increasing: so it's like a \"U\" shape? Wait, decreasing then increasing means it's a \"V\" shape? No, decreasing then increasing is a \"U\" shape? Wait, decreasing then increasing is a \"V\"? No, decreasing then increasing is a \"U\"? Let's clarify: decreasing from 1/2 to 0, then increasing from 0 to 1/2: that's a \"V\" shape? No, a V shape has minimum at bottom, here minimum is 0 at 1/2, so yes it's a V shape? Wait, decreasing then increasing is a \"V\" shape? No, decreasing then increasing is a \"U\" shape? Actually, decreasing then increasing is a \"V\" shape? No, decreasing then increasing is a \"U\" shape? Wait, let's think: A U shape opens upward, has a minimum. Decreasing then increasing means it goes down then up, so it's a U shape? No, a U shape is like parabola y=x^2, which decreases for x<0 then increases for x>0: yes that's a U shape. So here on [0,1], f(t) decreases from 1/2 to 0 at t=1/2, then increases from 0 to 1/2 at t=1. So it's a U shape on [0,1]? Wait, but at t= humps? Actually, let's plot: t=0: 1/2, t=1/2: 0, t=1: 1/2. So it's a V shape?"
+    },
+    {
+      "id": "AIME24_05",
+      "suite": "AIME-2024",
+      "gold": "110",
+      "extracted": "289",
+      "correct": false,
+      "wall_s": 67.284,
+      "pred_n": 1024,
+      "pred_tps": 15.52,
+      "prompt_ms": 1343.3,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.35,
+        "swap_kib": 0,
+        "temp_c": 59
+      },
+      "raw_reply": "We need the least prime \\(p\\) such that \\(p^2 \\mid n^4+1\\) for some \\(n\\). Then find least positive \\(m\\) with \\(p^2 \\mid m^4+1\\).\n\nFirst, \\(n^4 \\equiv -1 \\pmod{p^2}\\) implies \\(-1\\) is a fourth power mod \\(p^2\\). For odd prime \\(p\\), this requires \\(p \\equiv 1 \\pmod{8}\\) (since fourth powers mod \\(p\\) are exactly elements of order dividing \\((p-1)/4\\), and \\(-1\\) has order 4, so 4 divides \\((p-1)/4\\), i.e. \\(p \\equiv 1 \\pmod{8}\\)). Also \\(p=2\\): \\(n^4+1\\) odd, so not divisible by 4; mod 4, \\(n^4 \\equiv 0,1\\), so \\(n^4+1 \\equiv 1,2\\), never 0 mod 4. Thus \\(p\\) odd and \\(p \\equiv 1 \\pmod{8}\\).\n\nCheck primes \\(p \\equiv 1 \\pmod{8}\\): \\(p=17\\). Need \\(n^4 \\equiv -1 \\pmod{17^2=289}\\). First mod 17: primitive root \\(g\\), \\(n \\equiv g^k\\), \\(g^{4k} \\equiv -1 = g^8\\) (since order of -1 is 2, wait: mod 17, \\(g^{16}=1\\), \\(-1=g^8\\), so \\(4k \\equiv 8 \\pmod{16}\\), \\(k \\equiv 2 \\pmod{4}\\). So \\(n \\equiv g^{2+4j}\\). Then \\(n^4 \\equiv g^{8+16j} \\equiv g^8 \\equiv -1 \\pmod{17}\\). Good.\n\nNow lift mod 17^2. Let \\(n = g^{2+4j} + 17t\\). Compute \\(n^4+1\\) mod 289. Use binomial: \\((a+17t)^4 = a^4 + 4a^3(17t) + 6a^2(17t)^2 + ...\\). Mod 289, terms with \\(t^2\\) times 17^2 vanish? Actually \\(6a^2(17t)^2 = 6a^2*289 t^2 \\equiv 0\\). \\(4a^3*17t = 68a^3 t\\). So \\(n^4+1 \\equiv a^4+1 + 68a^3 t \\pmod{289}\\). Need \\(a^4+1 \\equiv 0 \\pmod{17}\\) (true) and divisible by 17 to lift? Wait, \\(a^4+1\\) is divisible by 17 but not necessarily 17^2. Let \\(a^4+1 = 17B\\). Then \\(n^4+1 \\equiv 17B + 68a^3 t = 17(B + 4a^3 t) \\pmod{289}\\). Need \\(B + 4a^3 t \\equiv 0 \\pmod{17}\\). Since \\(a\\) not divisible by 17, \\(4a^3\\) invertible mod 17, so unique \\(t\\) mod 17 exists. Thus Hensel lifts always if derivative \\(4a^3\\) not 0 mod 17 (true). So for any \\(a\\) with \\(a^4 \\equiv -1 \\mod 17\\), there is \\(n\\) mod 289 with \\(n^4 \\equiv -1 \\mod 289\\). Thus \\(p=17\\) works? Wait, need \\(n^4+1\\) divisible by \\(p^2\\). Yes, Hensel gives solution mod 289. So least prime \\(p\\) is 17? But check smaller primes \\(p \\equiv 1 \\mod 8\\): 17 is first such prime? Primes: 2,3,5,7,11,13,17. 17 is first \\(1 \\mod 8\\)? 5 is 5 mod 8, 13 is 5 mod 8, 7 is 7, 11 is 3, 3 is 3. So yes 17 is least. Wait, what about p=2? Already ruled out. So p=17.\n\nNow find least positive \\(m\\) such that \\(17^2 \\mid m^4+1\\). We need least \\(m\\) mod 289 satisfying \\(m^4 \\equiv -1 \\mod 289\\). Since group mod 289 is cyclic of order \\(\\phi(289)=17*16=272\\). Let primitive root \\(g\\) mod 289. Then \\(m \\equiv g^k\\), need \\(g^{4k}"
+    },
+    {
+      "id": "AIME24_06",
+      "suite": "AIME-2024",
+      "gold": "104",
+      "extracted": "89",
+      "correct": false,
+      "wall_s": 67.86,
+      "pred_n": 1024,
+      "pred_tps": 15.57,
+      "prompt_ms": 2153.5,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.26,
+        "swap_kib": 0,
+        "temp_c": 59
+      },
+      "raw_reply": "We need solve tetrahedron with opposite edges lengths given. Let vertices coordinates convenient.\n\nLet\nA=(0,0,0), B=(x,y,z), C=(c1,c2,0), D=(d1,d2,d3).\n\nGiven AB=√41, AC=√80, AD=√89, BC=√89, BD=√80, CD=√41.\n\nSet A origin. Let B=(u,v,w). Let C=(a,b,0). Let D=(p,q,r).\n\nAB: u²+v²+w²=41.\nAC: a²+b²=80.\nAD: p²+q²+r²=89.\nBC: (a-u)²+(b-v)²+w²=89.\nBD: (p-u)²+(q-v)²+(r-w)²=80.\nCD: (p-a)²+(q-b)²+r²=41.\n\nSubtract AB-AC? Let's derive.\n\nBC² - AC² = (a-u)²+(b-v)²+w² - (a²+b²) = u²+v²+w² -2au-2bv = 89-80=9.\nBut u²+v²+w²=41, so 41 -2(au+bv)=9 => au+bv=16.\n\nBD² - AD² = (p-u)²+(q-v)²+(r-w)² - (p²+q²+r²) = u²+v²+w² -2pu-2qv-2rw =80-89=-9.\n41 -2(pu+qv+rw) = -9 => pu+qv+rw=25.\n\nCD² - AC²? Wait CD²=41, AC²=80. CD² - AC² = (p-a)²+(q-b)²+r² - (a²+b²)= p²+q²+r² -2ap-2bq = 41-80=-39.\nAD=89 => p²+q²+r²=89. So 89 -2(ap+bq)= -39 => ap+bq=64.\n\nBC² - AB² = (a-u)²+(b-v)²+w² - (u²+v²+w²)= a²+b² -2au-2bv =89-41=48.\na²+b²=80 => 80 -2(au+bv)=48 => au+bv=16 consistent.\n\nBD² - AB² = (p-u)²+(q-v)²+(r-w)² - (u²+v²+w²)= p²+q²+r² -2pu-2qv-2rw =80-41=39.\n89 -2(pu+qv+rw)=39 => pu+qv+rw=25 consistent.\n\nAD² - AB² = p²+q²+r² - (u²+v²+w²)=89-41=48. So p²+q²+r² - (u²+v²+w²)=48. But p²+q²+r²=89, u²+v²+w²=41 => 48 yes.\n\nCD² - AB²? CD²=41, AB²=41 => (p-a)²+(q-b)²+r² - (u²+v²+w²)=0.\nExpand p²+q²+r² + a²+b² -2ap-2bq - (u²+v²+w²)=0.\n89+80 -2(ap+bq) -41=0 => 128 -2(ap+bq)=0 => ap+bq=64 consistent.\n\nBD² - AC²? BD²=80, AC²=80 => (p-u)²+(q-v)²+(r-w)² - (a²+b²)=0.\np²+q²+r² + u²+v²+w² -2pu-2qv-2rw - (a²+b²)=0.\n89+41 -2(pu+qv+rw) -80=0 => 50 -2(pu+qv+rw)=0 => pu+qv+rw=25 consistent.\n\nCD² - AD²? CD²=41, AD²=89 => (p-a)²+(q-b)²+r² - (p²+q²+r²)=41-89=-48.\na²+b² -2ap-2bq = -48 => 80 -2(ap+bq)= -48 => ap+bq=64 consistent.\n\nSo equations:\nu²+v²+w²=41 (1)\na²+b²=80 (2)\np²+q²+r²=89 (3)\nau+bv=16 (4)\npu+qv+rw=25 (5)\nap+bq=64 (6)\nAlso BC²=89: (a-u)²+(b-v)²+w²="
+    },
+    {
+      "id": "AIME24_07",
+      "suite": "AIME-2024",
+      "gold": "721",
+      "extracted": "3",
+      "correct": false,
+      "wall_s": 66.572,
+      "pred_n": 1024,
+      "pred_tps": 15.74,
+      "prompt_ms": 1563.2,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.28,
+        "swap_kib": 0,
+        "temp_c": 59
+      },
+      "raw_reply": "We need the smallest sphere containing all boxes with surface area \\(S=54\\) and volume \\(V=23\\). Let box dimensions be \\(a,b,c\\). Then \\(2(ab+bc+ca)=54\\), so \\(ab+bc+ca=27\\), and \\(abc=23\\).\n\nThe space diagonal of a box is \\(d=\\sqrt{a^2+b^2+c^2}\\). The smallest sphere containing that box has radius \\(d/2\\). Since we need one sphere containing *all* boxes in \\(\\mathcal B\\), \\(r\\) is half the maximum space diagonal over all such boxes. Thus \\(r^2 = \\frac14 \\max(a^2+b^2+c^2)\\).\n\nNow\n\\[\na^2+b^2+c^2 = (a+b+c)^2 - 2(ab+bc+ca) = (a+b+c)^2 - 54.\n\\]\nSo maximizing \\(a^2+b^2+c^2\\) is equivalent to maximizing \\(a+b+c\\) among positive roots \\(a,b,c\\) of\n\\[\nx^3 - (a+b+c)x^2 + 27x - 23 = 0.\n\\]\n\nLet \\(s=a+b+c\\). We need the largest \\(s\\) for which the cubic\n\\[\nf(x)=x^3 - s x^2 + 27x - 23\n\\]\nhas three positive real roots. Since product is 23 (prime), dimensions are likely \\(1,1,23\\) or \\(1,23,1\\) etc. But check surface area: \\(1,1,23\\) gives \\(ab+bc+ca=1+23+23=47\\), not 27. So not that.\n\nWait, product 23 prime means dimensions must be \\(1,1,23\\) if integers, but dimensions need not be integers. Let's proceed.\n\nFor three positive real roots, the cubic must have three positive critical values arrangement: local max \\(\\ge 0\\), local min \\(\\le 0\\), and roots positive. Since coefficients: sum roots \\(s>0\\), pairwise sum 27, product 23. All roots positive if \\(s>0\\), pairwise sum \\(>0\\), product \\(>0\\) and discriminant conditions.\n\nAlternatively, use discriminant \\(\\Delta \\ge 0\\) for three real roots (counting multiplicity). For cubic \\(x^3 - s x^2 + 27x - 23\\), discriminant:\n\\[\n\\Delta = 27(27\\cdot 23^2 - 4\\cdot 27^3 + ...?) \n\\]\nLet's compute properly. For cubic \\(x^3 + A x^2 + B x + C\\), here \\(A=-s\\), \\(B=27\\), \\(C=-23\\). Discriminant formula:\n\\[\n\\Delta = A^2 B^2 - 4B^3 - 4A^3 C - 27 C^2 + 18ABC.\n\\]\nWait standard: for \\(x^3 + px + q=0\\) discriminant \\(-4p^3-27q^2\\). But general formula: For \\(ax^3+bx^2+cx+d\\), \\(\\Delta = b^2 c^2 -4c^3 -4b^3 d -27a^2 d^2 +18abcd\\). Here \\(a=1,b=-s,c=27,d=-23\\):\n\\[\n\\Delta = (-s)^2(27)^2 -4(27)^3 -4(-s)^3(-23) -27(1)^2(-23)^2 +18(1)(-s)(27)(-23).\n\\]\nCompute:\n\\(s^2\\cdot 729 = 729s^2\\).\n\\(-4\\cdot 27^3 = -4\\cdot 19683 = -78732\\).\n\\(-4(-s)^3(-23)\\): \\((-s)^3=-s^3\\), \\(-4\\cdot(-s^3)\\cdot(-23) = -4 s^3 \\cdot 23? \\) Let's carefully: term \\(-4b^3 d\\) with \\(b=-s\\), \\(b^3=-s^3\\), \\(d=-23\\). So \\(-4(-s^3)(-23) = -4 * (s^3 * 23?) Wait: (-s^3)*(-23)=23 s^3, times -4 = -92 s^3. Yes.\nNext \\(-27 a^2 d^2 = -27*1*529 = -14283\\).\nNext \\(+18abcd = 18*1*(-s)*27*(-23)\\). (-s)*(-23)=23s, 18*27*23 s = 18*621 s = 11178 s.\nSo \\(\\Delta = 729s^2 - 92s^3 - 78732 - 14283 + 11178s\\).\nCombine constants: -78732 -14283 = -"
+    },
+    {
+      "id": "AIME24_08",
+      "suite": "AIME-2024",
+      "gold": "25",
+      "extracted": "5",
+      "correct": false,
+      "wall_s": 65.76,
+      "pred_n": 1024,
+      "pred_tps": 15.85,
+      "prompt_ms": 1199.8,
+      "banner": {
+        "has_banner": false,
+        "rounds": null,
+        "n_draft": null,
+        "verify_s": null,
+        "verify_total_tps": null,
+        "e2e_tps": null,
+        "valid_pct": null,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 25.28,
+        "swap_kib": 0,
+        "temp_c": 59
+      },
+      "raw_reply": "Let \\(a=\\log_x y\\) and \\(b=\\log_y x\\). Since \\(x,y>1\\), \\(a,b>0\\) and \\(ab=1\\).\n\nFirst equation:\n\\[\n\\log_x(y^x)=x\\log_x y=xa=10 \\implies xa=10.\n\\]\nSecond equation:\n\\[\n\\log_y(x^{4y})=4y\\log_y x=4yb=10 \\implies yb=\\frac{10}{4}=\\frac52.\n\\]\nUsing \\(a=1/b\\) and \\(ab=1\\):\nFrom \\(xa=10\\), \\(x=10/a=10b\\).\nFrom \\(yb=5/2\\), \\(y=5/(2b)\\).\nThen\n\\[\nxy=(10b)\\left(\\frac{5}{2b}\\right)=25.\n\\]\nCheck: \\(x,y>1\\) possible? \\(xy=25\\) and \\(ab=1\\). Also \\(xa=10\\) and \\(yb=5/2\\). Since \\(a=1/b\\), \\(x=10b\\), \\(y=5/(2b)\\), \\(xy=25\\). Need \\(x>1,y>1\\): \\(b>1/10\\) and \\(5/(2b)>1 \\implies b<5/2\\). Also \\(x=10b>1\\) and \\(y=5/(2b)>1\\) consistent. Additionally \\(a=1/b\\), \\(x=10b\\), \\(y=5/(2b)\\), and \\(xy=25\\) automatically. Need \\(x=10b\\) and \\(y=5/(2b)\\) with \\(xy=25\\) true. So any \\(b\\) in \\((1/10,5/2)\\) works? Wait, also \\(x=10b\\) and \\(y=5/(2b)\\) must satisfy \\(xy=25\\): \\((10b)(5/(2b))=25\\) always. So continuum of solutions? But problem says \"there exist real numbers \\(x\\) and \\(y\\)\" and asks \\(xy\\). Since \\(xy\\) fixed 25, fine.\n\nWait, check original equations with \\(xy=25\\) and \\(a=\\log_x y\\), \\(b=\\log_y x=1/a\\). First: \\(\\log_x(y^x)=x\\log_x y=xa=10\\). Second: \\(\\log_y(x^{4y})=4y\\log_y x=4yb=10\\). Need \\(xa=10\\) and \\(4yb=10\\). With \\(xy=25\\), \\(y=25/x\\). Then \\(a=\\log_x y\\). First equation \\(x\\log_x y=10\\). Second: \\(4y\\log_y x=4y(1/a)=10\\). So \\(4y/a=10\\)? Wait, \\(b=1/a\\), so \\(4yb=4y/a=10\\). Also \\(xa=10\\). Multiply: \\(x a \\cdot 4y/a = 10\\cdot 10\\)? No, \\(xa=10\\), \\(4y/a=10\\). Multiply: \\(4xy=100 \\implies xy=25\\). Consistent. So indeed continuum? Let's solve explicitly: \\(xa=10\\), \\(4y/a=10\\)? Wait second: \\(4yb=10\\), \\(b=1/a\\), so \\(4y/a=10 \\implies 4y=10a \\implies y=(5/2)a\\). First: \\(xa=10 \\implies x=10/a\\). Then \\(xy=(10/a)((5/2)a)=25\\). So for any \\(a>0\\), \\(x=10/a\\), \\(y=(5/2)a\\). Need \\(x>1,y>1\\): \\(10/a>1 \\implies a<10\\); \\((5/2)a>1 \\implies a>2/5\\). Also \\(a=\\log_x y\\) must hold? Wait we used \\(a=\\log_x y\\) in first equation? Actually first equation \\(\\log_x(y^x)=x\\log_x y=xa=10\\) defines \\(a=\\log_x y\\). Second equation \\(\\log_y(x^{4y})=4y\\log_y x=4yb=10\\) with \\(b=\\log_y x\\). But \\(ab=1\\) always for logs base change: \\(\\log_x y \\cdot \\log_y x=1\\). So \\(b=1/a\\). Then second becomes \\(4y(1/a)=10 \\implies 4y=10a \\implies y=(5/2)a\\). First \\(x=10/a\\). Then \\(xy=25\\). But also \\(a=\\log_x y\\) must be consistent: \\(a=\\log_{10/a}((5/2)a)\\). Let's check: \\(a=\\log_x y = \\ln y/\\ln x = \\ln((5/2)a)/\\ln(10/a)\\). This equation determines \\(a\\). Does it have solutions? Let's test \\(a=2\\): \\(x=5"
+    }
+  ]
+}

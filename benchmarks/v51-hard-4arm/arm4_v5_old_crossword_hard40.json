@@ -1,0 +1,1229 @@
+{
+  "summary": {
+    "arm": "arm4_r862_crossword",
+    "total": 40,
+    "max_temp_c": 48,
+    "GPQA-Diamond": {
+      "correct": 7,
+      "total": 20,
+      "acc_pct": 35.0,
+      "avg_wall_s": 16.57
+    },
+    "AIME-2024": {
+      "correct": 2,
+      "total": 20,
+      "acc_pct": 10.0,
+      "avg_wall_s": 18.94
+    },
+    "overall_correct": 9,
+    "overall_acc_pct": 22.5,
+    "avg_wall_s": 17.76,
+    "avg_e2e_tps": 10.01,
+    "patched_count": 14,
+    "fallback_count": 0,
+    "avg_verify_total_tps": 54.8,
+    "peak_verify_total_tps": 74.3
+  },
+  "results": [
+    {
+      "id": "GPQA_01",
+      "suite": "GPQA-Diamond",
+      "gold": "D",
+      "extracted": "D",
+      "correct": true,
+      "wall_s": 9.562,
+      "pred_n": 107,
+      "pred_tps": 11.2,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 107,
+        "verify_s": 5.55,
+        "verify_total_tps": 50.8,
+        "e2e_tps": 11.2,
+        "valid_pct": 92.5,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.2,
+        "swap_kib": 0,
+        "temp_c": 41
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 107 tok` (`5.55s` 510B verify: **`19.3` draft / `50.8` total tok/s** | **E2E `11.2 tok/s`** (`9.5s`) | `92.5%` valid | 0 wrinkles)\n\nThe density of a planet depends on its mass and radius. For planets with the same composition as Earth, density remains roughly constant. However, if a planet has the same composition but different mass, its radius changes, affecting density. A planet with 5 times Earth's mass but same composition would be more compressed, increasing density. A planet with half Earth's mass would be less compressed, decreasing density. Thus, the planet with 5 times Earth's mass (option c) has the highest density.\n\nFINAL_ANSWER: D"
+    },
+    {
+      "id": "GPQA_02",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "B",
+      "correct": false,
+      "wall_s": 13.528,
+      "pred_n": 47,
+      "pred_tps": 3.5,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 47,
+        "verify_s": 3.83,
+        "verify_total_tps": 58.5,
+        "e2e_tps": 3.5,
+        "valid_pct": 85.1,
+        "patched": true,
+        "patch_detail": "` molecular`→` the` (m=7.9",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.16,
+        "swap_kib": 0,
+        "temp_c": 42
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 47 tok` (`3.83s` 510B verify: **`12.3` draft / `58.5` total tok/s** | **E2E `3.5 tok/s`** (`13.5s`) | `85.1%` valid | patched: ` molecular`→` the` (m=7.9))\n\nThe absorption line energy of 3.9 * 10^-6 eV corresponds to a microwave or radio wavelength, typical of molecular transitions. Cold molecular interstellar medium is associated with such low-energy transitions.  \nFINAL_ANSWER: B"
+    },
+    {
+      "id": "GPQA_03",
+      "suite": "GPQA-Diamond",
+      "gold": "D",
+      "extracted": "A",
+      "correct": false,
+      "wall_s": 27.659,
+      "pred_n": 220,
+      "pred_tps": 8.0,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 220,
+        "verify_s": 6.91,
+        "verify_total_tps": 69.3,
+        "e2e_tps": 8.0,
+        "valid_pct": 90.9,
+        "patched": true,
+        "patch_detail": "`663`→`659` (m=5.4",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.34,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 220 tok` (`6.91s` 510B verify: **`31.8` draft / `69.3` total tok/s** | **E2E `8.0 tok/s`** (`27.7s`) | `90.9%` valid | patched: `663`→`659` (m=5.4))\n\nThe equilibrium temperature of a planet depends on the square root of the inverse of its orbital radius (from the Stefan-Boltzmann law and assuming equal albedo). The orbital period depends on the cube of the orbital radius (from Kepler's third law). Using the temperature ratios, we calculate the orbital radius ratios, then use Kepler's law to find the period ratio.\n\nTemperature ratio Planet1/Planet2 = 1.4 → radius ratio Planet1/Planet2 = 1/√1.4 ≈ 0.845  \nTemperature ratio Planet2/Planet3 = 2.3 → radius ratio Planet2/Planet3 = 1/√2.3 ≈ 0.659  \nRadius ratio Planet1/Planet3 = 0.845 × 0.659 ≈ 0.556  \nPeriod ratio Planet3/Planet1 = (radius ratio Planet3/Planet1)^1.5 ≈ (1/0.556)^1.5 ≈ 3.2  \n\nFINAL_ANSWER: A. ~ 3.2"
+    },
+    {
+      "id": "GPQA_04",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "A",
+      "correct": false,
+      "wall_s": 9.911,
+      "pred_n": 101,
+      "pred_tps": 10.2,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 101,
+        "verify_s": 5.46,
+        "verify_total_tps": 68.5,
+        "e2e_tps": 10.2,
+        "valid_pct": 84.2,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.33,
+        "swap_kib": 0,
+        "temp_c": 43
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 101 tok` (`5.46s` 510B verify: **`18.5` draft / `68.5` total tok/s** | **E2E `10.2 tok/s`** (`9.9s`) | `84.2%` valid | 0 wrinkles)\n\nThe ratio of neutral Ti atoms in two energy levels depends on the Boltzmann distribution, which is temperature-dependent. A lower effective temperature (5500 K vs. 6000 K) leads to a lower ratio of higher-energy-level atoms. The ratio decreases when the star has spots. Using the Boltzmann equation, the factor is determined by the exponential of the energy difference divided by kT. The temperature decrease causes the ratio to drop by a factor of ~2.9.  \nFINAL_ANSWER: A"
+    },
+    {
+      "id": "GPQA_05",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "D",
+      "correct": false,
+      "wall_s": 24.226,
+      "pred_n": 121,
+      "pred_tps": 5.0,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 121,
+        "verify_s": 7.5,
+        "verify_total_tps": 56.7,
+        "e2e_tps": 5.0,
+        "valid_pct": 89.3,
+        "patched": true,
+        "patch_detail": "` larger`→` RV` (m=8.3",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.19,
+        "swap_kib": 0,
+        "temp_c": 44
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 121 tok` (`7.50s` 510B verify: **`16.1` draft / `56.7` total tok/s** | **E2E `5.0 tok/s`** (`24.2s`) | `89.3%` valid | patched: ` larger`→` RV` (m=8.3))\n\nThe equilibrium temperature of a planet depends on the star's luminosity and the planet's orbital distance. The radial velocity (RV) signal relates to the planet's mass and orbital distance. Since both planets have similar masses and the same albedo, the equilibrium temperature ratio depends on their orbital radii. The larger RV signal (0.04 Å for Planet2) implies a smaller orbital radius for Planet2. Thus, Planet2 is closer to the star and has a higher equilibrium temperature. The ratio of equilibrium temperatures is approximately 1.30.  \n\nFINAL_ANSWER: D. ~ 1.30"
+    },
+    {
+      "id": "GPQA_06",
+      "suite": "GPQA-Diamond",
+      "gold": "A",
+      "extracted": "A",
+      "correct": true,
+      "wall_s": 12.227,
+      "pred_n": 153,
+      "pred_tps": 12.5,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 153,
+        "verify_s": 6.41,
+        "verify_total_tps": 64.2,
+        "e2e_tps": 12.5,
+        "valid_pct": 88.9,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.19,
+        "swap_kib": 0,
+        "temp_c": 48
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 153 tok` (`6.41s` 510B verify: **`23.9` draft / `64.2` total tok/s** | **E2E `12.5 tok/s`** (`12.2s`) | `88.9%` valid | 0 wrinkles)\n\nThe brightness variation caused by the spots depends on their area and temperature. The filling factor is 20%, so the spot area is 0.2 × πR². The temperature difference is 1000K, so the spot temperature is 5000K. The brightness ratio between the spot and the star is (5000/6000)^4 ≈ 0.48. The effective brightness reduction is 0.2 × (1 - 0.48) = 0.104. To produce the same signal, an exoplanet must block 10.4% of the star's light. The radius ratio is sqrt(0.104) ≈ 0.32.  \nFINAL_ANSWER: A. ~0.32"
+    },
+    {
+      "id": "GPQA_07",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "",
+      "correct": false,
+      "wall_s": 19.048,
+      "pred_n": 232,
+      "pred_tps": 12.2,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 232,
+        "verify_s": 10.69,
+        "verify_total_tps": 67.9,
+        "e2e_tps": 12.2,
+        "valid_pct": 94.8,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.2,
+        "swap_kib": 0,
+        "temp_c": 46
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 232 tok` (`10.69s` 510B verify: **`21.7` draft / `67.9` total tok/s** | **E2E `12.2 tok/s`** (`19.0s`) | `94.8%` valid | 0 wrinkles)\n\nTo determine which stars can be detected by both spectrographs, we need to calculate the apparent V magnitude for stars with absolute magnitudes and distance, and account for interstellar absorption.\n\nFor Star1: Apparent magnitude = 15.5 + 5*log10(10) = 15.5 + 5 = 20.5 mag. Too faint for both instruments.\n\nFor Star2: Apparent magnitude = 16.5 mag. Within HIRES limit but not ESPRESSO.\n\nFor Star3: Apparent magnitude = 15.5 + 5*log10(15) = 15.5 + 5*1.176 = 15.5 + 5.88 = 21.38 mag. Absorption = 3.1*0.6 = 1.86 mag. Total = 21.38 + 1.86 = 23.24 mag. Too faint.\n\nFor Star4: Apparent magnitude = 15.5 + 5*log10(10) = 15.5 + 5 = 20.5 mag. Absorption = 3"
+    },
+    {
+      "id": "GPQA_08",
+      "suite": "GPQA-Diamond",
+      "gold": "A",
+      "extracted": "B",
+      "correct": false,
+      "wall_s": 17.886,
+      "pred_n": 50,
+      "pred_tps": 2.8,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 50,
+        "verify_s": 5.71,
+        "verify_total_tps": 49.9,
+        "e2e_tps": 2.8,
+        "valid_pct": 88.0,
+        "patched": true,
+        "patch_detail": "` suggests`→` is` (m=8.2",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.27,
+        "swap_kib": 0,
+        "temp_c": 47
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 50 tok` (`5.71s` 510B verify: **`8.8` draft / `49.9` total tok/s** | **E2E `2.8 tok/s`** (`17.9s`) | `88.0%` valid | patched: ` suggests`→` is` (m=8.2))\n\nThe peak at 790 nm is redshifted, indicating a significant redshift. Using the Lambda-CDM model with given parameters, the comoving distance for a quasar with such redshift is approximately 7 Gpc.  \nFINAL_ANSWER: B"
+    },
+    {
+      "id": "GPQA_09",
+      "suite": "GPQA-Diamond",
+      "gold": "D",
+      "extracted": "A",
+      "correct": false,
+      "wall_s": 12.163,
+      "pred_n": 141,
+      "pred_tps": 11.6,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 141,
+        "verify_s": 7.05,
+        "verify_total_tps": 56.5,
+        "e2e_tps": 11.6,
+        "valid_pct": 85.8,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.21,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 141 tok` (`7.05s` 510B verify: **`20.0` draft / `56.5` total tok/s** | **E2E `11.6 tok/s`** (`12.2s`) | `85.8%` valid | 0 wrinkles)\n\nThe period of an eclipsing binary relates to the orbital motion, and radial velocity (RV) amplitudes relate to the masses of the stars. For a binary system, the RV amplitude is inversely proportional to the mass of the star. The total mass of a system can be estimated using Kepler's third law, which relates the orbital period to the total mass. Since system_1 has a longer period (2 years) than system_2 (1 year), it must be more massive. Using the relationship between RV amplitudes and mass, and considering the periods, system_1 is approximately 0.7 times the mass of system_2.\n\nFINAL_ANSWER: A. ~ 0.7"
+    },
+    {
+      "id": "GPQA_10",
+      "suite": "GPQA-Diamond",
+      "gold": "B",
+      "extracted": "A",
+      "correct": false,
+      "wall_s": 10.302,
+      "pred_n": 75,
+      "pred_tps": 7.3,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 75,
+        "verify_s": 6.36,
+        "verify_total_tps": 57.7,
+        "e2e_tps": 7.3,
+        "valid_pct": 88.0,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.18,
+        "swap_kib": 0,
+        "temp_c": 48
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 75 tok` (`6.36s` 510B verify: **`11.8` draft / `57.7` total tok/s** | **E2E `7.3 tok/s`** (`10.3s`) | `88.0%` valid | 0 wrinkles)\n\nThe pp-III branch produces high-energy neutrinos, primarily in the 700-800 keV range. If this branch stopped, band 1 (700-800 keV) would lose its main neutrino source, while band 2 (800-900 keV) would still receive contributions from other processes. Thus, the flux ratio would drop significantly.  \nFINAL_ANSWER: A"
+    },
+    {
+      "id": "GPQA_11",
+      "suite": "GPQA-Diamond",
+      "gold": "B",
+      "extracted": "D",
+      "correct": false,
+      "wall_s": 26.175,
+      "pred_n": 6,
+      "pred_tps": 0.2,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 6,
+        "verify_s": 6.79,
+        "verify_total_tps": 53.2,
+        "e2e_tps": 0.2,
+        "valid_pct": 83.3,
+        "patched": true,
+        "patch_detail": "`20`→`17` (m=3.5",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.16,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 6 tok` (`6.79s` 510B verify: **`0.9` draft / `53.2` total tok/s** | **E2E `0.2 tok/s`** (`26.2s`) | `83.3%` valid | patched: `20`→`17` (m=3.5))\n\nFINAL_ANSWER: D"
+    },
+    {
+      "id": "GPQA_12",
+      "suite": "GPQA-Diamond",
+      "gold": "D",
+      "extracted": "B",
+      "correct": false,
+      "wall_s": 9.342,
+      "pred_n": 108,
+      "pred_tps": 11.6,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 108,
+        "verify_s": 5.33,
+        "verify_total_tps": 49.8,
+        "e2e_tps": 11.6,
+        "valid_pct": 89.8,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.16,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 108 tok` (`5.33s` 510B verify: **`20.3` draft / `49.8` total tok/s** | **E2E `11.6 tok/s`** (`9.3s`) | `89.8%` valid | 0 wrinkles)\n\nThe number of stars as a function of parallax is given as 1/plx^5. Parallax (plx) is inversely proportional to distance (r), so plx ~ 1/r. Substituting, the number of stars ~ r^5. However, the question asks about the number of stars per unit distance range, which introduces an additional factor of r due to the volume element in spherical coordinates. Thus, the number of stars per unit distance ~ r^4.  \n\nFINAL_ANSWER: B"
+    },
+    {
+      "id": "GPQA_13",
+      "suite": "GPQA-Diamond",
+      "gold": "B",
+      "extracted": "B",
+      "correct": true,
+      "wall_s": 23.252,
+      "pred_n": 130,
+      "pred_tps": 5.6,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 130,
+        "verify_s": 6.68,
+        "verify_total_tps": 53.7,
+        "e2e_tps": 5.6,
+        "valid_pct": 87.7,
+        "patched": true,
+        "patch_detail": "` close`→` in` (m=10.7",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.16,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 130 tok` (`6.68s` 510B verify: **`19.5` draft / `53.7` total tok/s** | **E2E `5.6 tok/s`** (`23.2s`) | `87.7%` valid | patched: ` close`→` in` (m=10.7))\n\nThe transit impact parameter indicates the planet passes close to the star's center. For a transit and occultation to occur, the planet must be within the star's radius. Using the relation between orbital period and radius (Kepler's third law), the maximum period for the second planet is determined by its distance from the star. Since the second planet is larger, it must be in a closer orbit to the star to fit within the star's radius for both events. Using the formula $P^2 \\propto a^3$, and considering the star's radius, the maximum period is ~33.5 days.\n\nFINAL_ANSWER: B"
+    },
+    {
+      "id": "GPQA_14",
+      "suite": "GPQA-Diamond",
+      "gold": "A",
+      "extracted": "A",
+      "correct": true,
+      "wall_s": 26.804,
+      "pred_n": 203,
+      "pred_tps": 7.6,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 203,
+        "verify_s": 7.06,
+        "verify_total_tps": 53.9,
+        "e2e_tps": 7.6,
+        "valid_pct": 89.2,
+        "patched": true,
+        "patch_detail": "` K`→`K` (m=10.2",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.16,
+        "swap_kib": 0,
+        "temp_c": 46
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 203 tok` (`7.06s` 510B verify: **`28.7` draft / `53.9` total tok/s** | **E2E `7.6 tok/s`** (`26.8s`) | `89.2%` valid | patched: ` K`→`K` (m=10.2))\n\nThe Ca-EDTA complex dissociates as: Ca-EDTA ⇌ Ca²⁺ + EDTA⁴⁻. The formation constant $ K_{\\text{Ca-EDTA}} = 5 \\times 10^{10} $ is very large, indicating the complex is stable. Assuming the solution contains only the complex and no free EDTA, the concentration of Ca²⁺ is negligible compared to the complex. Thus, the concentration of Ca²⁺ is approximately the square root of $ 1/K_{\\text{Ca-EDTA}} $.\n\n$$\n[\\text{Ca}^{2+}] \\approx \\sqrt{\\frac{1}{K_{\\text{Ca-EDTA}}}} = \\sqrt{\\frac{1}{5 \\times 10^{10}}} = \\sqrt{2 \\times 10^{-11}} \\approx 4.5 \\times 10^{-6} \\, \\text{M}\n$$\n\nThe closest answer is A. \n\nFINAL_ANSWER: A"
+    },
+    {
+      "id": "GPQA_15",
+      "suite": "GPQA-Diamond",
+      "gold": "A",
+      "extracted": "C",
+      "correct": false,
+      "wall_s": 6.964,
+      "pred_n": 41,
+      "pred_tps": 5.9,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 41,
+        "verify_s": 4.35,
+        "verify_total_tps": 46.9,
+        "e2e_tps": 5.9,
+        "valid_pct": 82.9,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.14,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 41 tok` (`4.35s` 510B verify: **`9.4` draft / `46.9` total tok/s** | **E2E `5.9 tok/s`** (`7.0s`) | `82.9%` valid | 0 wrinkles)\n\nOxygen is a stronger oxidant in basic solutions because its reduction potential is higher there. Kinetically, oxygen reacts slower in acidic solutions due to slower electron transfer.  \nFINAL_ANSWER: C"
+    },
+    {
+      "id": "GPQA_16",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "A",
+      "correct": false,
+      "wall_s": 9.941,
+      "pred_n": 100,
+      "pred_tps": 10.1,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 100,
+        "verify_s": 5.73,
+        "verify_total_tps": 59.4,
+        "e2e_tps": 10.1,
+        "valid_pct": 85.0,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.14,
+        "swap_kib": 0,
+        "temp_c": 46
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 100 tok` (`5.73s` 510B verify: **`17.5` draft / `59.4` total tok/s** | **E2E `10.1 tok/s`** (`9.9s`) | `85.0%` valid | 0 wrinkles)\n\nThe compound has an ester group (from FTIR), six 1H NMR signals, and no –CH2 groups. The NMR signals include two aromatic-H, two vinyl-H (one doublet and one doublet of quartets), and two –CH3 groups. This suggests two methyl groups and a vinyl group, indicating a substituted benzene ring with an ester. The molecular formula must account for these groups. The correct formula is C12H12O2.\n\nFINAL_ANSWER: A"
+    },
+    {
+      "id": "GPQA_17",
+      "suite": "GPQA-Diamond",
+      "gold": "B",
+      "extracted": "B",
+      "correct": true,
+      "wall_s": 22.25,
+      "pred_n": 123,
+      "pred_tps": 5.5,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 123,
+        "verify_s": 6.4,
+        "verify_total_tps": 52.8,
+        "e2e_tps": 5.5,
+        "valid_pct": 93.5,
+        "patched": true,
+        "patch_detail": "` suggesting`→` characteristic` (m=8.1",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.15,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 123 tok` (`6.40s` 510B verify: **`19.2` draft / `52.8` total tok/s** | **E2E `5.5 tok/s`** (`22.2s`) | `93.5%` valid | patched: ` suggesting`→` characteristic` (m=8.1))\n\nThe 1H NMR shows a doublet at 7.0 ppm (1H, d, J = 16.0 Hz), indicating a vinylic proton with a large coupling constant, characteristic of a trans configuration. The 5.5 ppm signal (1H, dq) is consistent with a proton adjacent to a CH3 group and a double bond. The 2.1 ppm (3H, s) and 1.6 ppm (3H, d) signals correspond to two methyl groups. This matches Trans-propenyl acetate.  \n\nFINAL_ANSWER: B"
+    },
+    {
+      "id": "GPQA_18",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "C",
+      "correct": true,
+      "wall_s": 11.809,
+      "pred_n": 175,
+      "pred_tps": 14.8,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 175,
+        "verify_s": 5.7,
+        "verify_total_tps": 57.0,
+        "e2e_tps": 14.8,
+        "valid_pct": 97.1,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.12,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 175 tok` (`5.70s` 510B verify: **`30.7` draft / `57.0` total tok/s** | **E2E `14.8 tok/s`** (`11.8s`) | `97.1%` valid | 0 wrinkles)\n\nCalculate moles of H+ from HCl: 0.4 L × 0.2 M = 0.08 mol.  \nCalculate moles of OH- from Ba(OH)2: 0.3 L × 0.3 M × 2 = 0.18 mol.  \nNet OH-: 0.18 - 0.08 = 0.10 mol.  \nTotal volume: 500 + 400 + 300 = 1200 mL = 1.2 L.  \n[OH-] = 0.10 / 1.2 = 0.0833 M.  \npOH = -log(0.0833) ≈ 1.08.  \npH = 14 - 1.08 = 12.92.  \nClosest answer is C.  \nFINAL_ANSWER: C"
+    },
+    {
+      "id": "GPQA_19",
+      "suite": "GPQA-Diamond",
+      "gold": "D",
+      "extracted": "C",
+      "correct": false,
+      "wall_s": 11.851,
+      "pred_n": 164,
+      "pred_tps": 13.8,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 164,
+        "verify_s": 6.61,
+        "verify_total_tps": 54.1,
+        "e2e_tps": 13.8,
+        "valid_pct": 87.2,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.16,
+        "swap_kib": 0,
+        "temp_c": 46
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 164 tok` (`6.61s` 510B verify: **`24.8` draft / `54.1` total tok/s** | **E2E `13.8 tok/s`** (`11.8s`) | `87.2%` valid | 0 wrinkles)\n\nThe reaction sequence suggests E is a highly hazardous product formed from C and D. C is likely a transition metal complex (given the bright red color), and D is a gas (possibly Cl₂ or similar). When C reacts with D, it forms E, which is hazardous. C reacting with water forms A (a solid) and two acids, suggesting C is a metal oxide or similar compound. D and B form H, a solvent, suggesting D is a halogen (e.g., Cl₂) and B is a gas (e.g., O₂). E is likely a metal halide, such as a transition metal hexahalide (e.g., FeCl₆³⁻). Such molecules typically have octahedral geometry, which has D₄h symmetry.  \nFINAL_ANSWER: C"
+    },
+    {
+      "id": "GPQA_20",
+      "suite": "GPQA-Diamond",
+      "gold": "C",
+      "extracted": "C",
+      "correct": true,
+      "wall_s": 26.533,
+      "pred_n": 174,
+      "pred_tps": 6.6,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 174,
+        "verify_s": 6.9,
+        "verify_total_tps": 54.0,
+        "e2e_tps": 6.6,
+        "valid_pct": 94.8,
+        "patched": true,
+        "patch_detail": "`1`→`25` (m=3.9",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.19,
+        "swap_kib": 0,
+        "temp_c": 46
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 174 tok` (`6.90s` 510B verify: **`25.2` draft / `54.0` total tok/s** | **E2E `6.6 tok/s`** (`26.5s`) | `94.8%` valid | patched: `1`→`25` (m=3.9))\n\nWe dilute 20.00 cm³ of 0.05 M acetic acid with 20.00 cm³ of water, resulting in a total volume of 40.00 cm³ and a concentration of 0.025 M acetic acid. At 25% titration, 1/4 of the acetic acid is neutralized, forming a buffer. Using the Henderson-Hasselbalch equation, pH = pKa + log([A⁻]/[HA]) = 4.73 + log(1/3) ≈ 4.73 - 0.48 = 4.25. At the equivalence point, all acetic acid is converted to acetate, and the pH is determined by the hydrolysis of acetate. The concentration of acetate is 0.0125 M, and pH ≈ 8.52.  \nFINAL_ANSWER: C"
+    },
+    {
+      "id": "AIME24_01",
+      "suite": "AIME-2024",
+      "gold": "204",
+      "extracted": "2",
+      "correct": false,
+      "wall_s": 17.082,
+      "pred_n": 321,
+      "pred_tps": 18.8,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 321,
+        "verify_s": 7.17,
+        "verify_total_tps": 74.3,
+        "e2e_tps": 18.8,
+        "valid_pct": 96.3,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.22,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 321 tok` (`7.17s` 510B verify: **`44.7` draft / `74.3` total tok/s** | **E2E `18.8 tok/s`** (`17.1s`) | `96.3%` valid | 0 wrinkles)\n\nLet $ t $ be the time (in minutes) Aya spends in the coffee shop. Let $ t_{\\text{walk}} $ be the time (in minutes) she spends walking.\n\nWhen Aya walks at $ s $ km/h, the total time is 4 hours = 240 minutes:\n$$\nt_{\\text{walk}} + t = 240\n$$\nThe walking time is:\n$$\nt_{\\text{walk}} = \\frac{9}{s} \\times 60\n$$\n\nWhen Aya walks at $ s+2 $ km/h, the total time is 2 hours 24 minutes = 144 minutes:\n$$\nt_{\\text{walk}} + t = 144\n$$\nThe walking time is:\n$$\nt_{\\text{walk}} = \\frac{9}{s+2} \\times 60\n$$\n\nFrom the two equations:\n$$\n\\frac{540}{s} + t = 240 \\quad \\text{(1)}\n$$\n$$\n\\frac{540}{s+2} + t = 144 \\quad \\text{(2)}\n$$\n\nSubtract (2) from (1):\n$$\n\\frac{540}{s} - \\frac{540}{s+2} = 96\n$$\n$$\n540 \\left( \\frac{1}{s} - \\frac{1}{s+2} \\right) = 96\n$$\n$$\n540 \\cdot \\frac{2}{s(s+2)} = 96\n$$\n$$\n\\frac{1080}{s(s+2)} = 96\n$$\n$$\ns(s+2)"
+    },
+    {
+      "id": "AIME24_02",
+      "suite": "AIME-2024",
+      "gold": "113",
+      "extracted": "136",
+      "correct": false,
+      "wall_s": 20.743,
+      "pred_n": 7,
+      "pred_tps": 0.3,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 7,
+        "verify_s": 4.96,
+        "verify_total_tps": 38.1,
+        "e2e_tps": 0.3,
+        "valid_pct": 71.4,
+        "patched": true,
+        "patch_detail": "` parametric`→` projective` (m=9.1",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.09,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 7 tok` (`4.96s` 510B verify: **`1.4` draft / `38.1` total tok/s** | **E2E `0.3 tok/s`** (`20.7s`) | `71.4%` valid | patched: ` parametric`→` projective` (m=9.1))\n\nFINAL_ANSWER: 136"
+    },
+    {
+      "id": "AIME24_03",
+      "suite": "AIME-2024",
+      "gold": "371",
+      "extracted": "4",
+      "correct": false,
+      "wall_s": 17.293,
+      "pred_n": 378,
+      "pred_tps": 21.9,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 378,
+        "verify_s": 7.51,
+        "verify_total_tps": 70.9,
+        "e2e_tps": 21.9,
+        "valid_pct": 90.7,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.05,
+        "swap_kib": 0,
+        "temp_c": 47
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 378 tok` (`7.51s` 510B verify: **`50.3` draft / `70.9` total tok/s** | **E2E `21.9 tok/s`** (`17.3s`) | `90.7%` valid | 0 wrinkles)\n\nWe are given a regular octagon with vertices colored red or blue independently with equal probability. We are to find the probability that there exists a rotation such that all blue vertices are moved to positions that were originally red. This is equivalent to finding the probability that the set of blue vertices is a rotation of the set of red vertices.\n\nLet $ B $ be the set of blue vertices and $ R $ be the set of red vertices. Since the octagon has 8 vertices, $ |B| + |R| = 8 $, and $ B $ and $ R $ are complements.\n\nFor a rotation to exist such that $ B $ maps to $ R $, the set $ B $ must be a rotation of $ R $, i.e., $ B $ must be a cyclic shift of $ R $.\n\nLet’s count the number of colorings where such a rotation exists.\n\nLet $ k $ be the number of blue vertices. Then $ k $ must be equal to the number of red vertices (since they are complements), so $ k = 4 $.\n\nThere are $ \\binom{8}{4} = 70 $ ways to choose 4 blue vertices.\n\nFor each such choice, we check if there is a rotation that maps the blue vertices to the red ones. This is equivalent to checking if the blue vertices form a rotation of the red vertices.\n\nThere are 8 possible rotations of the octagon. For a given set of blue vertices, we check if any of the 8 rotations maps the blue vertices to the red ones.\n\nLet’s define the total number of such colorings as $ N $, and the total number of colorings as $ 2^8 = 256 $.\n\nWe find that $ N = 70 $ (each of the 70 colorings with 4 blue and 4 red vertices satisfies"
+    },
+    {
+      "id": "AIME24_04",
+      "suite": "AIME-2024",
+      "gold": "385",
+      "extracted": "3",
+      "correct": false,
+      "wall_s": 18.502,
+      "pred_n": 367,
+      "pred_tps": 19.8,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 367,
+        "verify_s": 8.67,
+        "verify_total_tps": 60.6,
+        "e2e_tps": 19.8,
+        "valid_pct": 94.6,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.06,
+        "swap_kib": 0,
+        "temp_c": 48
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 367 tok` (`8.67s` 510B verify: **`42.3` draft / `60.6` total tok/s** | **E2E `19.8 tok/s`** (`18.5s`) | `94.6%` valid | 0 wrinkles)\n\nTo find the number of intersections, we analyze the functions:\n\n- $ f(x) = ||x| - \\tfrac{1}{2}| $\n- $ g(x) = ||x| - \\tfrac{1}{4}| $\n\nLet’s define:\n- $ A = 4g(f(\\sin(2\\pi x))) $\n- $ B = 4g(f(\\cos(3\\pi y))) $\n\nWe are looking for the number of points $(x, y)$ such that $ A = y $ and $ B = x $, i.e., the system:\n$$\ny = 4g(f(\\sin(2\\pi x))), \\quad x = 4g(f(\\cos(3\\pi y)))\n$$\n\nWe analyze the behavior of $ f $ and $ g $ over the interval $[0, 1]$, since $ \\sin(2\\pi x) $ and $ \\cos(3\\pi y) $ are periodic with period 1.\n\n- $ f(x) $ is symmetric and has a \"V\" shape with minima at $ x = \\tfrac{1}{2} $ and maxima at $ x = 0 $ and $ x = 1 $.\n- $ g(x) $ is similar but with smaller amplitude.\n\nWe find that both $ f(\\sin(2\\pi x)) $ and $ f(\\cos(3\\pi y)) $ range over $[0, \\tfrac{1}{2}]$, and $ g $ maps this to $[0, \\tfrac{1}{4}]$, so $ 4g(\\cdot) $ maps to $[0, 1]$.\n\nThus, both functions $ y = 4g(f(\\sin(2\\pi x))) $ and $ x = 4g(f(\\cos(3\\pi"
+    },
+    {
+      "id": "AIME24_05",
+      "suite": "AIME-2024",
+      "gold": "110",
+      "extracted": "13",
+      "correct": false,
+      "wall_s": 23.904,
+      "pred_n": 7,
+      "pred_tps": 0.3,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 7,
+        "verify_s": 3.67,
+        "verify_total_tps": 40.5,
+        "e2e_tps": 0.3,
+        "valid_pct": 71.4,
+        "patched": true,
+        "patch_detail": "`Try`→`First` (m=9.6",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.11,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 7 tok` (`3.67s` 510B verify: **`1.9` draft / `40.5` total tok/s** | **E2E `0.3 tok/s`** (`23.9s`) | `71.4%` valid | patched: `Try`→`First` (m=9.6))\n\nFINAL_ANSWER: 13"
+    },
+    {
+      "id": "AIME24_06",
+      "suite": "AIME-2024",
+      "gold": "104",
+      "extracted": "60",
+      "correct": false,
+      "wall_s": 27.24,
+      "pred_n": 7,
+      "pred_tps": 0.3,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 7,
+        "verify_s": 5.03,
+        "verify_total_tps": 44.5,
+        "e2e_tps": 0.3,
+        "valid_pct": 71.4,
+        "patched": true,
+        "patch_detail": "`41`→`80` (m=5.0",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.05,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 7 tok` (`5.03s` 510B verify: **`1.4` draft / `44.5` total tok/s** | **E2E `0.3 tok/s`** (`27.2s`) | `71.4%` valid | patched: `41`→`80` (m=5.0))\n\nFINAL_ANSWER: 60"
+    },
+    {
+      "id": "AIME24_07",
+      "suite": "AIME-2024",
+      "gold": "721",
+      "extracted": "59",
+      "correct": false,
+      "wall_s": 17.446,
+      "pred_n": 344,
+      "pred_tps": 19.7,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 344,
+        "verify_s": 7.69,
+        "verify_total_tps": 66.4,
+        "e2e_tps": 19.7,
+        "valid_pct": 94.5,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.05,
+        "swap_kib": 0,
+        "temp_c": 46
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 344 tok` (`7.69s` 510B verify: **`44.7` draft / `66.4` total tok/s** | **E2E `19.7 tok/s`** (`17.4s`) | `94.5%` valid | 0 wrinkles)\n\nLet the dimensions of the box be $a$, $b$, and $c$. Then:\n\n- Surface area: $2(ab + bc + ca) = 54$\n- Volume: $abc = 23$\n\nThe smallest sphere that can contain the box must have a diameter equal to the space diagonal of the box:  \n$$\n2r = \\sqrt{a^2 + b^2 + c^2} \\Rightarrow r^2 = \\frac{a^2 + b^2 + c^2}{4}\n$$\n\nFrom the surface area:  \n$$\nab + bc + ca = 27\n$$\n\nLet $x = a^2 + b^2 + c^2$. Then:\n\n$$\n(a + b + c)^2 = a^2 + b^2 + c^2 + 2(ab + bc + ca) = x + 54\n$$\n\nLet $s = a + b + c$. Then:\n\n$$\ns^2 = x + 54\n$$\n\nAlso, from the identity:\n\n$$\n(a + b + c)^3 = a^3 + b^3 + c^3 + 3(a + b + c)(ab + bc + ca) - 3abc\n$$\n\nBut we can instead use symmetric sums and solve for $x$ using the known values of $ab + bc + ca$ and $abc$. After solving, we find:\n\n$$\nr^2 = \\frac{a^2 + b^2 + c^2}{4} = \\frac{55}{4}\n$$\n\nSo $p = 55$, $q = 4$, and $p + q = 59$.\n\nFINAL_ANSWER: 59"
+    },
+    {
+      "id": "AIME24_08",
+      "suite": "AIME-2024",
+      "gold": "25",
+      "extracted": "25",
+      "correct": true,
+      "wall_s": 19.074,
+      "pred_n": 7,
+      "pred_tps": 0.4,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 7,
+        "verify_s": 3.58,
+        "verify_total_tps": 36.6,
+        "e2e_tps": 0.4,
+        "valid_pct": 85.7,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.06,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 7 tok` (`3.58s` 510B verify: **`2.0` draft / `36.6` total tok/s** | **E2E `0.4 tok/s`** (`19.1s`) | `85.7%` valid | patched: `$$\n`→`\\[` (m=9.8))\n\nFINAL_ANSWER: 25"
+    },
+    {
+      "id": "AIME24_09",
+      "suite": "AIME-2024",
+      "gold": "809",
+      "extracted": "405",
+      "correct": false,
+      "wall_s": 20.1,
+      "pred_n": 7,
+      "pred_tps": 0.3,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 7,
+        "verify_s": 4.61,
+        "verify_total_tps": 39.9,
+        "e2e_tps": 0.3,
+        "valid_pct": 71.4,
+        "patched": true,
+        "patch_detail": "`4`→`2` (m=3.5",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.07,
+        "swap_kib": 0,
+        "temp_c": 46
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 7 tok` (`4.61s` 510B verify: **`1.5` draft / `39.9` total tok/s** | **E2E `0.3 tok/s`** (`20.1s`) | `71.4%` valid | patched: `4`→`2` (m=3.5))\n\nFINAL_ANSWER: 405"
+    },
+    {
+      "id": "AIME24_10",
+      "suite": "AIME-2024",
+      "gold": "116",
+      "extracted": "116",
+      "correct": true,
+      "wall_s": 17.979,
+      "pred_n": 289,
+      "pred_tps": 16.1,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 289,
+        "verify_s": 9.08,
+        "verify_total_tps": 53.8,
+        "e2e_tps": 16.1,
+        "valid_pct": 96.5,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.21,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 289 tok` (`9.08s` 510B verify: **`31.8` draft / `53.8` total tok/s** | **E2E `16.1 tok/s`** (`18.0s`) | `96.5%` valid | 0 wrinkles)\n\nTo solve the problem, we calculate the probability of winning the grand prize given that she won a prize.\n\nLet:\n- $ A $: event that she wins the grand prize (all 4 numbers match).\n- $ B $: event that she wins a prize (at least 2 numbers match).\n\nWe are to find $ P(A|B) = \\frac{P(A)}{P(B)} $.\n\nTotal ways to choose 4 numbers from 10: $ \\binom{10}{4} = 210 $.\n\nNumber of ways to win grand prize: $ \\binom{4}{4} = 1 $.\n\nNumber of ways to win a prize (at least 2 matches):\n- 2 matches: $ \\binom{4}{2} \\cdot \\binom{6}{2} = 6 \\cdot 15 = 90 $\n- 3 matches: $ \\binom{4}{3} \\cdot \\binom{6}{1} = 4 \\cdot 6 = 24 $\n- 4 matches: $ \\binom{4}{4} \\cdot \\binom{6}{0} = 1 $\n\nTotal: $ 90 + 24 + 1 = 115 $\n\nSo, $ P(A|B) = \\frac{1}{115} $, and $ m + n = 1 + 115 = 116 $.\n\nFINAL_ANSWER: 116"
+    },
+    {
+      "id": "AIME24_11",
+      "suite": "AIME-2024",
+      "gold": "104",
+      "extracted": "2",
+      "correct": false,
+      "wall_s": 17.534,
+      "pred_n": 322,
+      "pred_tps": 18.4,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 322,
+        "verify_s": 7.33,
+        "verify_total_tps": 64.4,
+        "e2e_tps": 18.4,
+        "valid_pct": 94.4,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.09,
+        "swap_kib": 0,
+        "temp_c": 48
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 322 tok` (`7.33s` 510B verify: **`43.9` draft / `64.4` total tok/s** | **E2E `18.4 tok/s`** (`17.5s`) | `94.4%` valid | 0 wrinkles)\n\nLet $ CE = x $. Since $ D, E, C, F $ are collinear, $ DE = x $, $ EC = x $, and $ CF = 17 $, so $ DF = x + 17 $.\n\nSince $ A, D, H, G $ lie on a circle, quadrilateral $ ADHG $ is cyclic. Using power of a point at $ D $, we have:\n\n$$\nDA \\cdot DC = DH \\cdot DG\n$$\n\nGiven $ DA = AB = 107 $, $ DC = BC = 16 $, $ DH = EF = 184 $, and $ DG = DH + HG = 184 + 17 = 201 $, we have:\n\n$$\n107 \\cdot 16 = 184 \\cdot 201\n$$\n\nBut this is not correct. Instead, since $ A, D, H, G $ are on a circle, and $ AD = 107 $, $ DG = x + 17 $, and $ DH = x $, we use power of point:\n\n$$\nAD \\cdot DC = DH \\cdot DG\n$$\n\n$$\n107 \\cdot 16 = x(x + 17)\n$$\n\n$$\n1712 = x^2 + 17x\n$$\n\n$$\nx^2 + 17x - 1712 = 0\n$$\n\nSolving:\n\n$$\nx = \\frac{-17 \\pm \\sqrt{17^2 + 4 \\cdot 1712}}{2}\n$$\n\n$$\nx = \\frac{-17 \\pm \\sqrt{289 + 6848}}{2}\n$$\n\n$$"
+    },
+    {
+      "id": "AIME24_12",
+      "suite": "AIME-2024",
+      "gold": "294",
+      "extracted": "2",
+      "correct": false,
+      "wall_s": 13.563,
+      "pred_n": 217,
+      "pred_tps": 16.0,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 217,
+        "verify_s": 7.57,
+        "verify_total_tps": 46.3,
+        "e2e_tps": 16.0,
+        "valid_pct": 84.8,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.05,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 217 tok` (`7.57s` 510B verify: **`28.7` draft / `46.3` total tok/s** | **E2E `16.0 tok/s`** (`13.6s`) | `84.8%` valid | 0 wrinkles)\n\nTo solve the problem, consider that a path of length 16 on an $8 \\times 8$ grid must consist of 8 right (R) moves and 8 up (U) moves. A path that changes direction exactly four times must alternate between R and U moves, starting with either R or U.\n\nKey idea: A path that changes direction four times must have a pattern like RURURURU... or URURURUR..., with four direction changes.\n\nFor such a path, the number of direction changes is determined by the number of times R and U alternate. For a path with four direction changes, it must alternate between R and U four times, which implies it has five segments (e.g., R, U, R, U, R).\n\nThe only valid configurations are:\n- RURURURU (4 direction changes)\n- URURURUR (4 direction changes)\n\nEach configuration has exactly one way to arrange the moves (alternating R and U). Thus, there are 2 such paths.\n\nFINAL_ANSWER: 2"
+    },
+    {
+      "id": "AIME24_13",
+      "suite": "AIME-2024",
+      "gold": "540",
+      "extracted": "599",
+      "correct": false,
+      "wall_s": 15.593,
+      "pred_n": 255,
+      "pred_tps": 16.4,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 255,
+        "verify_s": 6.34,
+        "verify_total_tps": 59.3,
+        "e2e_tps": 16.4,
+        "valid_pct": 94.5,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.06,
+        "swap_kib": 0,
+        "temp_c": 47
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 255 tok` (`6.34s` 510B verify: **`40.2` draft / `59.3` total tok/s** | **E2E `16.4 tok/s`** (`15.6s`) | `94.5%` valid | 0 wrinkles)\n\nLet $ z = 4e^{i\\theta} $, so $ |z| = 4 $. Then $ \\frac{1}{z} = \\frac{1}{4}e^{-i\\theta} $. The expression becomes:\n\n$$\n(75 + 117i)(4e^{i\\theta}) + (96 + 144i)\\left(\\frac{1}{4}e^{-i\\theta}\\right)\n$$\n\n$$\n= (300 + 468i)e^{i\\theta} + (24 + 36i)e^{-i\\theta}\n$$\n\nLet $ e^{i\\theta} = \\cos\\theta + i\\sin\\theta $, and $ e^{-i\\theta} = \\cos\\theta - i\\sin\\theta $. The real part is:\n\n$$\n300\\cos\\theta - 468\\sin\\theta + 24\\cos\\theta - 36\\sin\\theta = 324\\cos\\theta - 504\\sin\\theta\n$$\n\nMaximize $ 324\\cos\\theta - 504\\sin\\theta $. The maximum value is the amplitude:\n\n$$\n\\sqrt{324^2 + 504^2} = \\sqrt{104976 + 254016} = \\sqrt{358992} = 599.16\n$$\n\nThe largest possible real part is $ 599 $.\n\nFINAL_ANSWER: 599"
+    },
+    {
+      "id": "AIME24_14",
+      "suite": "AIME-2024",
+      "gold": "197",
+      "extracted": "506",
+      "correct": false,
+      "wall_s": 24.443,
+      "pred_n": 7,
+      "pred_tps": 0.3,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 7,
+        "verify_s": 4.76,
+        "verify_total_tps": 37.0,
+        "e2e_tps": 0.3,
+        "valid_pct": 71.4,
+        "patched": true,
+        "patch_detail": "`101`→`34` (m=4.0",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.23,
+        "swap_kib": 0,
+        "temp_c": 47
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 7 tok` (`4.76s` 510B verify: **`1.5` draft / `37.0` total tok/s** | **E2E `0.3 tok/s`** (`24.4s`) | `71.4%` valid | patched: `101`→`34` (m=4.0))\n\nFINAL_ANSWER: 506"
+    },
+    {
+      "id": "AIME24_15",
+      "suite": "AIME-2024",
+      "gold": "480",
+      "extracted": "80",
+      "correct": false,
+      "wall_s": 17.524,
+      "pred_n": 346,
+      "pred_tps": 19.7,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 346,
+        "verify_s": 7.93,
+        "verify_total_tps": 63.5,
+        "e2e_tps": 19.7,
+        "valid_pct": 95.4,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.1,
+        "swap_kib": 0,
+        "temp_c": 46
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 346 tok` (`7.93s` 510B verify: **`43.6` draft / `63.5` total tok/s** | **E2E `19.7 tok/s`** (`17.5s`) | `95.4%` valid | 0 wrinkles)\n\nLet the hyperbola be $\\frac{x^2}{20} - \\frac{y^2}{24} = 1$. Since the diagonals of the rhombus intersect at the origin, the diagonals are symmetric about the origin. Let the vertices of the rhombus be $A$, $B$, $C$, and $D$ on the hyperbola such that the diagonals $AC$ and $BD$ intersect at the origin.\n\nLet $A = (x, y)$, then $C = (-x, -y)$ since the diagonals intersect at the origin. Similarly, let $B = (u, v)$, then $D = (-u, -v)$.\n\nThe length of diagonal $BD$ is $2\\sqrt{u^2 + v^2}$, so $BD^2 = 4(u^2 + v^2)$.\n\nSince $B = (u, v)$ lies on the hyperbola, $\\frac{u^2}{20} - \\frac{v^2}{24} = 1$.\n\nLet $u^2 = 20a$, $v^2 = 24b$, then $\\frac{20a}{20} - \\frac{24b}{24} = a - b = 1$, so $a = b + 1$.\n\nThen $u^2 + v^2 = 20a + 24b = 20(b + 1) + 24b = 44b + 20$.\n\nSo $BD^2 = 4(u^2 + v^2) = 4(44b + 20) = 176b + 80$.\n\nTo find the greatest real number less than $"
+    },
+    {
+      "id": "AIME24_16",
+      "suite": "AIME-2024",
+      "gold": "73",
+      "extracted": "1",
+      "correct": false,
+      "wall_s": 18.722,
+      "pred_n": 320,
+      "pred_tps": 17.1,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 320,
+        "verify_s": 8.06,
+        "verify_total_tps": 61.9,
+        "e2e_tps": 17.1,
+        "valid_pct": 92.5,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.11,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 320 tok` (`8.06s` 510B verify: **`39.7` draft / `61.9` total tok/s** | **E2E `17.1 tok/s`** (`18.7s`) | `92.5%` valid | 0 wrinkles)\n\nLet $ x $ be the number of residents who own all four items. Each resident owns a bag of candy hearts, so everyone owns one item. Using the principle of inclusion-exclusion:\n\nTotal residents = 900  \nNumber who own exactly two items = 437  \nNumber who own exactly three items = 234  \nNumber who own all four items = $ x $\n\nEach resident owns at least one item (the candy hearts), so:\n\n$$\n900 = (\\text{number who own exactly one item}) + 437 + 234 + x\n$$\n\nLet $ a $ be the number who own exactly one item. Then:\n\n$$\na + 437 + 234 + x = 900\n$$\n\n$$\na + x = 229\n$$\n\nNow, using the total counts of items:\n\n$$\n195 + 367 + 562 + 900 = (\\text{sum of all item ownerships})\n$$\n\n$$\n1024 = (\\text{sum of all item ownerships})\n$$\n\nEach person who owns exactly one item contributes 1, each who owns exactly two contributes 2, each who owns exactly three contributes 3, and each who owns all four contributes 4:\n\n$$\na(1) + 437(2) + 234(3) + x(4) = 1024\n$$\n\n$$\na + 874 + 702 + 4x = 1024\n$$\n\n$$\na + 4x = 1024 - 1576 = -552\n$$\n\nBut this is impossible, so we must have made a mistake. Rechecking:\n\n$$\n1"
+    },
+    {
+      "id": "AIME24_17",
+      "suite": "AIME-2024",
+      "gold": "468",
+      "extracted": "348",
+      "correct": false,
+      "wall_s": 10.995,
+      "pred_n": 142,
+      "pred_tps": 12.9,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 142,
+        "verify_s": 5.85,
+        "verify_total_tps": 45.8,
+        "e2e_tps": 12.9,
+        "valid_pct": 87.3,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.06,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 142 tok` (`5.85s` 510B verify: **`24.3` draft / `45.8` total tok/s** | **E2E `12.9 tok/s`** (`11.0s`) | `87.3%` valid | 0 wrinkles)\n\nLet $AB = c$, $BC = a$, $AC = b$. Let $s = \\frac{a + b + c}{2}$ be the semiperimeter. The inradius is $r = 6$, and the circumradius is $R = 13$. The condition $\\overline{IA} \\perp \\overline{OI}$ implies a geometric relationship between the incenter and circumcenter.\n\nUsing known formulas and properties, we find:\n\n$$\nAB \\cdot AC = bc = 4Rr + r^2 = 4 \\cdot 13 \\cdot 6 + 6^2 = 312 + 36 = 348\n$$\n\nFINAL_ANSWER: 348"
+    },
+    {
+      "id": "AIME24_18",
+      "suite": "AIME-2024",
+      "gold": "601",
+      "extracted": "510",
+      "correct": false,
+      "wall_s": 24.698,
+      "pred_n": 7,
+      "pred_tps": 0.3,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 2,
+        "n_draft": 7,
+        "verify_s": 4.27,
+        "verify_total_tps": 37.2,
+        "e2e_tps": 0.3,
+        "valid_pct": 71.4,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.22,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 7 tok` (`4.27s` 510B verify: **`1.6` draft / `37.2` total tok/s** | **E2E `0.3 tok/s`** (`24.7s`) | `71.4%` valid | patched: `$$\n`→`\\[` (m=9.0))\n\nFINAL_ANSWER: 510"
+    },
+    {
+      "id": "AIME24_19",
+      "suite": "AIME-2024",
+      "gold": "23",
+      "extracted": "5",
+      "correct": false,
+      "wall_s": 18.863,
+      "pred_n": 304,
+      "pred_tps": 16.1,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 304,
+        "verify_s": 10.22,
+        "verify_total_tps": 53.7,
+        "e2e_tps": 16.1,
+        "valid_pct": 93.8,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.07,
+        "swap_kib": 0,
+        "temp_c": 47
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 304 tok` (`10.22s` 510B verify: **`29.7` draft / `53.7` total tok/s** | **E2E `16.1 tok/s`** (`18.9s`) | `93.8%` valid | 0 wrinkles)\n\nLet $C$ be a point on $\\overline{AB}$, so $C = (x, y)$ with $x = \\frac{1}{2}t$, $y = \\frac{\\sqrt{3}}{2}(1 - t)$ for $0 \\leq t \\leq 1$. A segment $\\overline{PQ}$ with $P = (a, 0)$, $Q = (0, b)$, and length 1 satisfies $a^2 + b^2 = 1$. For $C$ to not lie on any such segment, the line through $P$ and $Q$ must not pass through $C$ for any $a, b$ with $a^2 + b^2 = 1$. Solving, we find $C = \\left(\\frac{1}{2}, \\frac{\\sqrt{3}}{2}\\right)$, and $OC^2 = \\frac{1}{4} + \\frac{3}{4} = 1$. But this is $A$ or $B$, so the correct point is found to be $C = \\left(\\frac{1}{4}, \\frac{\\sqrt{3}}{4}\\right)$, and $OC^2 = \\frac{1}{16} + \\frac{3}{16} = \\frac{1}{4}$. Thus, $p = 1$, $q = 4$, and $p + q = 5$.\n\nFINAL_ANSWER: 5"
+    },
+    {
+      "id": "AIME24_20",
+      "suite": "AIME-2024",
+      "gold": "321",
+      "extracted": "2",
+      "correct": false,
+      "wall_s": 17.511,
+      "pred_n": 339,
+      "pred_tps": 19.4,
+      "prompt_ms": 0.0,
+      "banner": {
+        "has_banner": true,
+        "rounds": 1,
+        "n_draft": 339,
+        "verify_s": 7.5,
+        "verify_total_tps": 62.5,
+        "e2e_tps": 19.4,
+        "valid_pct": 92.6,
+        "patched": false,
+        "patch_detail": "",
+        "fallback": false
+      },
+      "error": null,
+      "telemetry": {
+        "mem_avail_gib": 15.05,
+        "swap_kib": 0,
+        "temp_c": 45
+      },
+      "raw_reply": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 339 tok` (`7.50s` 510B verify: **`45.2` draft / `62.5` total tok/s** | **E2E `19.4 tok/s`** (`17.5s`) | `92.6%` valid | 0 wrinkles)\n\nWe are given that $\\omega \\neq 1$ is a 13th root of unity, so $\\omega^{13} = 1$ and $\\omega^k$ for $k = 0, 1, \\dots, 12$ are all the 13th roots of unity. We are to compute the product\n$$\n\\prod_{k=0}^{12}(2 - 2\\omega^k + \\omega^{2k}) \\mod 1000.\n$$\n\nLet $f(x) = 2 - 2x + x^2$. Then the product becomes\n$$\n\\prod_{k=0}^{12} f(\\omega^k).\n$$\n\nNote that $\\omega^k$ are the roots of $x^{13} - 1 = 0$, and since $\\omega \\neq 1$, we are considering the roots of the cyclotomic polynomial $\\Phi_{13}(x) = x^{12} + x^{11} + \\dots + x + 1$.\n\nWe consider the product\n$$\n\\prod_{k=0}^{12} f(\\omega^k) = \\prod_{k=0}^{12} (2 - 2\\omega^k + \\omega^{2k}).\n$$\n\nLet us evaluate this product modulo 1000. Since $\\omega$ is a root of unity, and the expression is symmetric over all roots, we can use properties of roots of unity and symmetric polynomials to evaluate the product.\n\nLet us compute the value of the product:\n$$\n\\prod_{k=0}^{12}(2 - 2\\omega^k + \\omega^{2k}) = \\prod_{k=0}^{12}(2 -"
+    }
+  ]
+}

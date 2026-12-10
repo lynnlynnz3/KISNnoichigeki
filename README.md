@@ -1,10 +1,28 @@
-# KISNnoichigeki v5
+# KISNnoichigeki v5.1
 
-**Single-User `B128/B512` Parallel Crossword + `R862` `SM_121a` Full-TC MXFP4 PTX on 1× GB10 (`Swap = 0 B`): 510B `DeepSeek-V4.1-Flash` at `88.7 avg / 148.7 peak total tok/s` (`20–26 tok/s` E2E with Silent Mac MLX, `-75%` LPDDR5X via `union=0.249`) · 2.78T `Kimi-K3.1-Pro` at `7.86 draft / 10.22 total tok/s` (`20.4×` vs S1)**
+**3-Branch Adaptive Crossword + In-Process `552B/748.49B` AR Escalation (`0 B` Extra RAM, `Swap = 0 B`) + `R862` `SM_121a` Full-TC MXFP4 PTX on 1× GB10: `16/16 (100%)` Standard-16 (`MMLU 8/8, GSM8K 4/4, HumanEval 4/4`) · `4/8 (50%, GPQA 3/4, R>=100%)` Controlled 5-Arm Hard Audit (`0%` Fallback, `13.1–15.2 tok/s` 552B AR) · `88.7 avg / 148.7 peak total tok/s` Verify (`19–26 tok/s` E2E in `R862` Fast-Approx) · 2.78T `Kimi-K3.1-Pro` at `10.22 total tok/s`**
 
-*単一 GB10（117 GiB UMA, `Swap = 0 B`）＋ 100GbE RoCEv2・既存 GPU 群で、35B〜510B〜**2.78T** 級スパース MoE モデルを実用速度へ引き上げるカーネル統合推論ランタイム*
+*単一 GB10（117 GiB UMA, `Swap = 0 B`）＋ 100GbE RoCEv2・既存 GPU 群で、35B〜**552B MoE（748.49B 総パラメータ）**〜**2.78T** 級スパース MoE モデルを実用速度と大型モデル本来の推論精度の両立へ引き上げるカーネル統合推論ランタイム*
 
-> **🚀 Latest (V5 / R862 Full-TC PTX):** **[🆕 Mac MLX + DGX Spark & `SM_121a` MXFP4 PTX (`R862`: `148.7 tok/s` Verify / `26.1 tok/s` E2E)](docs/MAC_MLX_PLUS_DGX_SPARK_AND_SM121_MXFP4_PTX.md)** &nbsp;|&nbsp; **[1-Box Standalone Spark Guide (Zero RoCE, 510B DS41 V5)](docs/SINGLE_DGX_SPARK_DS41_V5_INSTALL.md)** &nbsp;|&nbsp; **[V5 Full Benchmark Report (510B DS41 + 2.78T Kimi `10.2 tok/s`)](docs/versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** &nbsp;|&nbsp; **[V5 Overview](docs/versions/V5_2.78T_CROSSWORD_B512.md)** &nbsp;|&nbsp; **📄 2.78T Paper:** **[Markdown](paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX](paper/latex_v4/main.tex)) &nbsp;|&nbsp; **🔍 Deep Dive:** **[V4/V5 Code & Novelty](docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md)**
+> **🚀 Latest (`v5.1` Adaptive 3-Branch & 5-Arm Hard Audit):** **[🆕 `v5.1` 3-Branch Adaptive Crossword, Exact 552B/748.49B Accounting & 5-Arm Hard Audit (`16/16` Std-16, `4/8` Hard-8 `R>=100%`)](docs/V5_1_ADAPTIVE_3BRANCH_AND_4ARM_AUDIT.md)** &nbsp;|&nbsp; **[Raw Audit JSONs & Repro Scripts](benchmarks/v51-hard-4arm/README.md)** &nbsp;|&nbsp; **[Mac MLX + DGX Spark & `SM_121a` MXFP4 PTX (`R862`: `148.7 tok/s` Verify / `26.1 tok/s` E2E)](docs/MAC_MLX_PLUS_DGX_SPARK_AND_SM121_MXFP4_PTX.md)** &nbsp;|&nbsp; **[1-Box Standalone Spark Guide](docs/SINGLE_DGX_SPARK_DS41_V5_INSTALL.md)** &nbsp;|&nbsp; **[V5 Full Report](docs/versions/V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** &nbsp;|&nbsp; **📄 2.78T Paper:** **[Markdown](paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX](paper/latex_v4/main.tex))
+
+---
+
+## 🆕 `v5.1` Headline: Solving the Hard-Reasoning Recovery & Audit Challenges (`1× GB10`, `Swap = 0 B`)
+
+> **Transparent Disclosure (Model Size & Method):**
+> - **Exact Parameter Count:** `DeepSeek-V4.1-Flash-1017` loads **`748.49 B` total parameters** (`334.72 GiB`, 44 GGUF shards): **`552.0 B` MoE Transformer backbone** (`543.58 B` routed experts + `~8.4 B` dense/shared/attn/embed, matching the official Hugging Face model card) + **`196.5 B` Engram lookup tables** (`O_DIRECT + io_uring`). Earlier V1–V5 notes informally referred to this model as `510B`.
+> - **Crossword ≠ Distribution-Preserving Speculative Decoding:** Old V5 2-branch Crossword could not recover when a small drafter picked a fundamentally wrong reasoning path (`R = 0.0%` on hard `GPQA-Diamond + AIME-2024`). **`v5.1` fixes this** via a unified single-process **3-Branch Adaptive Crossword** engine ([`ds41_crossword_v51.cpp`](patches/gb10/ds41_crossword_v51.cpp), [`serve_spark_ds41_v51_adaptive.py`](scripts/serve_spark_ds41_v51_adaptive.py)): **Branch 1 Adopt** · **Branch 2 Local Patch + Mandatory Re-verify** · **Branch 3 In-Process 552B/748.49B Direct AR Escalation (`0 B` extra RAM, `0%` unverified fallback)** with zero routing distortion (`MID_TOPK=0, CACHE_BONUS=0.0, M=768, M_DEMAND=256, TC_UNION=3`).
+
+| Controlled 5-Arm Audit (`Hard-8`: `GPQA-Diamond 4 + AIME-2024 4`, `max_tokens=1024`) & Standard-16 | Hard-8 Score | **Intelligence Recovery $R$** | Standard-16 (`MMLU 8 + GSM8K 4 + HE 4`) | Speed (`1× GB10`) | Unverified Fallback | GB10 Safety |
+|---|---:|---:|---:|---|---:|---|
+| **Arm 1:** Small Model Alone (`Qwen3-30B-A3B-4bit`, M1 Max MLX) | `1 / 8` (`12.5%`) | `0.0%` *(base)* | `15 / 16` (`93.8%`) | `42.2 tok/s` (30B) | N/A | `43°C` / `0 B` |
+| **Arm 2:** Strict Full-Expert `552B/748.49B` Pure AR *(Zero Approx: `M=2304, md=2304, mtk=0, cb=0`)* | **`3 / 8` (`37.5%`)** | `100.0%` *(ref)* | — | `4.90 avg / 5.89 peak tok/s` (`146.8 s`) | `0%` | `50°C` / `0 B` |
+| **Arm 3:** `R862` Aggressive Approx Pure AR *(`M=768, md=128, mtk=4, cb=0.15, TC=3`)* | **`3 / 8` (`37.5%`)** | `100.0%` | — | **`15.23 tok/s`** (`3.11×` vs Arm 2, `56.3 s`) | `0%` | `58°C` / `0 B` |
+| **Arm 4:** Old `v5` 2-Branch Crossword (`R862`, audit target) | `1 / 8` (`12.5%`) | **`0.0%`** | `15 / 16` (`93.8%`) | Verify `88.7 avg / 148.7 pk` · E2E `19–26 tok/s` | `0%` *(kept bad draft)* | `48°C` / `0 B` |
+| **🆕 Arm 5: `KISN v5.1` 3-Branch Adaptive (`M=768, md=256, mtk=0, cb=0.0, TC=3`)** | **`4 / 8` (`50.0%`, GPQA `3/4 = 75%`)** | **`150.0%` (`>= 100%`!)** | **`16 / 16` (`100.0%`! Rescued `MMLU_ML`)** | **Branch 3 AR `13.1–15.2 tok/s` (`~3×` vs Arm 2) · Branch 1 E2E `8.4–14.4 tok/s`** | **`0 / 24` (`0.0%`)** | **`<= 56°C`, `Swap = 0 B`** |
+
+→ Full 5-arm tables, approximation trade-off analysis, and raw per-question JSON audit files: **[`docs/V5_1_ADAPTIVE_3BRANCH_AND_4ARM_AUDIT.md`](docs/V5_1_ADAPTIVE_3BRANCH_AND_4ARM_AUDIT.md)** · **[`benchmarks/v51-hard-4arm/`](benchmarks/v51-hard-4arm/README.md)**
 
 ---
 
@@ -39,7 +57,8 @@ Each generation of KISNnoichigeki has its own dedicated page while preserving al
 
 | Version | Dedicated Page | Focus & Verified Headline Results |
 |---|---|---|
-| **🆕 V5 (Top)** | **[`V5: 2.78T Parallel Crossword B512 + 仮hidden`](docs/versions/V5_2.78T_CROSSWORD_B512.md)** | Pure 2.78T **仮hidden** vertical shortcuts (**`1.68–2.23 tok/s`**, **`-51.4%` MoE**, **`-64.2%` RDMA/tok**, **5/5** fault-gated) + Edge-Seeded `B128/B512` Parallel Crossword (**`7.06 draft / 8.77 total tok/s`**, `17.5×` vs S1) + OpenAI SSE proxy (`Swap = 0 B`). |
+| **🆕 V5.1 (Top)** | **[`V5.1: 3-Branch Adaptive Crossword & 5-Arm Hard Audit`](docs/V5_1_ADAPTIVE_3BRANCH_AND_4ARM_AUDIT.md)** | Unified single-process `552B/748.49B` Verify + Direct AR escalation (`0 B` extra RAM, `0%` unverified fallback, `MID_TOPK=0, CACHE_BONUS=0.0, M_DEMAND=256`): **`16/16 (100%)` Standard-16** (rescued `MMLU_ML`), **`4/8 (50%, GPQA 3/4, R>=100%)` Controlled 5-Arm Hard Audit** at **`13.1–15.2 tok/s` AR** (`~3×` vs Strict Full-Expert AR `4.90 tok/s`). |
+| **V5** | **[`V5: 2.78T Parallel Crossword B512 + 仮hidden`](docs/versions/V5_2.78T_CROSSWORD_B512.md)** | Pure 2.78T **仮hidden** vertical shortcuts (**`1.68–2.23 tok/s`**, **`-51.4%` MoE**, **`-64.2%` RDMA/tok**, **5/5** fault-gated) + Edge-Seeded `B128/B512` Parallel Crossword (**`7.06 draft / 8.77 total tok/s`**, `17.5×` vs S1) + OpenAI SSE proxy (`Swap = 0 B`). |
 | **V4** | **[`V4: 100GbE RoCEv2 RDMA v4 (2.78T) & GB10 NVFP4+DFlash2`](docs/versions/V4_RDMA_2.78T_AND_GB10_NVFP4.md)** | `O_DIRECT` + 88 GiB Tier-2 DRAM (`4.36–6.8 GB/s`, `95.6%` hidden), Tier-1 GCLOCK (`1.06 tok/s` exact), RoCE Oracle (`6.70 tok/s`), real-input SVD negative result, **and** Single-GB10 Qwen4 `ALL_NVFP4 + DFlash2` (**`122.8` avg / `152.0 tok/s` peak**, `8/8` exact). |
 | **V3** | **[`V3: Tree-SoT, Multi-V100 3-Replica DP, GB10 ALL4BIT & R859`](docs/versions/V3_PARALLEL_SOT_MULTI_V100_GB10.md)** | Quiet 6× V100 3-Replica DP (`105.7 tok/s` `B=1`, **`304.5 tok/s`** 1-user Tree-SoT, **`747.6 tok/s`** `C=128`), Single-GB10 `ALL4BIT` (`100.1 tok/s` `B=1` / `421.7` `C=32`), and `R859c` Multi-Slot CUDA Graphs (`15.16` EN avg / `18.56` peak on 510B). |
 | **V2** | **[`V2: Discrete Lossless FP8-Down (R851c) & 560B Orchestra`](docs/versions/V2_DISCRETE_FP8_AND_MULTIMODEL_ORCHESTRA.md)** | 2× RTX 3090 + 128 GiB DDR4 + NVMe RAID0 lossless 12 KB FP8-down (**`15.77 avg / 18.58 peak tok/s`**, `9/9` exact) + 560B `LingSante-3.1` (`5.88–6.64 avg / 7.24 peak`) + `SIGUSR1/2` Elastic Arena + `1.91×` (`2.35×` max) `KISN-CS` compressed debate. |
