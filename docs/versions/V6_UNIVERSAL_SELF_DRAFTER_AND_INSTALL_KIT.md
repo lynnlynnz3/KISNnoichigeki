@@ -67,10 +67,11 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 | **KISN V5.3 / V6 External Drafter (`+ Mac MLX`)** | 1× GB10 (`60–68G` Arena) + M1 Max 64 GB MLX | 552B `R862` Full-TC PTX Verify | **Cold `13.4` (`19.9` pk) / Warm `36.5` (`40.4` pk) tok/s E2E** (Verify up to **`236.9 tok/s`**, `46°C / 19.1 W`) | 1GbE LAN OK, live 552B sniper patch (`minimizes→transforms`), `Swap = 0 B` |
 | **🆕 KISN V6 Full-RAM H64-VQ (`1× GB10`)** | **1× GB10 (`100.46 GiB` RAM, `Swap=0 B`)** | **552B `1.5875 BPW` MoE (`M=0`, 0 SSD MoE)** | **`22.12` dec (`22.68` pk) / `16.44` Std-16 E2E (`20.87` smoke E2E)** | **`n_ctx=4096`**, **`16/16 (100%)` Std-16 PASS** ([raw JSON](../../benchmarks/kisn-v6-kit/results/v6_gb10_fullram_22tps_std16.json)) — same Q2/2-bit class at **half the RAM** (128 vs 256 GB) |
 | **🆕 KISN V6 LRU (`1× GB10`, 64K alloc)** | **1× GB10 (`48G H64 + 28G Exact`, `Swap=0 B`)** | **552B Universal 1-Proc (Model-Agnostic)** | **Exact AR `3.12` (`2.21` E2E) · Strict TC `3.25` (`2.11` E2E) · Hybrid `3.64` (`2.70` E2E, TC=1) / `4.70` (`3.49` E2E, TC=0) · Pure `7.28` (`5.06` E2E)** | **`64K` ctx allocated (3 short prompts `35–63` tok)**, **Hybrid `-88.6%` to `-90.8%` NVMe & `+22%`–`+64%` True E2E!** |
-| **🆕 KISN Batch-Union `B=16`** | **1× GB10 (`117 GiB`, `Swap=0 B`)** | **552B 16-Path Parallel Ensemble** | **`70.55 tok/s` aggregate** (`58–73` range) | 16 perspectives × option shuffle, `conf 93.8% vs 0%` |
 | **KISN `R853` on `1× RTX 3090`** | **1× RTX 3090 (`24 GB`) + 74.5 GB DDR4** | **560B `LingSante-3.1-flash`** | **`3.52 avg / 3.88 peak tok/s`** (`~9×` vs mmap) | Single 24 GB GPU, `Swap = 0 B` *(V6 E2E pending 68L pack)* |
 | *Mac Studio M3 / M5 Ultra 512 GB* | *512 GB UMA (`~$9.5k–$10k+`)* | *510B Q3/Q4 Full RAM* | *`45–53` / `50–78 tok/s`* | *4.4× RAM hardware reference* |
 | *Cloud / Datacenter (`8× H100`)* | *640 GB HBM3 (`~$250k+`)* | *vLLM / SGLang FP4/FP8* | *`102–145+ tok/s`* | *Datacenter reference* |
+
+*※ 上記グラフ・表はすべて **1 ユーザーチャット（`B=1`）のみ** で統一しています。別途、同一問題 16 経路並列の `Batch-Union B=16` アンサンブルは集約 `70.55 tok/s`（1 経路 `~4.41 tok/s`・正解時確信度 `93.8%` vs 不正解 `0.0%`）です（`B=1` 比較バーからは除外しています）。*
 
 ---
 

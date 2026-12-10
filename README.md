@@ -1,7 +1,7 @@
 # KISNnoichigeki V6 (`v6.0.1`)
 
-**Run 552B `DeepSeek-V4.1` on a Single 128 GB DGX Spark / ThinkStation PGX (`1× GB10`, `Swap = 0 B`):**
-**`22.12 avg decode / 16.44 true E2E / 22.68 peak tok/s`** standalone Zero-SSD MoE (`1.59 BPW` Full-RAM, `n_ctx=4096`, `16/16` Standard-16, [raw JSON](benchmarks/kisn-v6-kit/results/v6_gb10_fullram_22tps_std16.json)) · **`Hybrid M=256` (`-88.6%` to `-90.8%` NVMe, `+22%` to `+64%` true E2E vs Cached Exact AR)** · **`SM_121a` FP4 Tensor Core Exact Verifier (`32.45×` kernel)** · **`70.55 tok/s`** `B=16` Batch-Union Ensemble · **`88.7 avg / 148.7 peak` verify** with optional external drafter.
+**Run 552B `DeepSeek-V4.1` on a Single 128 GB DGX Spark / ThinkStation PGX (`1× GB10`, `B=1` Single-User, `Swap = 0 B`):**
+**`22.12 avg decode / 16.44 true E2E / 22.68 peak tok/s`** standalone Zero-SSD MoE (`1.59 BPW` Full-RAM, `n_ctx=4096`, `16/16` Standard-16, [raw JSON](benchmarks/kisn-v6-kit/results/v6_gb10_fullram_22tps_std16.json)) · **`Hybrid M=256` (`-88.6%` to `-90.8%` NVMe, `+22%` to `+64%` true E2E vs Cached Exact AR)** · **`SM_121a` FP4 Tensor Core Exact Verifier (`32.45×` kernel)** · **`36.5 warm / 40.4 peak tok/s` E2E** with optional Mac MLX external drafter.
 
 *単一 **DGX Spark / ThinkStation PGX（128 GB GB10、`Swap = 0 B`）** 上で 552B `DeepSeek-V4.1` を **1 台完結 `22.12 tok/s`（`1.59 BPW`・MoE SSD ゼロ・`n_ctx=4K`）・動的精度切替 `Hybrid M=256` / `Exact MXFP4` 検証（`64K` ctx 確保・同一プロセス追加 RAM 0 B）** で駆動する V6 推論エンジン＆インストールキット*
 
@@ -17,8 +17,9 @@
 |---|---:|---:|---|
 | **Everyday Standalone (`Pure H64-VQ`, `100.46 GiB` Full-RAM, `1.5875 BPW` MoE)** | **`22.12` dec (`22.68` pk) / `16.44` Std-16 E2E (`20.87` smoke E2E)** | **`0 B` MoE** (`15.7–65.6 MiB` Engram) | **`n_ctx=4096`**, **`16/16` Std-16 PASS** — same Q2/2-bit class at **half the RAM** vs 256 GB refs (`10–20` / `9.5 tok/s`). Raw: [`v6_gb10_fullram_22tps_std16.json`](benchmarks/kisn-v6-kit/results/v6_gb10_fullram_22tps_std16.json) *(run `r869_ds41_h64vq_e2e_cg1_hard8`)* |
 | **Universal `64K`-Alloc LRU (`48G H64 + 28G Exact`, 3 short prompts `35–63` tok)** | **Pure `7.28` (`5.06` E2E) · Hybrid `M=256` `3.64` (`2.70` E2E, TC=1) / `4.70` (`3.49` E2E, TC=0) · Strict TC `3.25` (`2.11` E2E, `4.94` pk)** | `0 B` MoE / **`14.2–17.9 GiB` (`-89%`)** / `149.5 GiB` | Cached Exact AR baseline: `3.12` gen / `2.21` E2E (`156.8 GiB`). **Hybrid `M=256` cuts NVMe `~90%` & wins True E2E by `+22%` to `+64%`!** Raw: [`v6_gb10_speedup_sm121a_tc.json`](benchmarks/kisn-v6-kit/results/v6_gb10_speedup_sm121a_tc.json), [`v6_gb10_speedup_freqfilter.json`](benchmarks/kisn-v6-kit/results/v6_gb10_speedup_freqfilter.json) |
-| **Batch-Union `B=16` Ensemble** | **`70.55 tok/s` aggregate** (`58–73` range, `~4.41 tok/s/path`) | **`0 B` MoE** | Tiled H64-VQ LUT-decode & weight reuse (`kGuTileM=4`, `kDnTileM=8`) across 16 same-problem paths (`conf 93.8%` right vs `0.0%` wrong) |
 | **Optional External Drafter (`+ 64 GB Mac MLX`)** | **Cold `13.4` (`19.9` pk) / Warm `36.5` (`40.4` pk) tok/s E2E** (552B verify `61.9` / `182.0` avg, `236.9` pk) | `60–68G` Arena | 1GbE LAN OK (`R862` Full-TC PTX verify, `46°C / 19.1 W`, `Swap = 0 B`). Raw: [`v6_m1max_gb10_link_bench.json`](benchmarks/kisn-v6-kit/results/v6_m1max_gb10_link_bench.json) |
+
+*All rows above are **100% single-user (`B=1`)**. Separately, multi-path **`B=16` Batch-Union Ensemble** (16 parallel reasoning paths for the same question, tiled `kGuTileM=4, kDnTileM=8`) reaches `70.55 tok/s` aggregate (`~4.41 tok/s/path`, `conf 93.8%` right vs `0.0%` wrong) — kept outside the `B=1` chart & table above.*
 
 > **V6.0.1 Verification Disclosures:**
 > - **Verification Taxonomy:** We strictly distinguish (1) *Exact-weight verification* (`M=-1`, original 4-bit MXFP4 weights), (2) *Strict greedy verification* (Top-1 match gate), and (3) *Bit-exact decoding vs sequential AR* (not guaranteed under `SM_121a` FP4×FP8 Tensor Core `TC=1, cos=0.999105` due to FP8 activation quantization; under FP32 Scalar `TC=0`, `2/3` tasks match bit-exactly [`150/150` in `v6_lossless_proof_ds41.json`, `182/182` in `v6_gb10_speedup_freqfilter.json`], with rare close-tie splits from batch-vs-`T=1` FP32 `atomicAdd` ordering).

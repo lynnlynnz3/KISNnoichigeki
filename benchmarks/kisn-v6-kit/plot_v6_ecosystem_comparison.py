@@ -76,13 +76,6 @@ def build_cross_system_bars(
             "#475569", False,
         ),
         SystemBar(
-            "KISN Batch-Union B=16 Ensemble [V6]",
-            "1x GB10 (117 GiB, Swap=0 B) · 16 parallel paths (Hard-8)",
-            70.55, 58.02, 72.63,
-            "70.6 tok/s agg (16x paths, conf 93.8% vs 0%)",
-            "#f59e0b", True,
-        ),
-        SystemBar(
             "Mac Studio M5 Ultra 512 GB",
             "512 GB UMA (~$10k+) · Q3_K_M Full RAM Fit",
             64.0, 50.0, 78.0,
@@ -305,13 +298,13 @@ def render_with_matplotlib(
         x=0.025, ha="left", y=0.968, color="#f8fafc", fontsize=14.5, fontweight="bold",
     )
     ax.set_title(
-        "Single-User (B=1) + Labeled B=16 Aggregate · Swap=0 B · Same Q2/2-bit Class at Half the RAM (128 vs 256 GB) · Community Bars = Published Refs",
+        "100% Single-User Chat (B=1) Only · Swap=0 B · Same Q2/2-bit Class at Half the RAM (128 vs 256 GB) · Community Bars = Published Refs",
         loc="left", pad=12, color="#94a3b8", fontsize=9.1,
     )
     fig.text(
         0.025, 0.012,
-        "Sources: KISN V1–V6 verified raw JSONs (Swap=0 B); Community bars are published reference reports (same ~2-bit/Q2-Q3 class, different prompts/runtimes). Zero extrapolation.",
-        color="#64748b", fontsize=8.2,
+        "Sources: KISN V1–V6 verified raw JSONs (B=1, Swap=0 B); Community bars are published refs (diff prompts/runtimes). Note: B=16 multi-path ensemble (70.55 tok/s agg = 4.41 tok/s/path) excluded from B=1 bars.",
+        color="#64748b", fontsize=8.0,
     )
     plt.tight_layout(rect=(0.0, 0.03, 1.0, 0.935))
     for ext in ("png", "svg"):
