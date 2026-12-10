@@ -1,0 +1,408 @@
+{
+  "device": "cuda",
+  "n_tokens": 32,
+  "n_experts": 16,
+  "methods": {
+    "0_oracle_exact": {
+      "desc": "Exact SwiGLU oracle top-M",
+      "sketch_gb_all_layers": 0.0,
+      "metrics": {
+        "512": {
+          "recall": 1.0,
+          "act_e_pct": 84.36,
+          "y_cos": 0.9459,
+          "y_rel_l2": 0.3321
+        },
+        "682": {
+          "recall": 1.0,
+          "act_e_pct": 89.73,
+          "y_cos": 0.9661,
+          "y_rel_l2": 0.2631
+        },
+        "1024": {
+          "recall": 1.0,
+          "act_e_pct": 95.54,
+          "y_cos": 0.986,
+          "y_rel_l2": 0.1683
+        },
+        "1365": {
+          "recall": 1.0,
+          "act_e_pct": 98.15,
+          "y_cos": 0.9944,
+          "y_rel_l2": 0.1066
+        }
+      }
+    },
+    "1_exact_gate_only": {
+      "desc": "Exact full-precision SiLU(W_gate*x) only",
+      "sketch_gb_all_layers": 0.0,
+      "metrics": {
+        "512": {
+          "recall": 0.5484,
+          "act_e_pct": 66.82,
+          "y_cos": 0.8692,
+          "y_rel_l2": 0.5086
+        },
+        "682": {
+          "recall": 0.5919,
+          "act_e_pct": 75.04,
+          "y_cos": 0.9081,
+          "y_rel_l2": 0.4298
+        },
+        "1024": {
+          "recall": 0.6658,
+          "act_e_pct": 86.02,
+          "y_cos": 0.9529,
+          "y_rel_l2": 0.3093
+        },
+        "1365": {
+          "recall": 0.7301,
+          "act_e_pct": 92.62,
+          "y_cos": 0.9765,
+          "y_rel_l2": 0.218
+        }
+      }
+    },
+    "2_old_svd_rank128": {
+      "desc": "Old SVD rank=128 (gate+up)",
+      "sketch_gb_all_layers": 60.3,
+      "metrics": {
+        "512": {
+          "recall": 0.2443,
+          "act_e_pct": 28.94,
+          "y_cos": 0.6319,
+          "y_rel_l2": 0.7921
+        },
+        "682": {
+          "recall": 0.2931,
+          "act_e_pct": 35.45,
+          "y_cos": 0.689,
+          "y_rel_l2": 0.7429
+        },
+        "1024": {
+          "recall": 0.3908,
+          "act_e_pct": 47.1,
+          "y_cos": 0.7716,
+          "y_rel_l2": 0.6538
+        },
+        "1365": {
+          "recall": 0.488,
+          "act_e_pct": 57.53,
+          "y_cos": 0.8327,
+          "y_rel_l2": 0.569
+        }
+      }
+    },
+    "3a_bitres_1bit_gate": {
+      "desc": "1-bit sign(W_gate) + grp64 scale",
+      "sketch_gb_all_layers": 141.81,
+      "metrics": {
+        "512": {
+          "recall": 0.3925,
+          "act_e_pct": 48.56,
+          "y_cos": 0.7656,
+          "y_rel_l2": 0.6606
+        },
+        "682": {
+          "recall": 0.4352,
+          "act_e_pct": 56.08,
+          "y_cos": 0.8126,
+          "y_rel_l2": 0.5993
+        },
+        "1024": {
+          "recall": 0.5118,
+          "act_e_pct": 67.65,
+          "y_cos": 0.8749,
+          "y_rel_l2": 0.4975
+        },
+        "1365": {
+          "recall": 0.5805,
+          "act_e_pct": 76.25,
+          "y_cos": 0.9141,
+          "y_rel_l2": 0.4151
+        }
+      }
+    },
+    "3b_bitres_1bit_gate_up": {
+      "desc": "1-bit W_gate + 1-bit W_up SwiGLU",
+      "sketch_gb_all_layers": 283.62,
+      "metrics": {
+        "512": {
+          "recall": 0.4757,
+          "act_e_pct": 58.44,
+          "y_cos": 0.8256,
+          "y_rel_l2": 0.5803
+        },
+        "682": {
+          "recall": 0.5026,
+          "act_e_pct": 64.99,
+          "y_cos": 0.8611,
+          "y_rel_l2": 0.5229
+        },
+        "1024": {
+          "recall": 0.5572,
+          "act_e_pct": 74.58,
+          "y_cos": 0.9068,
+          "y_rel_l2": 0.4326
+        },
+        "1365": {
+          "recall": 0.6132,
+          "act_e_pct": 81.49,
+          "y_cos": 0.9356,
+          "y_rel_l2": 0.3609
+        }
+      }
+    },
+    "3c_bitres_2bit_gate": {
+      "desc": "2-bit W_gate + grp64 scale",
+      "sketch_gb_all_layers": 255.26,
+      "metrics": {
+        "512": {
+          "recall": 0.5194,
+          "act_e_pct": 63.48,
+          "y_cos": 0.8531,
+          "y_rel_l2": 0.5368
+        },
+        "682": {
+          "recall": 0.5636,
+          "act_e_pct": 71.68,
+          "y_cos": 0.8938,
+          "y_rel_l2": 0.4607
+        },
+        "1024": {
+          "recall": 0.6379,
+          "act_e_pct": 82.91,
+          "y_cos": 0.9411,
+          "y_rel_l2": 0.3453
+        },
+        "1365": {
+          "recall": 0.6995,
+          "act_e_pct": 89.8,
+          "y_cos": 0.9666,
+          "y_rel_l2": 0.2601
+        }
+      }
+    },
+    "3d_bitres_2bit_gate_up": {
+      "desc": "2-bit W_gate + 2-bit W_up SwiGLU",
+      "sketch_gb_all_layers": 510.51,
+      "metrics": {
+        "512": {
+          "recall": 0.7779,
+          "act_e_pct": 79.71,
+          "y_cos": 0.9273,
+          "y_rel_l2": 0.3838
+        },
+        "682": {
+          "recall": 0.7862,
+          "act_e_pct": 85.36,
+          "y_cos": 0.9499,
+          "y_rel_l2": 0.319
+        },
+        "1024": {
+          "recall": 0.801,
+          "act_e_pct": 91.98,
+          "y_cos": 0.9739,
+          "y_rel_l2": 0.2301
+        },
+        "1365": {
+          "recall": 0.8139,
+          "act_e_pct": 95.42,
+          "y_cos": 0.9856,
+          "y_rel_l2": 0.1709
+        }
+      }
+    },
+    "4_naive_pool_G8": {
+      "desc": "Unpermuted adjacent pool G=8",
+      "sketch_gb_all_layers": 63.81,
+      "metrics": {
+        "512": {
+          "recall": 0.2116,
+          "act_e_pct": 23.74,
+          "y_cos": 0.5678,
+          "y_rel_l2": 0.8381
+        },
+        "682": {
+          "recall": 0.2623,
+          "act_e_pct": 29.76,
+          "y_cos": 0.6304,
+          "y_rel_l2": 0.7936
+        },
+        "1024": {
+          "recall": 0.3633,
+          "act_e_pct": 41.16,
+          "y_cos": 0.723,
+          "y_rel_l2": 0.7091
+        },
+        "1365": {
+          "recall": 0.4652,
+          "act_e_pct": 51.76,
+          "y_cos": 0.7926,
+          "y_rel_l2": 0.627
+        }
+      }
+    },
+    "4_mipmap_clus_G8_silu": {
+      "desc": "Clustered Super-Neuron G=8 (Q4 centroids)",
+      "sketch_gb_all_layers": 63.81,
+      "metrics": {
+        "512": {
+          "recall": 0.2142,
+          "act_e_pct": 24.16,
+          "y_cos": 0.5732,
+          "y_rel_l2": 0.8348
+        },
+        "682": {
+          "recall": 0.2649,
+          "act_e_pct": 30.18,
+          "y_cos": 0.6334,
+          "y_rel_l2": 0.7911
+        },
+        "1024": {
+          "recall": 0.366,
+          "act_e_pct": 41.63,
+          "y_cos": 0.7261,
+          "y_rel_l2": 0.7057
+        },
+        "1365": {
+          "recall": 0.4668,
+          "act_e_pct": 52.2,
+          "y_cos": 0.7945,
+          "y_rel_l2": 0.6241
+        }
+      }
+    },
+    "4_naive_pool_G16": {
+      "desc": "Unpermuted adjacent pool G=16",
+      "sketch_gb_all_layers": 31.91,
+      "metrics": {
+        "512": {
+          "recall": 0.1893,
+          "act_e_pct": 20.27,
+          "y_cos": 0.5368,
+          "y_rel_l2": 0.859
+        },
+        "682": {
+          "recall": 0.2418,
+          "act_e_pct": 26.08,
+          "y_cos": 0.5985,
+          "y_rel_l2": 0.8181
+        },
+        "1024": {
+          "recall": 0.3481,
+          "act_e_pct": 37.4,
+          "y_cos": 0.6972,
+          "y_rel_l2": 0.7353
+        },
+        "1365": {
+          "recall": 0.4546,
+          "act_e_pct": 48.22,
+          "y_cos": 0.7713,
+          "y_rel_l2": 0.6541
+        }
+      }
+    },
+    "4_mipmap_clus_G16_silu": {
+      "desc": "Clustered Super-Neuron G=16 (Q4 centroids)",
+      "sketch_gb_all_layers": 31.91,
+      "metrics": {
+        "512": {
+          "recall": 0.1922,
+          "act_e_pct": 20.52,
+          "y_cos": 0.5391,
+          "y_rel_l2": 0.8572
+        },
+        "682": {
+          "recall": 0.2449,
+          "act_e_pct": 26.4,
+          "y_cos": 0.6029,
+          "y_rel_l2": 0.8149
+        },
+        "1024": {
+          "recall": 0.3501,
+          "act_e_pct": 37.65,
+          "y_cos": 0.6995,
+          "y_rel_l2": 0.7333
+        },
+        "1365": {
+          "recall": 0.4565,
+          "act_e_pct": 48.51,
+          "y_cos": 0.7752,
+          "y_rel_l2": 0.6493
+        }
+      }
+    },
+    "4_naive_pool_G32": {
+      "desc": "Unpermuted adjacent pool G=32",
+      "sketch_gb_all_layers": 15.95,
+      "metrics": {
+        "512": {
+          "recall": 0.1764,
+          "act_e_pct": 18.47,
+          "y_cos": 0.5167,
+          "y_rel_l2": 0.8711
+        },
+        "682": {
+          "recall": 0.2306,
+          "act_e_pct": 24.11,
+          "y_cos": 0.5819,
+          "y_rel_l2": 0.8306
+        },
+        "1024": {
+          "recall": 0.3392,
+          "act_e_pct": 35.27,
+          "y_cos": 0.6847,
+          "y_rel_l2": 0.7485
+        },
+        "1365": {
+          "recall": 0.4484,
+          "act_e_pct": 46.29,
+          "y_cos": 0.762,
+          "y_rel_l2": 0.6663
+        }
+      }
+    },
+    "4_mipmap_clus_G32_silu": {
+      "desc": "Clustered Super-Neuron G=32 (Q4 centroids)",
+      "sketch_gb_all_layers": 15.95,
+      "metrics": {
+        "512": {
+          "recall": 0.1794,
+          "act_e_pct": 18.55,
+          "y_cos": 0.5168,
+          "y_rel_l2": 0.8705
+        },
+        "682": {
+          "recall": 0.233,
+          "act_e_pct": 24.25,
+          "y_cos": 0.5831,
+          "y_rel_l2": 0.8291
+        },
+        "1024": {
+          "recall": 0.3424,
+          "act_e_pct": 35.57,
+          "y_cos": 0.6857,
+          "y_rel_l2": 0.7463
+        },
+        "1365": {
+          "recall": 0.4507,
+          "act_e_pct": 46.66,
+          "y_cos": 0.7647,
+          "y_rel_l2": 0.6624
+        }
+      }
+    }
+  },
+  "direct_lowres_ffn": {
+    "direct_1bit_all3": {
+      "y_cos": 0.6272,
+      "y_rel_l2": 0.8123
+    },
+    "direct_2bit_all3": {
+      "y_cos": 0.9322,
+      "y_rel_l2": 0.3929
+    }
+  },
+  "elapsed_s": 39.47
+}

@@ -167,6 +167,7 @@ def query_endpoint(
     api_mode: str,
     timeout_s: int,
     disable_thinking: bool = False,
+    enable_thinking: bool = False,
 ) -> dict[str, Any]:
     t0 = time.monotonic()
     if api_mode == "completion":
@@ -202,12 +203,17 @@ def query_endpoint(
         }
 
     # OpenAI /v1/chat/completions
+    sys_msg = (
+        "Give a clear, accurate answer. End with FINAL_ANSWER: <answer>."
+        if enable_thinking
+        else "Give a clear, accurate, concise answer. End with FINAL_ANSWER: <answer>. /no_think"
+    )
     payload: dict[str, Any] = {
         "model": model,
         "messages": [
             {
                 "role": "system",
-                "content": "Give a clear, accurate, concise answer. End with FINAL_ANSWER: <answer>. /no_think",
+                "content": sys_msg,
             },
             {"role": "user", "content": prompt},
         ],
@@ -215,7 +221,9 @@ def query_endpoint(
         "max_tokens": max_tokens,
         "stream": False,
     }
-    if disable_thinking:
+    if enable_thinking:
+        payload["chat_template_kwargs"] = {"thinking": True, "enable_thinking": True}
+    elif disable_thinking:
         payload["chat_template_kwargs"] = {"thinking": False, "enable_thinking": False}
     req = urllib.request.Request(
         url,
@@ -226,18 +234,39 @@ def query_endpoint(
         data = json.loads(resp.read().decode("utf-8"))
     wall_s = time.monotonic() - t0
     msg = data["choices"][0]["message"]
-    content = msg.get("content") or msg.get("reasoning_content") or ""
+    finish_reason = str(data["choices"][0].get("finish_reason") or "stop")
+    raw_content = msg.get("content") or ""
+    reasoning_content = msg.get("reasoning_content") or ""
+    thinking_closed = True
+    if enable_thinking:
+        if "</think>" in raw_content:
+            r_inline, c_inline = raw_content.split("</think>", 1)
+            reasoning_content = r_inline.replace("<think>", "").strip()
+            raw_content = c_inline.strip()
+            thinking_closed = True
+        elif raw_content.lstrip().startswith("<think>") and "</think>" not in raw_content:
+            reasoning_content = raw_content.replace("<think>", "").strip()
+            raw_content = ""
+            thinking_closed = False
+        elif not raw_content and reasoning_content:
+            thinking_closed = False
+    content = raw_content if enable_thinking else (raw_content or reasoning_content)
     usage = data.get("usage") or {}
     timings = data.get("timings") or {}
     pred_n = int(usage.get("completion_tokens") or timings.get("predicted_n") or 0)
-    pred_tps = float(timings.get("predicted_per_second") or (pred_n / max(0.05, wall_s)))
+    decode_tps = float(timings.get("decode_per_second") or timings.get("predicted_per_second") or 0.0)
+    e2e_tps = pred_n / max(0.05, wall_s)
     return {
         "raw": content,
+        "reasoning": reasoning_content,
+        "thinking_closed": thinking_closed,
+        "finish_reason": finish_reason,
         "wall_s": round(wall_s, 3),
         "pred_n": pred_n,
-        "pred_tps": round(pred_tps, 2),
+        "pred_tps": round(e2e_tps, 2),
+        "decode_tps": round(decode_tps, 2),
         "prompt_ms": round(float(timings.get("prompt_ms") or 0.0), 1),
-        "kisn_v52": data.get("kisn_v52") or data.get("kisn_v51") or data.get("kisn_v6"),
+        "kisn_v53": data.get("kisn_v53") or data.get("kisn_v52") or data.get("kisn_v51") or data.get("kisn_v6"),
     }
 
 
@@ -252,6 +281,7 @@ def main() -> int:
     ap.add_argument("--limit-per-suite", type=int, default=20)
     ap.add_argument("--max-tokens-override", type=int, default=0)
     ap.add_argument("--disable-thinking", action="store_true")
+    ap.add_argument("--enable-thinking", action="store_true")
     ap.add_argument("--expect-kisn-banner", action="store_true")
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS)
     args = ap.parse_args()
@@ -280,6 +310,7 @@ def main() -> int:
                 args.api_mode,
                 args.timeout,
                 disable_thinking=args.disable_thinking,
+                enable_thinking=args.enable_thinking,
             )
             err = None
         except Exception as exc:  # noqa: BLE001
@@ -307,35 +338,47 @@ def main() -> int:
             "correct": correct,
             "wall_s": resp["wall_s"],
             "pred_n": binfo["n_draft"] if binfo["n_draft"] is not None else resp["pred_n"],
-            "pred_tps": binfo["e2e_tps"] if binfo["e2e_tps"] is not None else resp["pred_tps"],
+            "pred_tps": resp["pred_tps"],
+            "decode_tps": resp.get("decode_tps", 0.0),
+            "finish_reason": resp.get("finish_reason", "stop"),
+            "thinking_closed": resp.get("thinking_closed", True),
             "prompt_ms": resp["prompt_ms"],
             "banner": binfo,
-            "kisn_v52": resp.get("kisn_v52"),
+            "kisn_v53": resp.get("kisn_v53"),
             "error": err,
             "telemetry": tel,
             "raw_reply": resp["raw"],
+            "reasoning_content": resp.get("reasoning", ""),
         }
         results.append(rec)
+        out_path_ckpt = Path(args.out)
+        out_path_ckpt.parent.mkdir(parents=True, exist_ok=True)
+        out_path_ckpt.write_text(
+            json.dumps({"partial": True, "completed": len(results), "results": results}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
         flag = "PASS" if correct else "FAIL"
         extra = ""
-        vm = resp.get("kisn_v52")
+        vm = resp.get("kisn_v53")
         if vm and vm.get("branch"):
             kv_s = " KV=1" if vm.get("kv_reused") else (" KV=0" if vm.get("kv_reused") is False else "")
             kp_s = f" keep={vm.get('kept_prefix_toks')}t" if vm.get("kept_prefix_toks") else ""
+            ea_s = " EARLY-ABORT" if vm.get("early_aborted") else ""
             extra = (
-                f" | {vm.get('branch')}{kp_s}{kv_s} ({vm.get('reason')}) "
-                f"ver={vm.get('verify_s')}s({vm.get('verify_total_tps')}tot/s) "
-                f"ar={vm.get('ar_n_gen')}t@{vm.get('ar_tps')}t/s "
-                f"e2e={vm.get('e2e_tps')}t/s"
+                f" | {vm.get('branch')}{kp_s}{kv_s}{ea_s} ({vm.get('reason')}) "
+                f"pre={vm.get('prompt_prefill_s', 0)}s ver={vm.get('verify_s')}s "
+                f"ar={vm.get('ar_n_gen')}t@{vm.get('ar_decode_tps', vm.get('ar_tps'))}t/s "
+                f"e2e={rec['pred_tps']}t/s fin={rec['finish_reason']}"
             )
             if vm.get("branch") == "FALLBACK_UNVERIFIED":
                 binfo["fallback"] = True
-        elif vm and vm.get("mode") == "PURE_AR_ARM6":
+        elif vm and str(vm.get("mode", "")).startswith("PURE_AR_ARM6"):
+            tc_s = "" if not args.enable_thinking else f" think_closed={rec['thinking_closed']}"
             extra = (
-                f" | PURE_AR pre={vm.get('prefill_s')}s "
-                f"ar={vm.get('final_toks')}t@{vm.get('ar_tps')}t/s "
-                f"e2e={vm.get('e2e_tps')}t/s"
+                f" | {vm.get('mode')} pre={vm.get('prefill_s')}s "
+                f"ar={vm.get('final_toks')}t@{vm.get('ar_decode_tps', vm.get('ar_tps'))}t/s "
+                f"e2e={rec['pred_tps']}t/s fin={rec['finish_reason']}{tc_s}"
             )
         elif binfo["has_banner"]:
             extra = f" | {binfo['rounds']}-pass ver={binfo['verify_s']}s({binfo['verify_total_tps']}tot/s) e2e={binfo['e2e_tps']}tok/s"
@@ -364,18 +407,30 @@ def main() -> int:
                 "acc_pct": round(100.0 * sum(1 for r in sub if r["correct"]) / len(sub), 1),
                 "avg_wall_s": round(sum(r["wall_s"] for r in sub) / len(sub), 2),
             }
+    total_out_toks = sum(int(r["pred_n"] or 0) for r in results)
+    total_wall_s = sum(float(r["wall_s"] or 0.0) for r in results)
     summary["overall_correct"] = sum(1 for r in results if r["correct"])
     summary["overall_acc_pct"] = round(100.0 * summary["overall_correct"] / max(1, len(results)), 1)
-    summary["avg_wall_s"] = round(sum(r["wall_s"] for r in results) / max(1, len(results)), 2)
+    summary["total_output_tokens"] = total_out_toks
+    summary["total_wall_s"] = round(total_wall_s, 2)
+    summary["avg_wall_s"] = round(total_wall_s / max(1, len(results)), 2)
+    summary["true_e2e_tps"] = round(total_out_toks / max(0.05, total_wall_s), 2)
     summary["avg_e2e_tps"] = round(sum(r["pred_tps"] for r in results) / max(1, len(results)), 2)
+    dec_vals = [float(r.get("decode_tps") or 0.0) for r in results if (r.get("decode_tps") or 0.0) > 0]
+    summary["avg_decode_only_tps"] = round(sum(dec_vals) / len(dec_vals), 2) if dec_vals else 0.0
+    summary["wall_s_per_correct"] = (
+        round(total_wall_s / summary["overall_correct"], 2) if summary["overall_correct"] > 0 else None
+    )
+    summary["length_truncated_count"] = sum(1 for r in results if r.get("finish_reason") == "length")
     summary["patched_count"] = sum(1 for r in results if r["banner"]["patched"])
     summary["fallback_count"] = sum(1 for r in results if r["banner"]["fallback"])
     branches: dict[str, int] = {}
     kv_reused_cnt = 0
     kv_total_ar = 0
     kept_pref_toks_total = 0
+    early_aborted_cnt = 0
     for r in results:
-        vm = r.get("kisn_v52")
+        vm = r.get("kisn_v53")
         if vm and vm.get("branch"):
             bname = str(vm["branch"])
             branches[bname] = branches.get(bname, 0) + 1
@@ -384,11 +439,14 @@ def main() -> int:
                 if vm.get("kv_reused"):
                     kv_reused_cnt += 1
             kept_pref_toks_total += int(vm.get("kept_prefix_toks") or 0)
+            if vm.get("early_aborted"):
+                early_aborted_cnt += 1
     if branches:
         summary["branch_counts"] = branches
         summary["kv_reused_count"] = kv_reused_cnt
         summary["kv_ar_total"] = kv_total_ar
         summary["kept_prefix_toks_total"] = kept_pref_toks_total
+        summary["early_aborted_count"] = early_aborted_cnt
     ver_list = [r["banner"]["verify_total_tps"] for r in results if r["banner"]["verify_total_tps"]]
     if ver_list:
         summary["avg_verify_total_tps"] = round(sum(ver_list) / len(ver_list), 2)
