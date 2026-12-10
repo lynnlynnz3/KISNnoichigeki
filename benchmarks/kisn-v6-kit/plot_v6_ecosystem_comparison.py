@@ -90,10 +90,10 @@ def build_cross_system_bars(
             "#64748b", False,
         ),
         SystemBar(
-            "KISN V5.3 R862 Full-TC + Mac MLX",
-            "1x GB10 (68G Arena) + M1 Max Edge Drafter",
+            "KISN V5.3/V6 + Mac MLX (2-Box)",
+            "1x GB10 (68G Arena) + M1 Max 64 GB External Drafter",
             22.5, 19.0, 26.1,
-            "19.0-26.1 E2E (510B verify: 88.7 avg / 148.7 pk)",
+            "19.0-26.1 E2E (warm up to 35.4-40.4 · see 2-box chart)",
             "#8b5cf6", False,
         ),
         SystemBar(
@@ -310,6 +310,7 @@ def render_with_matplotlib(
     plt.tight_layout(rect=(0.0, 0.03, 1.0, 0.935))
     for ext in ("png", "svg"):
         fig.savefig(out_dir / f"KISNnoichigeki_V6_Cross_System_Comparison.{ext}", facecolor=fig.get_facecolor())
+        fig.savefig(out_dir / f"KISNnoichigeki_V6_Cross_System_B1_Comparison.{ext}", facecolor=fig.get_facecolor())
     plt.close(fig)
 
     # ---- Chart 2: DGX Spark GB10 Dual-Panel Speedup + NVMe Reduction ----

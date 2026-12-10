@@ -9,7 +9,7 @@
 
 ---
 
-![552B-560B Frontier MoE Cross-Kernel and Cross-System Comparison](docs/KISNnoichigeki_V6_Cross_System_Comparison.png)
+![552B-560B Frontier MoE Cross-Kernel and Cross-System Comparison (B=1 Single-User Only)](docs/KISNnoichigeki_V6_Cross_System_B1_Comparison.png)
 
 ## V6 on 1× DGX Spark / ThinkStation PGX (`128 GB GB10`, `Swap = 0 B`)
 
@@ -108,10 +108,10 @@ Each generation of KISNnoichigeki has its own dedicated page while preserving al
 | **V2** | **[`V2: Discrete Lossless FP8-Down (R851c) & 560B Orchestra`](docs/versions/V2_DISCRETE_FP8_AND_MULTIMODEL_ORCHESTRA.md)** | 2× RTX 3090 + 128 GiB DDR4 + NVMe RAID0 lossless 12 KB FP8-down (**`15.77 avg / 18.58 peak tok/s`**, `9/9` exact) + 560B `LingSante-3.1` (`5.88–6.64 avg / 7.24 peak`) + `SIGUSR1/2` Elastic Arena + `1.91×` (`2.35×` max) `KISN-CS` compressed debate. |
 | **V1** | **[`V1: Single-Node GB10 8 KB NVMe & 11-GPU Heterogeneous MoE`](docs/versions/V1_SINGLE_NODE_UMA_AND_HETEROGENEOUS_MOE.md)** | 510B `DeepSeek-V4.1-Flash` on 1× GB10 (**`14.59 avg / 16.63 peak tok/s`**, `99.3%` Segmented CUDA Graphs, `0.068 ms` 197B Engram Direct, `Swap = 0 B`) and 2× RTX 3090 + 9× V100 (`20.05–25.05 tok/s` `B=1` / `66.54` conc, `~10 KB/tok` P2P). |
 
-![KISNnoichigeki Verified All-Platform Benchmark Overview](docs/KISNnoichigeki_Benchmark_Overview.png)
-
 <details>
-<summary><b>🖼️ View Architecture Poster (KISNnoichigeki v2 Multi-Model & Narrow-Interconnect Overview)</b></summary>
+<summary><b>🖼️ View Legacy V1–V4 All-Platform Overview & v2 Architecture Poster</b></summary>
+
+![KISNnoichigeki Verified All-Platform Benchmark Overview](docs/KISNnoichigeki_Benchmark_Overview.png)
 
 ![KISNnoichigeki v2 Architecture Poster](docs/KISNnoichigeki_v2_Poster.jpg)
 

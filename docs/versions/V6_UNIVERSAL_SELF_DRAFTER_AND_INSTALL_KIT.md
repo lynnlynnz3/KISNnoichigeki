@@ -54,7 +54,7 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 
 ## 2. Cross-Kernel & Cross-System Benchmark Comparison / 他カーネル・システムとの比較
 
-![552B-560B Frontier MoE Cross-Kernel and Cross-System Comparison](../KISNnoichigeki_V6_Cross_System_Comparison.png)
+![552B-560B Frontier MoE Cross-Kernel and Cross-System Comparison (B=1 Single-User Only)](../KISNnoichigeki_V6_Cross_System_B1_Comparison.png)
 
 | System / Kernel | Hardware & RAM | Target Model & Precision | Measured Speed (`B=1` unless noted) | Context / Notes |
 |---|---|---|---:|---|
