@@ -6,16 +6,49 @@
 
 ---
 
-## 1. Transparent Scientific Disclosures / 誠実な技術区分
+## 1. Transparent Scientific Disclosures / 誠実な技術区分（V6.0.1 監査強化）
 
-- **4 つの実行モードを明示分離（同じプロセス・追加 RAM 0 B でリクエスト単位切替）**：
-  1. **`V6 Strict Lossless` (`M = -1`, 100% Exact MXFP4 Verifier, Top-1)**：数学的に完全無劣化の厳密検証経路。実測で **`150/150` 連続トークン完全一致（`EXACT_EQUAL = True`）**、単一頭脳 2-bit 自己ドラフターによる **`71〜98%` 厳密 Top-1 採択率**を確認済み（※FP32 `atomicAdd` 順序差による極微小ロジット同点での書式揺れは別記・正直に開示）。
-  2. **`V6 Hybrid Exact-Residual` (`M = 256`)**：2-bit H64-VQ を全ニューロン背景として活かしつつ、活性上位 256 ニューロンのみ 4-bit Exact MXFP4 で厳密置換。NVMe 読込を **`1/17〜1/37`** に削減しつつ高精度を維持（`GPQA-Diamond 4/4 = 100%`, `AIME24_01 PASS`）。
-  3. **`V6 Pure H64-VQ LRU` (`M = 0`)**：ウォーム後 **SSD MoE 読込ゼロ（`0 B`）** の 2-bit 自己ドラフター単体高速モード。
-  4. **`Batch-Union Weight-Reuse B=16 Ensemble`**：1 回の重みロードを 16 本の多視点・選択肢シャッフル推論で共有（`70.55 tok/s` 集約・Hard-8 正答率 `3/8 → 4/8`・正解時確信度 **`93.8%`** vs 不正解時 **`0.0%`**）。
-- **未完了・継続計測項目の明示**：
-  - 本リリース（V6.0）の主力 E2E 実測は **DeepSeek-V4.1 552B**（DGX Spark GB10 1 台）および **Apple Silicon Metal V6 カーネル＋CLOCK-LRU（M1 Max 64 GB / M1 Pro 16 GB）＋ M1 Max MLX 30B 外部ドラフター実測**です。
-  - **LingSante-3.1-flash 560B** は単一バイナリのモデル非依存性実証（CUDA `0.218 ms / diff=0.00e+00`、Metal M1 Max `15.6 ms (64.3 tok/s FFN) / diff=0.00e+00`、単層 `L04` 忠実度 `wg_cos=0.9504, e0_y_cos=0.8589`、および単一 RTX 3090 `R853` 実測 `3.52 avg / 3.88 peak tok/s`）まで完了済みで、全 68 層フル変換・RTX 3090 V6 E2E 差替えは後続アップデートで反映します。
+### 1.1 検証用語の厳密な 3 区分（Exact-Weight / Strict Greedy / Bit-Exact は同義ではない）
+- **`Exact-weight verification`（元の 4-bit MXFP4 重みによる検証）**：`residual_m = -1`（全 `n_ff` ニューロン）を指定し、H64-VQ を使わず元の MXFP4 重みで検証計算を行うこと。
+- **`Strict greedy verification`（厳密 Top-1 一致ゲート）**：`relax_topk = 1, relax_margin = 0.0` により、検証器の argmax Top-1 と完全一致したドラフトトークンのみ採択すること。
+- **`Bit-exact decoding`（逐次 AR との出力トークン列完全一致）**：バッチ検証（`T > 1`）と逐次 AR（`T = 1`）の出力トークン ID 列が全トークン一致すること。
+  - **`SM_121a` FP4×FP8 Tensor Core 経路（`LLAMA_UNIT_GPU_TC_EXACT=1`, `cos = 0.999105`）** は活性値を FP32→FP8 E4M3 へ量子化するため **Near-Exact モードであり Bit-exact decoding は保証されません**（実測 [`v6_gb10_speedup_sm121a_tc.json`](../../benchmarks/kisn-v6-kit/results/v6_gb10_speedup_sm121a_tc.json)：`jp_arithmetic` `54/54` 完全一致、`python_algo` `24/128` 以降分岐、`math_proof` `40/128` 以降分岐）。
+  - **FP32 スカラー Exact 経路（`LLAMA_UNIT_GPU_TC_EXACT=0`）** でも、バッチ vs `T=1` の GEMM / FP32 `atomicAdd` 加算順序差により極僅差タイで分岐し得ます（実測 [`v6_lossless_proof_ds41.json`](../../benchmarks/kisn-v6-kit/results/v6_lossless_proof_ds41.json)：最初の 2 問 `54/54 + 96/96 = 150/150` 完全一致、3 問目 `math_proof` は `11/96` で分岐；[`v6_gb10_speedup_freqfilter.json`](../../benchmarks/kisn-v6-kit/results/v6_gb10_speedup_freqfilter.json)：`jp_arithmetic 54/54` + `math_proof 128/128 = 182/182` 完全一致、`python_algo` は冒頭書式で分岐）。
+
+### 1.2 4 つの動的精度モード（同一プロセス・追加 RAM `0 B` でリクエスト単位切替）
+1. **`V6 Pure H64-VQ Full-RAM`（`M = 0`, `100.46 GiB`, `1.5875 BPW` MoE, `n_ctx = 4096`）**：
+   - 生 JSON 公開済み：[`v6_gb10_fullram_22tps_std16.json`](../../benchmarks/kisn-v6-kit/results/v6_gb10_fullram_22tps_std16.json) *(元計測ログ ID: `r869_ds41_h64vq_e2e_cg1_hard8.json`)*。
+   - **Standard-16: `16/16 (100%)`・平均デコード `22.12 tok/s`（ピーク `22.68`）・実質 E2E `16.44 tok/s`（Smoke 実質 E2E `20.87`）**・MoE SSD 読込 **`0 B`**（Engram ルックアップのみ `15.7–65.6 MiB/prompt`）・`Swap = 0 B`。
+   - 付帯 Hard-8 結果も生 JSON 内に全件収録（`3/8 = 37.5%`, `21.73` dec / `20.64` E2E — 不正解のうち 4 問の AIME-2024 は推論途中で `n_gen=1024` 上限打ち切り）。
+   - ※ **`n_ctx = 4096` での `22.12 tok/s`（Full-RAM）と、`n_ctx = 65536` 確保の `48G` LRU（`7.28` gen / `5.06` E2E）は明確に区別します。**
+2. **`V6 Hybrid Exact-Residual`（`M = 256`）— 実用・研究の両面で最有力の中核モード**：
+   - 2-bit/1.5-bit H64-VQ を背景として維持しつつ、活性上位 256 ニューロンのみ元の 4-bit Exact MXFP4 で厳密置換。
+   - **`SM_121a` TC=1 実測**：平均生成 `3.64` / **実質 E2E `2.70 tok/s`（Cached Exact AR `2.21` 比 `+22.2%`）**・NVMe **`17.9 GiB`（`-88.6%`）**。
+   - **FP32 Scalar TC=0 実測**：平均生成 **`4.70` / 実質 E2E `3.49 tok/s`（Cached Exact AR `2.13` 比 `+63.8%`！）**・NVMe **`14.2 GiB`（`-90.8%`）**（`M=256` では計算量が小さく FP8 変換オーバーヘッドがないため TC=0 がさらに高速！）。
+3. **`V6 Strict Self-Crossword`（`M = -1`, Exact-weight + Strict greedy）**：
+   - `SM_121a` TC=1（Near-Exact）：平均生成 `3.25`（ピーク `4.94`）/ **実質 E2E `2.11 tok/s`**（Cached Exact AR `2.21` 比 `-4.6%`、NVMe `149.5` vs `156.8 GiB`）。算術平均生成速度では上回る一方、3 問合算の実質 E2E では僅かに遅い点も明記します。
+   - FP32 Scalar TC=0：平均生成 `2.19` / 実質 E2E `1.41 tok/s`（`2/3` 問で `182/182` 完全一致）。
+4. **`Batch-Union Weight-Reuse B=16 Ensemble`**：同一問題に対する 16 本の多視点・選択肢シャッフル推論経路で、タイル単位（Gate/Up `kGuTileM=4`・Down `kDnTileM=8`）の H64-VQ 重み読込＋FP16 LUT 復号結果を複数トークン間で再利用（集約 `70.55 tok/s` [= `4.41 tok/s/path`]・Hard-8 正答率 `3/8 → 4/8`・正解時確信度 **`93.8%`** vs 不正解時 **`0.0%`**。※ `22.12 tok/s` と `70.55 tok/s` は別ベンチ構成のため単純倍率すべてを Batch-Union 単体効果とは断定しません）。
+
+### 1.3 数学的保証の 6 要素分解と 5 段階検証フレームワーク（Level 1–5）
+
+V6 のすべての高速化を一括して「近似」または「完全無劣化」と扱うのではなく、**数学的に等価な演算最適化**と**近似による高速化**を明確に分離します：
+
+| V6 構成要素 | 数学的保証の性質 | 現状の検証水準（Level 1–5） |
+|---|---|---|
+| **Batch-Union 重み＆LUT復号再利用** | **実数演算上で数学的に等価**（$y_i = \sum_{e \in S_i} g_{i,e} F_e(x_i)$ を和集合 $U = \bigcup_{i=1}^B S_i$ 上で評価し $S_i, g_{i,e}$ を不変に保持；浮動小数点加算順の微小差のみ） | **Level 5（代数的等価）**＋ Level 4 カーネル単体 `diff=0.00e+00` |
+| **KV キャッシュロールバック (`seq_rm`)** | **状態完全復元が条件**（fail-closed 戻り値検査＋`CHECK_KV_ROLLBACK`） | **Level 4 確認済み**（Pure H64-VQ: `cos=1.00000000`, `max_diff=0.000000`, `65.9 µs`） |
+| **H64-VQ 超低ビット量子化 (`1.59 BPW`)** | **近似演算**（$\hat{W}=W+E$, 単層上限 $\|\hat{W}x-Wx\|_2 \le \|E\|_2\|x\|_2$；多層伝播とルータ切替は実測評価が必須） | **Level 1–2**（Std-16 `16/16` — ※ $N=16$ での不一致率片側 95% 信頼上限は `17.1%` のため GPQA 全 198 問・AIME 全 30 問へ拡大予定） |
+| **部分 Exact 補正 (`Hybrid M=256`)** | **補正ニューロン数 $M$ に依存する適応近似** | **Level 1–2**（NVMe `-88.6%〜-90.8%`＋実質 E2E `+22%〜+64%`） |
+| **Self-Crossword 検証** | **検証器依存**（Exact-weight + Strict greedy Top-1；将来的に最大・第2ロジット差 $\Delta > 2\epsilon$ による理論保証ゲートへ拡張可能） | **Level 3–4**（`TC=0` で `2/3` 問完全一致、`TC=1` は Near-Exact `cos=0.9991`） |
+| **多経路並列アンサンブル (`B=16`)** | **統計的な正答率・信頼度改善** | **Level 1**（Hard-8 `3/8 → 4/8`, 正解時確信度 `93.8%` vs 不正解 `0.0%`） |
+
+> **今後の厳密分離実験（3 群要因分解 A/B/C）**：同一入力トークン列に対し **A（無改造 MXFP4 参照）**・**B（H64-VQ・Batch-Union なし）**・**C（H64-VQ・Batch-Union あり）** の層出力・Expert 選択・最終ロジットを比較し、量子化影響（A vs B）とカーネル並列化影響（B vs C）を数値分離します。
+
+### 1.4 未完了・継続計測項目の明示
+- 本リリース（V6.0.1）の主力 E2E 実測は **DeepSeek-V4.1 552B**（DGX Spark GB10 1 台）および **Apple Silicon Metal V6 カーネル＋CLOCK-LRU（M1 Max 64 GB / M1 Pro 16 GB）＋ M1 Max MLX 30B 外部ドラフター実測**です。
+- **64K コンテキストの区別**：[`v6_gb10_speedup_sm121a_tc.json`](../../benchmarks/kisn-v6-kit/results/v6_gb10_speedup_sm121a_tc.json) 等の `64K` 計測は **`64K` KV 領域（`2.81 GiB` MLA）を確保した上での短文プロンプト（`35–63` tok）実測**です。実際に `4K / 16K / 32K / ~62K` を埋めた長文 Needle-in-a-Haystack 実測および GPQA 全 198 問・AIME 全 30 問・量子化精度比較・Metal E2E 統合は順次追加します。
+- **LingSante-3.1-flash 560B** は単一バイナリのモデル非依存性実証（CUDA `0.218 ms / diff=0.00e+00`、Metal M1 Max `15.6 ms (64.3 tok/s FFN) / diff=0.00e+00`、単層 `L04` 忠実度 `wg_cos=0.9504, e0_y_cos=0.8589`、および単一 RTX 3090 `R853` 実測 `3.52 avg / 3.88 peak tok/s`）まで完了済みで、全 68 層フル変換・RTX 3090 V6 E2E 差替えは後続アップデートで反映します。
 
 ---
 
@@ -26,14 +59,14 @@
 | System / Kernel | Hardware & RAM | Target Model & Precision | Measured Speed (`B=1` unless noted) | Context / Notes |
 |---|---|---|---:|---|
 | **Vanilla `llama.cpp` (`mmap`)** | 1× 128 GB Box | 552B / 560B 4-bit MXFP4 (`341 GiB`) | **OOM / `~0.3–0.4 tok/s`** | Page-cache thrashing on 128 GB host |
-| **Mac Studio 256 GB (MLX 2-bit)** | 256 GB UMA (`2×` RAM) | 510B–552B Heavy 2-bit | `9.5 tok/s` | Community ref (`llmspeed.dev`), requires 256 GB |
-| **Single RTX 5090 + 128 GB RAM** | 32 GB VRAM PCIe | 510B–552B Cold Offload | `5.1–20 tok/s` | Community ref, 32 GB VRAM |
-| **2× DGX Spark (`MixedQ2`)** | 256 GB UMA (2 Nodes) | 510B–552B 2-bit Quant | `10–20 tok/s` | Community ref, requires 2 nodes |
+| **Mac Studio 256 GB (MLX 2-bit · Ref)** | 256 GB UMA (`2×` RAM) | 510B–552B Heavy 2-bit | `9.5 tok/s` | Published community ref (`llmspeed.dev`, diff prompt/runtime; same ~2-bit class, `2×` RAM) |
+| **Single RTX 5090 + 128 GB RAM (Ref)** | 32 GB VRAM PCIe | 510B–552B Cold Offload | `5.1–20 tok/s` | Published community ref (diff prompt/runtime) |
+| **2× DGX Spark (`MixedQ2` · Ref)** | 256 GB UMA (2 Nodes, `2×` RAM) | 510B–552B Q2 Quant | `10–20 tok/s` | Published community ref (diff prompt/runtime; same Q2 class, `2×` RAM / 2 nodes) |
 | **KISN V1/V3 (`R859c` Pure AR)** | 1× GB10 (`117 GiB`, `Swap=0 B`) | 510B MXFP4 (`M=768` neuron-packed) | `15.2 avg / 18.6 peak tok/s` | `9/9` exact, single node |
 | **KISN V2 (`R851c` Pure AR)** | 2× RTX 3090 + 128 GB DDR4 | 510B Lossless FP8-down | `15.8 avg / 18.6 peak tok/s` | `9/9` exact, discrete PCIe |
 | **KISN V5.3 / V6 External Drafter (`+ Mac MLX`)** | 1× GB10 (`60–68G` Arena) + M1 Max 64 GB MLX | 552B `R862` Full-TC PTX Verify | **Cold `13.4` (`19.9` pk) / Warm `36.5` (`40.4` pk) tok/s E2E** (Verify up to **`236.9 tok/s`**, `46°C / 19.1 W`) | 1GbE LAN OK, live 552B sniper patch (`minimizes→transforms`), `Swap = 0 B` |
-| **🆕 KISN V6 Full-RAM H64-VQ (`1× GB10`)** | **1× GB10 (`100.5 GiB` RAM, `Swap=0 B`)** | **552B 1-Proc Everyday Mode (`M=0`, 0 SSD MoE)** | **`22.12 avg / 22.68 peak tok/s`** | **Standard-16 `16/16 (100%)` PASS! Beats 2× GB10 & 256 GB MLX 2-bit on 1 box** |
-| **🆕 KISN V6 LRU (`1× GB10`, 64K ctx)** | **1× GB10 (`48G H64 + 28G Exact`, `Swap=0 B`)** | **552B Universal 1-Proc (Model-Agnostic)** | **Exact AR `2.85` (`3.44` pk) · Hybrid `3.76` (`4.85` pk) · Pure `7.25` (`8.82` pk) tok/s** | **`64K` ctx, zero external drafter, `-95%` NVMe in Hybrid** |
+| **🆕 KISN V6 Full-RAM H64-VQ (`1× GB10`)** | **1× GB10 (`100.46 GiB` RAM, `Swap=0 B`)** | **552B `1.5875 BPW` MoE (`M=0`, 0 SSD MoE)** | **`22.12` dec (`22.68` pk) / `16.44` Std-16 E2E (`20.87` smoke E2E)** | **`n_ctx=4096`**, **`16/16 (100%)` Std-16 PASS** ([raw JSON](../../benchmarks/kisn-v6-kit/results/v6_gb10_fullram_22tps_std16.json)) — same Q2/2-bit class at **half the RAM** (128 vs 256 GB) |
+| **🆕 KISN V6 LRU (`1× GB10`, 64K alloc)** | **1× GB10 (`48G H64 + 28G Exact`, `Swap=0 B`)** | **552B Universal 1-Proc (Model-Agnostic)** | **Exact AR `3.12` (`2.21` E2E) · Strict TC `3.25` (`2.11` E2E) · Hybrid `3.64` (`2.70` E2E, TC=1) / `4.70` (`3.49` E2E, TC=0) · Pure `7.28` (`5.06` E2E)** | **`64K` ctx allocated (3 short prompts `35–63` tok)**, **Hybrid `-88.6%` to `-90.8%` NVMe & `+22%`–`+64%` True E2E!** |
 | **🆕 KISN Batch-Union `B=16`** | **1× GB10 (`117 GiB`, `Swap=0 B`)** | **552B 16-Path Parallel Ensemble** | **`70.55 tok/s` aggregate** (`58–73` range) | 16 perspectives × option shuffle, `conf 93.8% vs 0%` |
 | **KISN `R853` on `1× RTX 3090`** | **1× RTX 3090 (`24 GB`) + 74.5 GB DDR4** | **560B `LingSante-3.1-flash`** | **`3.52 avg / 3.88 peak tok/s`** (`~9×` vs mmap) | Single 24 GB GPU, `Swap = 0 B` *(V6 E2E pending 68L pack)* |
 | *Mac Studio M3 / M5 Ultra 512 GB* | *512 GB UMA (`~$9.5k–$10k+`)* | *510B Q3/Q4 Full RAM* | *`45–53` / `50–78 tok/s`* | *4.4× RAM hardware reference* |
@@ -55,11 +88,36 @@
    - Telemetry during `K=32` batch verify revealed that admitting cold tail experts (`exp_count == 1`) evicted all `~40 slots/layer` hot entries every round (`0.0%` inter-round hit rate!). V6 adds **Frequency-Filtered Admission** (`tc>=16` admits `ec>=3`, `tc>=4` admits `ec>=2`, streaming cold tails directly through the 2-bank double buffer).
    - Combining Frequency-Filtered Admission with our model-agnostic **`SM_121a` Blackwell FP4 Tensor Core (`kind::mxf8f6f4`) Exact Verifier** (`LLAMA_UNIT_GPU_TC_EXACT=1` default on `SM >= 12.0`, `=0` for FP32 bit-exact scalar fallback):
      - **Standalone Exact Verification (`L20`, `T=16`, full `2,304` neurons × 8 experts)**: **`74.719 ms → 2.302 ms` (`32.45×` kernel speedup!!)**, **`cos = 0.999105` -> PASS**.
-     - **Full 552B E2E (`64K ctx`)**: **`V6 Strict K=32` jumped from `1.74 → 3.25 avg / 4.94 peak tok/s` (`+87%`!)**, beating even **Cached Exact AR (`3.12 avg / 3.96 peak`)** while reading **less NVMe (`149.5` vs `156.8 GiB`)** — including **`jp_arithmetic = 4.94 tok/s (1.25× vs Cached Exact AR, 54/54 EXACT=True)`** and **`python_algo = 2.65 tok/s (1.14× vs Cached Exact AR, acc=83.1%)`**!
+     - **Full 552B E2E (`64K` ctx allocated, 3 short prompts `35–63` tok)** — reporting **both** arithmetic mean generation TPS and true aggregate E2E TPS (`sum(tokens) / sum(wall_s)`):
+       - **Cached Exact MXFP4 AR (`28G` Exact Cache + 2-Bank DMA)**: `3.12` avg gen (`3.96` pk) / **`2.21` true E2E** (`156.8 GiB` NVMe)
+       - **V6 Strict `K=32` (`SM_121a` Near-Exact TC, `TC=1`)**: `3.25` avg gen (`4.94` pk) / **`2.11` true E2E** (`-4.6%` true E2E vs Cached Exact AR; `149.5 GiB` NVMe; `jp_arithmetic 54/54` bit-exact, `python_algo 24/128`, `math_proof 40/128`)
+       - **V6 Hybrid `M=256` (`SM_121a` TC=1 / FP32 Scalar TC=0)**: **`3.64` gen / `2.70` true E2E (`+22.2%`, `17.9 GiB` = `-88.6%` NVMe)** under TC=1, and **`4.70` gen / `3.49` true E2E (`+63.8%`, `14.2 GiB` = `-90.8%` NVMe)** under TC=0!
+       - **V6 Pure H64-VQ (`48G` LRU, `64K` alloc)**: `7.28` avg gen (`8.63` pk) / **`5.06` true E2E** (`12.7 MiB` Engram only, `0 B` MoE SSD).
 4. **Native Ultra-Long Context (`64K` Default, `128K–256K` Practical, up to `1M` DeepSeek)**：
    - Verified directly from GGUF headers and runtime KV allocations:
-     - `DeepSeek-V4.1 (552B)`: **`45.0 MiB / 1K`** (`64K = 2.81 GiB`, `256K = 11.25 GiB`, native max `1,048,576`).
+     - `DeepSeek-V4.1 (552B)`: **`45.0 MiB / 1K`** (`4K = 0.18 GiB`, `64K = 2.81 GiB`, `256K = 11.25 GiB`, native max `1,048,576`).
      - `LingSante-3.1-flash (560B)`: **`13.5 MiB / 1K`** (`64K = 0.84 GiB`, **native max `256K = 3.38 GiB`** — fits on a single 24 GB RTX 3090!).
+
+### 3.1 Exact Effective BPW & RAM / SSD Memory Footprint (`DeepSeek-V4.1 552B`, Byte-Measured)
+
+| Component / Format | Per-Expert / Per-Layer Size | Effective BPW (incl. Scales & Header) | Weight `w_cos` | Total Footprint (RAM / SSD) |
+|---|---:|---:|---:|---|
+| **H64-VQ `mode=20` (`2.0-bit`, `L00` & `L39`)** | `9,123,840 B` (`8.701 MiB/exp`) / `3.263 GiB/layer` | **`2.0625 BPW`** (`2.00` codes + `0.0625` FP16 g256 scale) | `0.9504` | `6.53 GiB` (2 layers) · `130.52 GiB` if all 40L |
+| **H64-VQ `mode=15` (`1.5-bit`, `L01..L38`)** | `6,912,000 B` (`6.592 MiB/exp`) / `2.472 GiB/layer` | **`1.5625 BPW`** (`1.50` lo4+hi2 + `0.0625` FP16 g256 scale) | `0.9036` | `93.93 GiB` (38 layers) |
+| **DS41 Mixed Full-RAM Pack (`2×2.0b + 38×1.5b`)** | `107,867,383,296 B` across `543.58 B` MoE params | **`1.5875 BPW`** (exact MoE effective BPW) | `0.906` avg | **`100.46 GiB` RAM** (`0 B` MoE SSD in Full-RAM mode) |
+| **DS41 Exact 4-bit MXFP4 Pack (`hot-00..39.bin`)** | `7,247,757,312 B` (`6.750 GiB/layer`) | **`4.267 BPW`** (`4.00` E2M1 + `0.25` E8M0/32 + 8 KiB align) | `1.0000` (ref) | **`270.07 GiB` (`289.98 GB`) NVMe** + optional `28 GiB` Hot Cache |
+| **DS41 Spine + 44-Shard GGUF (incl. 196.5B Engram)** | Spine + MLA KV (`~13.5 GiB` @ `n_ctx=64K`) | `3.84 BPW` total GGUF | — | `245.80 GiB` (`263.92 GB`) NVMe (`15.7–171 MiB/prompt` Engram) |
+
+### 3.2 V6.0.1 Integrity Hardening: Fail-Closed KV Rollback & Lazy-Init `residual_m` Fix
+
+Following independent code audit, V6.0.1 adds two structural integrity guarantees to [`kisn_v6_self_crossword.cpp`](../../benchmarks/kisn-v6-kit/kisn_v6_self_crossword.cpp) and [`unit_gpu_v6_h64vq_lru.cu`](../../benchmarks/kisn-v6-kit/unit_gpu_v6_h64vq_lru.cu):
+1. **Fail-Closed `llama_memory_seq_rm()` Checks & Built-in `CHECK_KV_ROLLBACK`**:
+   - Every KV rollback call in Self-Crossword now checks its boolean return value and aborts fail-closed with a structured JSON error (`kv_rollback_draft_failed` / `kv_rollback_commit_failed`) if rollback fails.
+   - Built-in `CHECK_KV_ROLLBACK <n_adv> <draft_m>:<verifier_m> <prompt>` runs both a zero-rollback repeatability baseline (`baseline_repeat_cos`) and a same-`T=1`-path post-rollback evaluation (`logit_cos`, `max_abs_diff`, `rollback_ms`).
+   - Verified on `1× GB10` (`n_ctx=65536`, `Swap=0 B`): **Pure H64-VQ (`M=0 → M=0`) passed bit-for-bit identical (`cos = 1.00000000`, `max_abs_diff = 0.000000`, `rollback_ms = 65.9 µs`)**, directly ruling out KV leakage in `llama_memory_seq_rm`.
+2. **Lazy-Init `residual_m` Clobber Bug Caught & Fixed (`V6.0.1`)**:
+   - Running `CHECK_KV_ROLLBACK` immediately caught a real state-transition bug: if a caller invoked `kisn_h64vq_set_residual_m(-1)` on a cold engine *before* the first `llama_decode()`, `ensure_initialized()` lazily overwrote `s.residual_m` back to `LLAMA_UNIT_GPU_RESIDUAL_M=0`, silently executing the first prefill in Pure H64-VQ instead of Exact MXFP4 (existing published speedups ran an `M=0` warmup first so were unaffected, but any cold-start Exact call would hit it).
+   - **Fix**: `EngineState` now tracks `residual_m_overridden` + `residual_m_override_raw` so `ensure_initialized()` preserves programmatic overrides, and exposes `kisn_h64vq_get_effective_residual_m()` + `kisn_h64vq_get_exact_dispatch_count()`. Every `AR`, `SELF_CROSSWORD`, and `CHECK_KV_ROLLBACK` JSON record now logs `effective_residual_m` and `exact_kernel_dispatches` so silent precision fallback is structurally impossible.
 
 ---
 
@@ -95,6 +153,20 @@ For GitHub developers, V6 ships a zero-dependency installer ([`kisn-v6-kit/READM
 4. **Never runs LLM-generated shell commands** — validates typed JSON preferences against physical VRAM/RAM/thermal invariants (auto-upgrading `f16 → q8_0` KV if needed, or rejecting impossible configs with exact safe max `ctx`), and emits clean, reviewable scripts (`install_kisn_v6.sh`, `build_v6.sh`, `convert_model_v6.sh`, `launch_v6_engine.sh`, `self_test_v6.sh`) for the user to inspect and execute.
 
 > *運用メモ: 著者の環境では ThinkStation PGX に外部ファンを使用しています。その他の環境での高効率な GPU 運用の熱的影響は未検証のため、環境次第で `--quiet` オプションをご利用ください。*
+
+---
+
+## 4.5. Related Work & Positioning / 先行研究との位置づけ
+
+Self-Crossword and H64-VQ sit alongside three major recent works in low-bit quantization and self-speculative decoding:
+
+| Prior Work | Venue | Core Idea | Relationship & KISNnoichigeki V6 Distinction |
+|---|---|---|---|
+| **QuIP#** (Tseng et al.) | ICML 2024 | Randomized Hadamard incoherence processing + lattice vector quantization (2-bit) | H64-VQ adopts the same Hadamard-rotation + low-bit VQ family, optimized into a hardware-friendly 64-dim FWHT + 4-dim FP16 LUT (`1.5625 / 2.0625 BPW`) that runs identically across Blackwell CUDA (`SM_121a`), older CUDA (`SM_70/86`), and Apple Silicon Metal (`KISNH64V`). |
+| **QuantSpec** (Tiwari et al.) | ICML 2025 | Self-speculative decoding using quantized weights of the same model + hierarchical KV quantization | Shares the self-speculative same-model drafting principle; V6 extends it to **552B–560B sparse MoE** under severe single-box 128 GB memory constraints where full 4-bit weights (`270 GiB`) cannot fit in RAM and must stream from NVMe. |
+| **QSpec** (Zhao et al.) | EMNLP 2025 | Low-precision draft + high-precision verification with shared weights & shared KV cache | Directly aligned with V6 Self-Crossword's shared-spine / shared-KV architecture; V6 uniquely integrates **cross-token max-activation shared Exact residual selection (`Hybrid M=256`, cutting NVMe I/O by `88.6%–90.8%` while improving True E2E TPS)**, **2-bank `io_uring`/GPU DMA overlap + frequency-filtered Exact caching**, **Blackwell native `SM_121a` FP4 Tensor Core (`mxf8f6f4`) verification**, and **cross-platform CUDA + Metal binary compatibility** on single-node consumer hardware. |
+| **Deja Vu** (Liu et al.) | ICML 2023 | Union Contextual Sparsity (batch union of active MLP neurons / heads) | Established the batch-union sparsity principle; KISN V6 does not claim Grouped GEMM or batch union itself as novel, instead introducing **H64-VQ LUT-decode-amortized tiled kernels** (hoisting FP16 codebook dequantization outside the multi-token loop, `kGuTileM=4 / kDnTileM=8`) and **shared max-activation Top-M Exact residual promotion**. |
+| **Klotski** (2025) / **MoE-Infinity** (2024) / **Self-Consistency** (2022) | 2022–2025 | Multi-batch MoE I/O scheduling, expert caching, and multi-path reasoning | KISN V6 combines ultra-low-bit MoE weight/decode reuse with **same-problem multi-path reasoning (`B=16`)** on a single 128 GB node — where shared context across reasoning paths increases expert overlap. Controlled ablations (*unrelated 16 prompts vs same-problem 16 paths*, *Batch-Union ON vs OFF*, *B=1..32 scaling*, *DRAM read bytes*, *per-token vs shared Top-M*) are planned as follow-up work. |
 
 ---
 

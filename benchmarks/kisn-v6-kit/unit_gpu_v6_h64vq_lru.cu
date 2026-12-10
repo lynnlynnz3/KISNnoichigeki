@@ -400,6 +400,8 @@ struct EngineState {
 
     // Residual / Full Exact-MXFP4 Verifier（m = -1 または >= n_ff で 100% 無劣化 Exact 検証！）
     std::atomic<int> residual_m{0};
+    std::atomic<bool> residual_m_overridden{false};
+    std::atomic<int> residual_m_override_raw{0};
     int residual_min_t = 1;  // V6: T>=1 でも残差/無劣化検証を有効化可能（既定は env で上書き可）
     std::atomic<int32_t*> router_probe_hist{nullptr};
     bool pack_opened = false;
@@ -2064,9 +2066,14 @@ static void ensure_initialized(int probe_start = 0, int probe_end = kMaxLayersSu
         std::abort();
     }
 
-    if (const char* rm = std::getenv("LLAMA_UNIT_GPU_RESIDUAL_M")) {
+    if (s.residual_m_overridden.load(std::memory_order_acquire)) {
+        // 初期化前に kisn_h64vq_set_residual_m() が呼ばれていた場合、環境変数で上書きせず
+        // 確定した s.n_ff を用いてユーザー指定値を解決する（V6.0.1 初回 prefill 誤上書き修正）。
+        const int raw = s.residual_m_override_raw.load(std::memory_order_relaxed);
+        s.residual_m.store((raw < 0) ? s.n_ff : std::max(0, std::min(s.n_ff, raw)), std::memory_order_relaxed);
+    } else if (const char* rm = std::getenv("LLAMA_UNIT_GPU_RESIDUAL_M")) {
         int val = std::atoi(rm);
-        s.residual_m.store((val < 0) ? s.n_ff : std::min(s.n_ff, val));
+        s.residual_m.store((val < 0) ? s.n_ff : std::max(0, std::min(s.n_ff, val)), std::memory_order_relaxed);
     }
 
     // RAM 予算を pool20 / pool15 に最適配分
@@ -2492,6 +2499,8 @@ static void launch_layer_moe(
 extern "C" void kisn_h64vq_set_residual_m(int m);
 extern "C" void kisn_h64vq_set_residual_m(int m) {
     auto& s = kisn_v6::engine_state();
+    s.residual_m_override_raw.store(m, std::memory_order_relaxed);
+    s.residual_m_overridden.store(true, std::memory_order_release);
     int ff = (s.n_ff > 0) ? s.n_ff : 4096;
     s.residual_m.store((m < 0) ? ff : std::max(0, std::min(ff, m)), std::memory_order_relaxed);
 }
@@ -2499,6 +2508,18 @@ extern "C" void kisn_h64vq_set_residual_m(int m) {
 extern "C" int kisn_h64vq_get_n_ff(void);
 extern "C" int kisn_h64vq_get_n_ff(void) {
     return kisn_v6::engine_state().n_ff;
+}
+
+extern "C" int kisn_h64vq_get_effective_residual_m(void);
+extern "C" int kisn_h64vq_get_effective_residual_m(void) {
+    return kisn_v6::engine_state().residual_m.load(std::memory_order_acquire);
+}
+
+extern "C" uint64_t kisn_h64vq_get_exact_dispatch_count(void);
+extern "C" uint64_t kisn_h64vq_get_exact_dispatch_count(void) {
+    const auto& s = kisn_v6::engine_state();
+    return s.stat_scalar_units.load(std::memory_order_relaxed) +
+           s.stat_tc_tiles.load(std::memory_order_relaxed);
 }
 
 extern "C" void kisn_h64vq_set_router_probe(int enabled, int32_t* out_hist);

@@ -37,6 +37,12 @@ class SystemBar:
     highlight: bool = False
 
 
+def agg_e2e_tps(rows: list[dict[str, Any]]) -> float:
+    tot_tok = sum(int(x["n_gen"]) for x in rows)
+    tot_wall = sum(float(x["wall_s"]) for x in rows)
+    return round(tot_tok / max(1e-6, tot_wall), 2)
+
+
 def build_cross_system_bars(
     gb10_cold: dict[str, Any],
     gb10_warm64k: dict[str, Any],
@@ -44,17 +50,19 @@ def build_cross_system_bars(
     rtx3090_v6: dict[str, Any] | None,
 ) -> list[SystemBar]:
     unc_ar = round(statistics.mean(r["exact_mxfp4_ar"]["ar_tok_per_sec"] for r in gb10_cold["results"]), 2)
-    cac_ar = round(statistics.mean(r["exact_mxfp4_ar"]["ar_tok_per_sec"] for r in gb10_warm64k["results"]), 2)
     str_tc = round(statistics.mean(r["v6_strict_lossless"]["e2e_gen_tps"] for r in gb10_warm64k["results"]), 2)
+    str_tc_e2e = agg_e2e_tps([r["v6_strict_lossless"] for r in gb10_warm64k["results"]])
     str_tc_lo = round(min(r["v6_strict_lossless"]["e2e_gen_tps"] for r in gb10_warm64k["results"]), 2)
     str_tc_pk = round(max(r["v6_strict_lossless"]["e2e_gen_tps"] for r in gb10_warm64k["results"]), 2)
     v6_hyb = round(statistics.mean(r["v6_hybrid_m256"]["e2e_gen_tps"] for r in gb10_warm64k["results"]), 2)
-    v6_hyb_pk = round(max(r["v6_hybrid_m256"]["e2e_gen_tps"] for r in gb10_warm64k["results"]), 2)
+    v6_hyb_e2e = agg_e2e_tps([r["v6_hybrid_m256"] for r in gb10_warm64k["results"]])
     v6_lru = round(statistics.mean(r["v6_pure_h64vq"]["ar_tok_per_sec"] for r in gb10_warm64k["results"]), 2)
+    v6_lru_e2e = agg_e2e_tps([r["v6_pure_h64vq"] for r in gb10_warm64k["results"]])
     v6_lru_lo = round(min(r["v6_pure_h64vq"]["ar_tok_per_sec"] for r in gb10_warm64k["results"]), 2)
     v6_lru_pk = round(max(r["v6_pure_h64vq"]["ar_tok_per_sec"] for r in gb10_warm64k["results"]), 2)
 
     full_ram_avg = round(float(gb10_full_ram["std16_summary"]["avg_decode_tps"]), 2)
+    full_ram_e2e = agg_e2e_tps(gb10_full_ram["std16"])
     full_ram_pk = round(max(float(x["ar_tok_per_sec"]) for x in gb10_full_ram["smoke"]), 2)
     full_ram_ok = int(gb10_full_ram["std16_summary"]["correct"])
     full_ram_tot = int(gb10_full_ram["std16_summary"]["total"])
@@ -97,9 +105,9 @@ def build_cross_system_bars(
         ),
         SystemBar(
             "NEW KISN V6 Full-RAM H64-VQ [1x GB10]",
-            "1x GB10 (100.5 GiB RAM, 0 SSD MoE, Swap=0 B, 1-proc)",
+            "1x GB10 (100.5 GiB, 1.59 BPW, n_ctx=4K, 0 SSD MoE, Swap=0 B)",
             full_ram_avg, 21.48, full_ram_pk,
-            f"{full_ram_avg:.2f} avg / {full_ram_pk:.2f} pk tok/s ({full_ram_ok}/{full_ram_tot} Std-16, 0 SSD!)",
+            f"{full_ram_avg:.2f} dec / {full_ram_e2e:.2f} E2E (pk {full_ram_pk:.2f}, {full_ram_ok}/{full_ram_tot} Std-16)",
             "#10b981", True,
         ),
         SystemBar(
@@ -117,31 +125,31 @@ def build_cross_system_bars(
             "#0284c7", False,
         ),
         SystemBar(
-            "2x DGX Spark / GB10 (MixedQ2)",
-            "256 GB UMA (2 Nodes) · 2-bit Quant (Community)",
+            "2x DGX Spark / GB10 (MixedQ2 · Ref)",
+            "256 GB UMA (2 Nodes, 2x RAM) · Q2 Quant (Published Ref)",
             15.0, 10.0, 20.0,
-            "10-20 tok/s (2 nodes required)",
+            "10-20 tok/s (2 nodes / 2x RAM · published ref)",
             "#64748b", False,
         ),
         SystemBar(
-            "Single RTX 5090 + 128 GB RAM",
-            "32 GB VRAM · Cold Offload (Community)",
+            "Single RTX 5090 + 128 GB RAM (Ref)",
+            "32 GB VRAM · Cold Offload (Published Ref)",
             12.5, 5.1, 20.0,
-            "5.1-20 tok/s (32 GB VRAM)",
+            "5.1-20 tok/s (32 GB VRAM · published ref)",
             "#64748b", False,
         ),
         SystemBar(
-            "Mac Studio 256 GB (MLX 2-bit)",
-            "256 GB UMA · Heavy 2-bit Quant (Community)",
+            "Mac Studio 256 GB MLX 2-bit (Ref)",
+            "256 GB UMA (2x RAM) · 2-bit Quant (Published Ref)",
             9.5, None, None,
-            "9.5 tok/s (2x RAM required)",
+            "9.5 tok/s (2x RAM, 2-bit class · published ref)",
             "#64748b", False,
         ),
         SystemBar(
-            "NEW KISN V6 LRU 64K [1x GB10, 48G]",
-            "DGX Spark / PGX 64K ctx · 48G H64 + 28G Exact (0 SSD MoE)",
+            "NEW KISN V6 LRU 64K-Alloc [1x GB10]",
+            "48G H64 + 28G Exact (64K alloc, short prompts, 0 SSD MoE)",
             v6_lru, v6_lru_lo, v6_lru_pk,
-            f"Pure {v6_lru:.2f} (pk {v6_lru_pk:.2f}) / Hybrid {v6_hyb:.2f} (pk {v6_hyb_pk:.2f}) tok/s",
+            f"Pure {v6_lru:.2f} ({v6_lru_e2e:.2f} E2E) / Hybrid {v6_hyb:.2f} ({v6_hyb_e2e:.2f} E2E)",
             "#14b8a6", True,
         ),
     ]
@@ -172,10 +180,10 @@ def build_cross_system_bars(
     bars.extend(
         [
             SystemBar(
-                "NEW KISN V6 Strict Exact [1x GB10]",
-                "SM_121a FP4 TC (32.5x) + 28G Exact Cache · 64K ctx",
+                "NEW KISN V6 Strict TC [1x GB10]",
+                "SM_121a FP4xFP8 Near-Exact TC (cos=0.9991) + 28G Cache",
                 str_tc, str_tc_lo, str_tc_pk,
-                f"{str_tc:.2f} avg / {str_tc_pk:.2f} pk tok/s ({str_tc/unc_ar:.2f}x vs uncached exact)",
+                f"{str_tc:.2f} gen / {str_tc_e2e:.2f} E2E (pk {str_tc_pk:.2f}, 32.5x TC)",
                 "#3b82f6", True,
             ),
             SystemBar(
@@ -201,39 +209,45 @@ def build_gb10_ablation_rows(
     gb10_cold: dict[str, Any],
     gb10_warm64k: dict[str, Any],
     gb10_full_ram: dict[str, Any],
-) -> list[tuple[str, str, float, float, str]]:
+) -> list[tuple[str, str, float, float, float, str]]:
     unc_tps = round(statistics.mean(r["exact_mxfp4_ar"]["ar_tok_per_sec"] for r in gb10_cold["results"]), 2)
+    unc_e2e = agg_e2e_tps([r["exact_mxfp4_ar"] for r in gb10_cold["results"]])
     unc_nv = round(statistics.mean(r["exact_mxfp4_ar"]["nvme_read_mib"] / 1024.0 for r in gb10_cold["results"]), 1)
 
     cac_tps = round(statistics.mean(r["exact_mxfp4_ar"]["ar_tok_per_sec"] for r in gb10_warm64k["results"]), 2)
+    cac_e2e = agg_e2e_tps([r["exact_mxfp4_ar"] for r in gb10_warm64k["results"]])
     cac_nv = round(statistics.mean(r["exact_mxfp4_ar"]["nvme_read_mib"] / 1024.0 for r in gb10_warm64k["results"]), 1)
 
     str_tps = round(statistics.mean(r["v6_strict_lossless"]["e2e_gen_tps"] for r in gb10_warm64k["results"]), 2)
+    str_e2e = agg_e2e_tps([r["v6_strict_lossless"] for r in gb10_warm64k["results"]])
     str_pk = round(max(r["v6_strict_lossless"]["e2e_gen_tps"] for r in gb10_warm64k["results"]), 2)
     str_nv = round(statistics.mean(r["v6_strict_lossless"]["nvme_read_mib"] / 1024.0 for r in gb10_warm64k["results"]), 1)
 
     hyb_tps = round(statistics.mean(r["v6_hybrid_m256"]["e2e_gen_tps"] for r in gb10_warm64k["results"]), 2)
+    hyb_e2e = agg_e2e_tps([r["v6_hybrid_m256"] for r in gb10_warm64k["results"]])
     hyb_nv = round(statistics.mean(r["v6_hybrid_m256"]["nvme_read_mib"] / 1024.0 for r in gb10_warm64k["results"]), 1)
 
     lru_tps = round(statistics.mean(r["v6_pure_h64vq"]["ar_tok_per_sec"] for r in gb10_warm64k["results"]), 2)
+    lru_e2e = agg_e2e_tps([r["v6_pure_h64vq"] for r in gb10_warm64k["results"]])
     lru_nv = round(statistics.mean(r["v6_pure_h64vq"]["nvme_read_mib"] / 1024.0 for r in gb10_warm64k["results"]), 2)
 
     full_tps = round(float(gb10_full_ram["std16_summary"]["avg_decode_tps"]), 2)
+    full_e2e = agg_e2e_tps(gb10_full_ram["std16"])
     full_nv = round(float(gb10_full_ram["std16_summary"]["max_nvme_read_mib"]) / 1024.0, 2)
 
     return [
-        ("Uncached Exact MXFP4 AR", "Baseline (0 B Cache)", unc_tps, unc_nv, "#64748b"),
-        ("V6 Cached Exact AR (64K ctx)", "28G Exact Cache + 2-Bank DMA", cac_tps, cac_nv, "#2563eb"),
-        ("V6 Strict Exact K=32 (SM_121a TC)", f"FP4 TC 32.5x + Freq-Filter (pk {str_pk:.2f})", str_tps, str_nv, "#3b82f6"),
-        ("V6 Hybrid M=256 (64K ctx)", "Self-Drafter + Top-256 Exact", hyb_tps, hyb_nv, "#14b8a6"),
-        ("V6 Pure H64-VQ 48G LRU (64K)", "On-Demand LRU (Zero SSD MoE)", lru_tps, lru_nv, "#f59e0b"),
-        ("V6 Pure H64-VQ 100G Full-RAM", "Zero SSD MoE (16/16 Std-16!)", full_tps, full_nv, "#10b981"),
+        ("Uncached Exact MXFP4 AR", "Baseline (0 B Cache · short prompts)", unc_tps, unc_e2e, unc_nv, "#64748b"),
+        ("V6 Cached Exact AR (64K alloc)", "28G Exact Cache + 2-Bank DMA", cac_tps, cac_e2e, cac_nv, "#2563eb"),
+        ("V6 Strict TC K=32 (64K alloc)", f"SM_121a FP4xFP8 Near-Exact TC (pk {str_pk:.2f})", str_tps, str_e2e, str_nv, "#3b82f6"),
+        ("V6 Hybrid M=256 (64K alloc)", "Self-Drafter + Top-256 Exact (-88.6% NVMe)", hyb_tps, hyb_e2e, hyb_nv, "#14b8a6"),
+        ("V6 Pure H64-VQ 48G LRU (64K)", "On-Demand LRU (Zero SSD MoE)", lru_tps, lru_e2e, lru_nv, "#f59e0b"),
+        ("V6 Pure H64-VQ 100.5G Full-RAM", "1.59 BPW · n_ctx=4K · 16/16 Std-16 PASS", full_tps, full_e2e, full_nv, "#10b981"),
     ]
 
 
 def render_with_matplotlib(
     bars: list[SystemBar],
-    ablation_rows: list[tuple[str, str, float, float, str]],
+    ablation_rows: list[tuple[str, str, float, float, float, str]],
     out_dir: Path,
     metal_m1max: dict[str, Any] | None = None,
     metal_m1pro: dict[str, Any] | None = None,
@@ -291,13 +305,13 @@ def render_with_matplotlib(
         x=0.025, ha="left", y=0.968, color="#f8fafc", fontsize=14.5, fontweight="bold",
     )
     ax.set_title(
-        "Single-User Chat (B=1) plus explicitly labeled B=16 Batch-Union Aggregate · Swap = 0 B · Measured JSONs & Published Community References",
-        loc="left", pad=12, color="#94a3b8", fontsize=9.5,
+        "Single-User (B=1) + Labeled B=16 Aggregate · Swap=0 B · Same Q2/2-bit Class at Half the RAM (128 vs 256 GB) · Community Bars = Published Refs",
+        loc="left", pad=12, color="#94a3b8", fontsize=9.1,
     )
     fig.text(
         0.025, 0.012,
-        "Sources: KISN V1–V6 verified JSON logs (Swap=0 B); Community references from llmspeed.dev / MLX / RTX 5090 / 2x GB10 published reports. Zero extrapolation.",
-        color="#64748b", fontsize=8.3,
+        "Sources: KISN V1–V6 verified raw JSONs (Swap=0 B); Community bars are published reference reports (same ~2-bit/Q2-Q3 class, different prompts/runtimes). Zero extrapolation.",
+        color="#64748b", fontsize=8.2,
     )
     plt.tight_layout(rect=(0.0, 0.03, 1.0, 0.935))
     for ext in ("png", "svg"):
@@ -319,40 +333,45 @@ def render_with_matplotlib(
 
     m = len(ablation_rows)
     yp = list(range(m))[::-1]
-    base_tps = ablation_rows[0][2]
-    base_nv = ablation_rows[0][3]
+    base_nv = ablation_rows[0][4]
 
-    for y, (lbl, sub, tps, nv, col) in zip(yp, ablation_rows):
-        ax1.barh(y, tps, height=0.58, color=col)
-        ax1.text(tps + 0.6, y, f"{tps:.2f} tok/s ({tps/base_tps:.2f}x)", va="center", color="#f8fafc", fontsize=9.8, fontweight="bold")
+    for y, (lbl, sub, tps, e2e, nv, col) in zip(yp, ablation_rows):
+        ax1.barh(y + 0.14, tps, height=0.28, color=col, label="Avg Gen TPS (decode)" if y == yp[0] else "")
+        ax1.barh(y - 0.14, e2e, height=0.28, color="#334155", edgecolor=col, linewidth=1.2,
+                 label="True Agg E2E TPS (sum tok / sum wall_s)" if y == yp[0] else "")
+        ax1.text(tps + 0.6, y + 0.14, f"{tps:.2f} gen", va="center", color="#f8fafc", fontsize=8.9, fontweight="bold")
+        ax1.text(e2e + 0.6, y - 0.14, f"{e2e:.2f} E2E", va="center", color="#cbd5e1", fontsize=8.3)
 
         nv_col = "#10b981" if nv < 30 else ("#3b82f6" if nv < 200 else "#ef4444")
-        ax2.barh(y, max(nv, 2.0), height=0.58, color=nv_col)
+        ax2.barh(y, max(nv, 2.0), height=0.56, color=nv_col)
         if nv <= 0.1:
-            nv_lbl = f"{nv:.2f} GiB (0 SSD MoE!)"
+            nv_lbl = f"{nv:.2f} GiB (0 SSD MoE; Engram only)"
         elif nv < base_nv * 0.8:
             nv_lbl = f"{nv:.1f} GiB (1/{base_nv/nv:.0f} NVMe)"
         else:
             nv_lbl = f"{nv:.1f} GiB (1.0x)"
-        ax2.text(max(nv, 2.0) + 8.0, y, nv_lbl, va="center", color="#e2e8f0", fontsize=9.5, fontweight="bold")
+        ax2.text(max(nv, 2.0) + 8.0, y, nv_lbl, va="center", color="#e2e8f0", fontsize=9.2, fontweight="bold")
 
     ax1.set_yticks(yp)
-    ax1.set_yticklabels([f"{r[0]}\n{r[1]}" for r in ablation_rows], color="#f1f5f9", fontsize=9.0)
-    ax1.set_xlim(0, max(r[2] for r in ablation_rows) * 1.42)
-    ax2.set_xlim(0, max(r[3] for r in ablation_rows) * 1.42)
-    ax1.set_title("Generation Throughput (tok/s · higher is better)", color="#e2e8f0", fontsize=11.0, fontweight="bold", pad=10)
-    ax2.set_title("NVMe Read per Prompt (GiB · lower is better)", color="#e2e8f0", fontsize=11.0, fontweight="bold", pad=10)
+    ax1.set_yticklabels([f"{r[0]}\n{r[1]}" for r in ablation_rows], color="#f1f5f9", fontsize=8.8)
+    ax1.set_xlim(0, max(r[2] for r in ablation_rows) * 1.38)
+    ax2.set_xlim(0, max(r[4] for r in ablation_rows) * 1.48)
+    ax1.set_title("Avg Gen TPS vs True Aggregate E2E TPS (tok/s · higher is better)", color="#e2e8f0", fontsize=10.6, fontweight="bold", pad=10)
+    ax2.set_title("NVMe Read per Prompt (GiB · lower is better)", color="#e2e8f0", fontsize=10.6, fontweight="bold", pad=10)
     ax1.set_xlabel("tok/s", color="#cbd5e1", fontsize=9.5)
     ax2.set_xlabel("GiB read from NVMe", color="#cbd5e1", fontsize=9.5)
+    h1, l1 = ax1.get_legend_handles_labels()
+    fig.legend(h1, l1, loc="upper right", bbox_to_anchor=(0.985, 0.975), ncol=2,
+               facecolor="#0f172a", edgecolor="#334155", labelcolor="#e2e8f0", fontsize=8.4)
 
     fig.suptitle(
-        "DGX Spark (1x GB10) Same-Model 552B V6 Scaling: Speedup vs NVMe I/O Reduction",
-        x=0.025, ha="left", y=0.96, color="#f8fafc", fontsize=14.5, fontweight="bold",
+        "DGX Spark (1x GB10) Same-Model 552B V6 Scaling: Gen & True E2E TPS vs NVMe I/O",
+        x=0.025, ha="left", y=0.96, color="#f8fafc", fontsize=14.0, fontweight="bold",
     )
     fig.text(
         0.025, 0.015,
-        "Model: DeepSeek-V4.1-Flash-1017 (552B MXFP4) · 64K Context (48G LRU + 28G Exact) & 100.5G Full-RAM Zero-SSD (16/16 Std-16 PASS) · Swap = 0 B",
-        color="#94a3b8", fontsize=8.8,
+        "Model: DeepSeek-V4.1-Flash-1017 (552B) · LRU rows: 64K ctx allocated (3 short prompts, 35-63 tok) · Full-RAM row: 1.59 BPW, n_ctx=4K, 16/16 Std-16 PASS · Swap = 0 B",
+        color="#94a3b8", fontsize=8.4,
     )
     plt.tight_layout(rect=(0.0, 0.04, 1.0, 0.91))
     for ext in ("png", "svg"):

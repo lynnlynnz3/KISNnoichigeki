@@ -50,10 +50,11 @@ flowchart LR
 
 | モード (`--mode`) | 想定シーン | 実測性能 (`Swap = 0 B`) |
 |---|---|---|
-| **`pure_h64vq`** *(既定・常用)* | **1 台完結で速く静かに常用**（日常チャット・コード・要約） | **1× GB10: `22.12 avg / 22.68 peak tok/s`**（Std-16 `16/16`, MoE SSD ゼロ） |
-| **`external_drafter`** *(2 台最速)* | **手元に Mac (MLX) 等の別機があり最高速を出したい** | **552B 検証 `88.7 avg / 148.7 peak`・E2E `19.0〜26.1 tok/s`**（1GbE LAN OK） |
-| **`metal_mac_drafter`** *(外出先 Mac＋自宅 Spark)* | **外出先の 64 GB Mac で自己ドラフト＋自宅 GB10 で遠隔検算** | **M1 Max 64 GB 実測：552B 2-bit 全40層 `18.2 ms` (`54.8 tok/s` FFN / `160.1 GB/s`, 95%-hit NVMe `22.8 tok/s`), 560B `15.6 ms` (`64.3 tok/s` FFN)**（M1 Pro 16 GB でも `34.6 ms` / `28.9 tok/s` FFN）、100〜500 tok ごとに `~1 KB` のみ送信（**Tailscale 推奨**：100 秒制限なし・P2P 低遅延・生 TCP 対応、Web 公開は Cloudflare Zero Trust 併用） |
-| **`hybrid_m256` / `strict_lossless`** | **医療診断・AIME 数学証明・厳密無劣化バッチ監査**（同プロセス 0 B 追加でオンデマンド切替） | NVMe `1/21〜1/37`・GPQA `4/4`・`EXACT_EQUAL = True` 対応 |
+| **`pure_h64vq`** *(既定・常用)* | **1 台完結で速く静かに常用**（日常チャット・コード・要約） | **1× GB10 (`1.5875 BPW` Full-RAM, `n_ctx=4096`): `22.12` dec / `16.44` Std-16 E2E / `22.68` pk tok/s**（Std-16 `16/16`, MoE SSD ゼロ, [生 JSON](results/v6_gb10_fullram_22tps_std16.json)）。`64K` 確保 `48G` LRU は `7.28` gen / `5.06` E2E tok/s |
+| **`hybrid_m256`** *(高効率・高精度)* | **NVMe 読込を 9 割削減しつつ E2E 高速化＆高精度維持**（活性上位 256 ニューロンを 4-bit Exact MXFP4 置換） | **`SM_121a` TC=1: `3.64` gen / `2.70` E2E (`+22.2%` vs Exact AR, `17.9 GiB` = `-88.6%` NVMe)** · **FP32 TC=0: `4.70` gen / `3.49` E2E (`+63.8%` vs Exact AR, `14.2 GiB` = `-90.8%` NVMe)** |
+| **`strict_lossless`** *(厳密検証)* | **元の 4-bit MXFP4 重みによる厳密 Top-1 検証**（`Exact-weight` + `Strict greedy`） | `SM_121a` TC=1 (Near-Exact, `cos=0.999105`): `3.25` gen (`4.94` pk) / `2.11` E2E · FP32 Scalar TC=0: `2.19` gen / `1.41` E2E（`2/3` 問で `182/182` bit-exact） |
+| **`external_drafter`** *(2 台最速)* | **手元に Mac (MLX) 等の別機があり最高速を出したい** | **Cold `13.4` (`19.9` pk) / Warm `36.5` (`40.4` pk) tok/s E2E**（552B 検証最大 `236.9 tok/s`, 1GbE LAN OK） |
+| **`metal_mac_drafter`** *(外出先 Mac＋自宅 Spark)* | **外出先の 64 GB Mac で自己ドラフト＋自宅 GB10 で遠隔検算** | **M1 Max 64 GB 実測：552B 2-bit 全40層 `18.2 ms` (`54.8 tok/s` FFN / `160.1 GB/s`, 95%-hit NVMe `22.8 tok/s`), 560B `15.6 ms` (`64.3 tok/s` FFN)**（M1 Pro 16 GB でも `34.6 ms` / `28.9 tok/s` FFN）、**Tailscale 推奨**（Web 公開は Cloudflare Zero Trust 併用） |
 
 ### V6 の 6 つの柱
 1. **モデル非依存バイナリ（Model-Agnostic）**：`KISNH64V` バイナリヘッダから `n_experts, n_ff, n_embd, group_size, mode` を自動読取。再コンパイルなしで 552B DeepSeek と 560B LingSante の両方を同一バイナリで実行します。
@@ -105,12 +106,16 @@ clang++ -std=c++17 -O3 -Wall -Wextra -DKISN_V6_METAL_STANDALONE_TEST \
 # 2) Swap=0 B & 温度ゲート確認
 bash ./my-kisn-v6/self_test_v6.sh
 
-# 3) 厳密無劣化チェック（AR residual_m=-1 と SELF_CROSSWORD K:residual_m=-1:1:0.0 を比較）
+# 3) KV ロールバック fail-closed 自己検証 + Cold-Start M=-1/M=256 回帰テスト
+#    (CHECK_KV_ROLLBACK <n_adv> <draft_m>:<verifier_m> <prompt>)
+echo -e "CHECK_KV_ROLLBACK\t16\t0:0\tCompute 17*23." | ./kisn_v6_self_crossword_ds41 -m /path/to/model.gguf -c 65536
+
+# 4) Exact-weight / Hybrid / Pure 速度＆一致チェック（AR residual_m=-1 と SELF_CROSSWORD を比較）
 python3 bench_v6_gb10_full.py --mode speedup --ctx 65536
 ```
 
 ### 用語ミニ辞典
 - **H64-VQ**：64 次元 Hadamard 回転後に 4 次元ベクトル量子化（2.00-bit / 1.50-bit）を行い、GPU の L1 ルックアップテーブルから FP16 復号する手法。Tensor Core 非搭載の古い GPU（V100 等）でも高速動作します。
 - **Self-Crossword**：別の小型モデルではなく「同じモデルの 2-bit 圧縮版」が K トークンを先読みし、元の 4-bit Exact MXFP4 重みで一括並列検証する仕組み。
-- **Batch-Union Weight-Reuse**：複数トークン（または複数推論パス）が同じ Expert を選んだとき、1 回の重み読込で全トークン分をまとめて積和演算する最適化。
+- **Batch-Union Weight-Reuse**：複数トークン（または同一問題の複数推論経路）が同じ Expert を選んだとき、タイル単位（Gate/Up `kGuTileM=4`・Down `kDnTileM=8`）で重み読込と H64-VQ の FP16 LUT 復号結果そのものを複数トークン間で再利用する最適化。
 - **2-Bank ダブルバッファ**：2 つの 128 MiB 領域を交互に使い、GPU がバンク A を計算している裏で NVMe (`io_uring`) がバンク B へ次の重みを先読みする並列化手法。
