@@ -245,6 +245,7 @@ def render_with_matplotlib(
     metal_m1max: dict[str, Any] | None = None,
     metal_m1pro: dict[str, Any] | None = None,
     mlx_m1max: dict[str, Any] | None = None,
+    link_bench: dict[str, Any] | None = None,
 ) -> bool:
     try:
         import matplotlib  # type: ignore
@@ -475,6 +476,109 @@ def render_with_matplotlib(
             fig.savefig(out_dir / f"KISNnoichigeki_V6_Apple_Silicon_Metal_Drafter.{ext}", facecolor=fig.get_facecolor())
         plt.close(fig)
 
+    # ---- Chart 4: Dedicated 2-Box External Drafter (M1 Max 64 GB MLX <-> 1x GB10 552B R862) ----
+    if link_bench is not None:
+        prompts_order = [
+            ("jp_arithmetic", "JP Arithmetic\n(128 tok)"),
+            ("python_algo", "Python Algo\n(140 tok)"),
+            ("math_proof", "Math Proof\n(98 tok)"),
+            ("systems_explain", "Systems Explain\n(87 tok · live patch)"),
+        ]
+        cold_runs = link_bench["cold_runs"]
+        warm_runs = link_bench["warm_runs"]
+        c_e2e = [float(cold_runs[k]["e2e_tok_per_s"]) for k, _ in prompts_order]
+        w_e2e = [float(warm_runs[k]["e2e_tok_per_s"]) for k, _ in prompts_order]
+        c_ver = [float(cold_runs[k]["verify_total_tps"]) for k, _ in prompts_order]
+        w_ver = [float(warm_runs[k]["verify_total_tps"]) for k, _ in prompts_order]
+
+        c_tot_tok = sum(int(cold_runs[k]["completion_tokens"]) for k, _ in prompts_order)
+        c_tot_s = sum(float(cold_runs[k]["wall_s"]) for k, _ in prompts_order)
+        w_tot_tok = sum(int(warm_runs[k]["completion_tokens"]) for k, _ in prompts_order)
+        w_tot_s = sum(float(warm_runs[k]["wall_s"]) for k, _ in prompts_order)
+        c_agg = round(c_tot_tok / max(1e-6, c_tot_s), 2)
+        w_agg = round(w_tot_tok / max(1e-6, w_tot_s), 2)
+        c_vavg = round(statistics.mean(c_ver), 1)
+        w_vavg = round(statistics.mean(w_ver), 1)
+
+        labels_l = [lbl for _, lbl in prompts_order] + ["4-Prompt True\nAggregate E2E"]
+        c_e2e.append(c_agg)
+        w_e2e.append(w_agg)
+        c_ver.append(c_vavg)
+        w_ver.append(w_vavg)
+
+        fig, (ax1, ax2) = plt.subplots(
+            1, 2, figsize=(15.2, 6.2), dpi=200, sharey=True, gridspec_kw={"width_ratios": [1.05, 1.05]}
+        )
+        fig.patch.set_facecolor("#0b1120")
+        for ax in (ax1, ax2):
+            ax.set_facecolor("#0b1120")
+            ax.grid(axis="x", color="#1e293b", linestyle="--", linewidth=0.8)
+            ax.set_axisbelow(True)
+            for sp in ("top", "right"):
+                ax.spines[sp].set_visible(False)
+            for sp in ("left", "bottom"):
+                ax.spines[sp].set_color("#334155")
+            ax.tick_params(axis="x", colors="#94a3b8")
+
+        nl = len(labels_l)
+        yl = list(range(nl))[::-1]
+        for idx, (y, ce, we, cv, wv) in enumerate(zip(yl, c_e2e, w_e2e, c_ver, w_ver)):
+            is_agg = (idx == nl - 1)
+            if is_agg:
+                ax1.axhspan(y - 0.42, y + 0.42, color="#162544", alpha=0.65, zorder=0)
+                ax2.axhspan(y - 0.42, y + 0.42, color="#162544", alpha=0.65, zorder=0)
+            ax1.barh(y + 0.16, we, height=0.30, color="#10b981" if is_agg else "#8b5cf6",
+                     label="Warm (Steady Chat)" if idx == 0 else "")
+            ax1.barh(y - 0.16, ce, height=0.30, color="#334155", edgecolor="#8b5cf6", linewidth=1.2,
+                     label="Cold (1st Pass)" if idx == 0 else "")
+            ax1.text(we + 0.8, y + 0.16, f"{we:.1f} tok/s", va="center",
+                     color="#fde68a" if is_agg else "#f8fafc", fontsize=9.2, fontweight="bold")
+            ax1.text(ce + 0.8, y - 0.16, f"{ce:.1f} tok/s", va="center", color="#cbd5e1", fontsize=8.5)
+
+            ax2.barh(y + 0.16, wv, height=0.30, color="#14b8a6" if is_agg else "#3b82f6")
+            ax2.barh(y - 0.16, cv, height=0.30, color="#334155", edgecolor="#3b82f6", linewidth=1.2)
+            ax2.text(wv + 4.5, y + 0.16, f"{wv:.1f} tok/s", va="center",
+                     color="#fde68a" if is_agg else "#f8fafc", fontsize=9.2, fontweight="bold")
+            ax2.text(cv + 4.5, y - 0.16, f"{cv:.1f} tok/s", va="center", color="#cbd5e1", fontsize=8.5)
+
+        if mlx_m1max is not None:
+            mlx_avg = float(mlx_m1max["avg_tok_per_s"])
+            ax1.axvline(mlx_avg, color="#f59e0b", linestyle="--", linewidth=1.5, zorder=3)
+            ax1.text(mlx_avg - 0.8, yl[0] + 0.40, f"M1 Max 30B MLX ceiling: {mlx_avg:.1f}",
+                     ha="right", va="bottom", color="#fbbf24", fontsize=8.3, fontweight="bold")
+
+        ax1.set_yticks(yl)
+        ax1.set_yticklabels(labels_l, color="#f1f5f9", fontsize=9.2)
+        ax1.set_xlim(0, 62)
+        ax2.set_xlim(0, 315)
+        ax1.set_title("Single-User Chat True E2E Speed (B=1 · tok/s)", color="#e2e8f0", fontsize=10.8, fontweight="bold", pad=10)
+        ax2.set_title("GB10 552B R862 Full-TC PTX Verification Rate (tok/s)", color="#e2e8f0", fontsize=10.8, fontweight="bold", pad=10)
+        ax1.set_xlabel("E2E tokens / sec (higher is better)", color="#cbd5e1", fontsize=9.2)
+        ax2.set_xlabel("552B verification tokens / sec (higher is better)", color="#cbd5e1", fontsize=9.2)
+
+        hl, ll = ax1.get_legend_handles_labels()
+        fig.legend(hl, ll, loc="upper right", bbox_to_anchor=(0.985, 0.975), ncol=2,
+                   facecolor="#0f172a", edgecolor="#334155", labelcolor="#e2e8f0", fontsize=8.6)
+        rtt = link_bench.get("lan_rtt_ms", {})
+        mem_after = link_bench.get("mem_after", {})
+        gpu_tp = str(mem_after.get("gpu_temp_power", "46, 19.1 W"))
+        if "," in gpu_tp and "C" not in gpu_tp:
+            gp0, gp1 = [x.strip() for x in gpu_tp.split(",", 1)]
+            gpu_tp = f"{gp0}°C / {gp1}"
+        fig.suptitle(
+            "2-Box External Drafter (B=1): Apple M1 Max 64 GB MLX (30B) <-> 1x DGX Spark GB10 (552B R862 Verify)",
+            x=0.025, ha="left", y=0.962, color="#f8fafc", fontsize=13.5, fontweight="bold",
+        )
+        fig.text(
+            0.025, 0.015,
+            f"1GbE LAN (RTT min {rtt.get('min_ms', 10.6)} / avg {rtt.get('avg_ms', 35.8)} ms) · GB10 {gpu_tp} · Swap=0 B · Approximate cross-model Crossword (all tokens pass all 552B layers; live patch 'minimizes->transforms').",
+            color="#94a3b8", fontsize=8.1,
+        )
+        plt.tight_layout(rect=(0.0, 0.04, 1.0, 0.91))
+        for ext in ("png", "svg"):
+            fig.savefig(out_dir / f"KISNnoichigeki_V6_External_Drafter_M1Max_GB10.{ext}", facecolor=fig.get_facecolor())
+        plt.close(fig)
+
     return True
 
 
@@ -487,6 +591,7 @@ def main() -> int:
     ap.add_argument("--metal-m1max", type=Path, default=None)
     ap.add_argument("--metal-m1pro", type=Path, default=None)
     ap.add_argument("--mlx-m1max", type=Path, default=None)
+    ap.add_argument("--link-bench", type=Path, default=None)
     ap.add_argument("--out-dir", type=Path, required=True)
     args = ap.parse_args()
 
@@ -514,11 +619,16 @@ def main() -> int:
         if (args.mlx_m1max and args.mlx_m1max.exists())
         else None
     )
+    link_bench = (
+        json.loads(args.link_bench.read_text(encoding="utf-8"))
+        if (args.link_bench and args.link_bench.exists())
+        else None
+    )
 
     bars = build_cross_system_bars(gb10_cold, gb10_warm64k, gb10_full_ram, rtx3090_v6)
     ablation = build_gb10_ablation_rows(gb10_cold, gb10_warm64k, gb10_full_ram)
 
-    if render_with_matplotlib(bars, ablation, args.out_dir, metal_m1max, metal_m1pro, mlx_m1max):
+    if render_with_matplotlib(bars, ablation, args.out_dir, metal_m1max, metal_m1pro, mlx_m1max, link_bench):
         print(f"[OK] Rendered crisp 200-DPI PNG + SVG charts in {args.out_dir}")
         return 0
     print("[ERROR] matplotlib not found on this host; run on GB10/Linux with matplotlib.", flush=True)

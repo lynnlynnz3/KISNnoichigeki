@@ -79,6 +79,10 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 
 ![DGX Spark 1x GB10 Same-Model 552B V6 Throughput vs NVMe Reduction](../KISNnoichigeki_V6_GB10_Ablation_and_NVMe.png)
 
+### Optional 2-Box External Drafter (`Apple M1 Max 64 GB MLX` ↔ `1× DGX Spark GB10 552B R862`)
+
+![2-Box External Drafter B=1: Apple M1 Max 64 GB MLX <-> 1x DGX Spark GB10 552B R862 Verify](../KISNnoichigeki_V6_External_Drafter_M1Max_GB10.png)
+
 ### Key Engineering Breakthroughs in V6 (`unit_gpu_v6_h64vq_lru.cu`)
 1. **One Compiled Binary Across Completely Different 550B+ Architectures (Zero Recompile)**：
    - `DeepSeek-V4.1 (552B, L20, E=384, FF=2304, D=5120, mode=15)`: `cold 48.17 ms → warm 0.362 ms (133.0×) | ev=49 | diff=0.00e+00 -> PASS`

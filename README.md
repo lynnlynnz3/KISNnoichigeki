@@ -5,7 +5,7 @@
 
 *単一 **DGX Spark / ThinkStation PGX（128 GB GB10、`Swap = 0 B`）** 上で 552B `DeepSeek-V4.1` を **1 台完結 `22.12 tok/s`（`1.59 BPW`・MoE SSD ゼロ・`n_ctx=4K`）・動的精度切替 `Hybrid M=256` / `Exact MXFP4` 検証（`64K` ctx 確保・同一プロセス追加 RAM 0 B）** で駆動する V6 推論エンジン＆インストールキット*
 
-> **[🆕 V6 Full Report & Benchmarks](docs/versions/V6_UNIVERSAL_SELF_DRAFTER_AND_INSTALL_KIT.md)** &nbsp;|&nbsp; **[📦 V6 Install Kit (`kisn-v6-kit/`)](benchmarks/kisn-v6-kit/README.md)** &nbsp;|&nbsp; **[GB10 Speedup & NVMe Chart](docs/KISNnoichigeki_V6_GB10_Ablation_and_NVMe.png)** &nbsp;|&nbsp; **[V5.3 Report](docs/V5_3_PARALLEL_PREFILL_EARLY_ABORT_AND_ABLATION.md)** &nbsp;|&nbsp; **[📄 2.78T Paper](paper/KISNnoichigeki_v4_2.78T_Paper.md)**
+> **[🆕 V6 Full Report & Benchmarks](docs/versions/V6_UNIVERSAL_SELF_DRAFTER_AND_INSTALL_KIT.md)** &nbsp;|&nbsp; **[📦 V6 Install Kit (`kisn-v6-kit/`)](benchmarks/kisn-v6-kit/README.md)** &nbsp;|&nbsp; **[GB10 Speedup & NVMe Chart](docs/KISNnoichigeki_V6_GB10_Ablation_and_NVMe.png)** &nbsp;|&nbsp; **[External Drafter Chart](docs/KISNnoichigeki_V6_External_Drafter_M1Max_GB10.png)** &nbsp;|&nbsp; **[V5.3 Report](docs/V5_3_PARALLEL_PREFILL_EARLY_ABORT_AND_ABLATION.md)** &nbsp;|&nbsp; **[📄 2.78T Paper](paper/KISNnoichigeki_v4_2.78T_Paper.md)**
 
 ---
 
