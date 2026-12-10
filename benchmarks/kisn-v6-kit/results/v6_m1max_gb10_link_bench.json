@@ -1,0 +1,149 @@
+{
+  "link": "Apple M1 Max 64 GB (MLX Qwen3-30B-A3B-4bit) <-> DGX Spark GB10 (DeepSeek-V4.1 552B R862 Full-TC PTX)",
+  "lan_rtt_ms": {
+    "min_ms": 10.61,
+    "avg_ms": 35.75,
+    "max_ms": 99.52
+  },
+  "boot_seconds": 502.12,
+  "cold_avg_e2e_tps": 13.43,
+  "warm_avg_e2e_tps": 36.5,
+  "warm_peak_e2e_tps": 40.4,
+  "mem_after": {
+    "mem_avail_gib": 22.77,
+    "swap_used_kib": 0,
+    "gpu_temp_power": "46, 19.08 W"
+  },
+  "cold_runs": {
+    "jp_arithmetic": {
+      "prompt": "ある店ではリンゴを1個120円、ミカンを1個80円で売っています。リンゴとミカンを合わせて15個買い、合計金額は1480円でした。リンゴとミカンをそれぞれ何個買ったか、式と答えを簡潔に日本語で答えてください。",
+      "prompt_tokens": 0,
+      "completion_tokens": 128,
+      "wall_s": 14.558,
+      "e2e_tok_per_s": 8.8,
+      "kisn_meta": {},
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 128 tok` (`4.40s` 510B verify: **`29.1` draft / `46.6` total tok/s** | **E2E `8.8 tok/s`** (`14.6s`) | `94.5%` valid | 0 wrinkles)\n\nリンゴをx個、ミカンをy個買ったとすると、次の2つの式ができます。  \nx + y = 15  \n120x + 80y = 1480  \n\n1つ目の式からy = 15 - xを2つ目の式に代入すると、  \n120x + 80(15 - x) = 1480  \n120x + 1200 - 80x = 1480  \n40x = 280  \nx = 7  \n\ny = 15 - 7 = 8  \n\n答え：リンゴ7個、ミカン8個。",
+      "passes": 1,
+      "verify_s": 4.4,
+      "verify_draft_tps": 29.1,
+      "verify_total_tps": 46.6
+    },
+    "python_algo": {
+      "prompt": "Write a concise Python function `merge_intervals(intervals)` that merges overlapping closed intervals `[start, end]` and returns them sorted. Include one short doctest example.",
+      "prompt_tokens": 0,
+      "completion_tokens": 140,
+      "wall_s": 8.981,
+      "e2e_tok_per_s": 15.6,
+      "kisn_meta": {},
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 140 tok` (`5.78s` 510B verify: **`24.2` draft / `31.8` total tok/s** | **E2E `15.6 tok/s`** (`9.0s`) | `98.6%` valid | 0 wrinkles)\n\ndef merge_intervals(intervals):\n    \"\"\"Merge overlapping intervals and return sorted result.\n    \n    >>> merge_intervals([[1, 3], [2, 6], [8, 10]])\n    [[1, 6], [8, 10]]\n    \"\"\"\n    if not intervals:\n        return []\n    \n    intervals.sort()\n    merged = [intervals[0]]\n    \n    for current in intervals[1:]:\n        last = merged[-1]\n        if current[0] <= last[1]:\n            merged[-1] = [last[0], max(last[1], current[1])]\n        else:\n            merged.append(current)\n    \n    return merged",
+      "passes": 1,
+      "verify_s": 5.78,
+      "verify_draft_tps": 24.2,
+      "verify_total_tps": 31.8
+    },
+    "math_proof": {
+      "prompt": "Prove concisely that for every positive integer n, n^3 - n is divisible by 6.",
+      "prompt_tokens": 0,
+      "completion_tokens": 98,
+      "wall_s": 4.927,
+      "e2e_tok_per_s": 19.9,
+      "kisn_meta": {},
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 98 tok` (`2.44s` 510B verify: **`40.2` draft / `51.7` total tok/s** | **E2E `19.9 tok/s`** (`4.9s`) | `93.9%` valid | 0 wrinkles)\n\nWe factor $ n^3 - n = n(n^2 - 1) = n(n - 1)(n + 1) $. This is the product of three consecutive integers. Among any three consecutive integers, one is divisible by 2 and one is divisible by 3. Hence, the product is divisible by $ 2 \\times 3 = 6 $. Therefore, $ n^3 - n $ is divisible by 6 for all positive integers $ n $.",
+      "passes": 1,
+      "verify_s": 2.44,
+      "verify_draft_tps": 40.2,
+      "verify_total_tps": 51.7
+    },
+    "systems_explain": {
+      "prompt": "Explain in 5 concise bullet points why Batch-Union weight reuse turns sparse MoE verification from memory-bandwidth-bound into compute-bound.",
+      "prompt_tokens": 0,
+      "completion_tokens": 87,
+      "wall_s": 9.299,
+      "e2e_tok_per_s": 9.4,
+      "kisn_meta": {},
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 87 tok` (`1.02s` 510B verify: **`85.0` draft / `117.3` total tok/s** | **E2E `9.4 tok/s`** (`9.3s`) | `78.2%` valid | patched: ` minimizes`→` transforms` (m=8.2))\n\n- Batch-Union reuses weights across multiple MoE experts, reducing redundant memory accesses.  \n- It consolidates weight matrices into a single operation, improving data reuse and locality.  \n- This transforms data movement between memory and compute units, lowering memory bandwidth usage.  \n- By increasing the ratio of computation to data transfer, it shifts the bottleneck to compute.  \n- The result is higher utilization of computational resources and improved overall efficiency.",
+      "passes": 2,
+      "verify_s": 1.02,
+      "verify_draft_tps": 85.0,
+      "verify_total_tps": 117.3
+    }
+  },
+  "warm_runs": {
+    "jp_arithmetic": {
+      "prompt": "ある店ではリンゴを1個120円、ミカンを1個80円で売っています。リンゴとミカンを合わせて15個買い、合計金額は1480円でした。リンゴとミカンをそれぞれ何個買ったか、式と答えを簡潔に日本語で答えてください。",
+      "prompt_tokens": 0,
+      "completion_tokens": 128,
+      "wall_s": 3.518,
+      "e2e_tok_per_s": 36.4,
+      "kisn_meta": {},
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 128 tok` (`0.87s` 510B verify: **`147.9` draft / `236.9` total tok/s** | **E2E `36.4 tok/s`** (`3.5s`) | `96.1%` valid | 0 wrinkles)\n\nリンゴをx個、ミカンをy個買ったとすると、次の2つの式ができます。  \nx + y = 15  \n120x + 80y = 1480  \n\n1つ目の式からy = 15 - xを2つ目の式に代入すると、  \n120x + 80(15 - x) = 1480  \n120x + 1200 - 80x = 1480  \n40x = 280  \nx = 7  \n\ny = 15 - 7 = 8  \n\n答え：リンゴ7個、ミカン8個。",
+      "passes": 1,
+      "verify_s": 0.87,
+      "verify_draft_tps": 147.9,
+      "verify_total_tps": 236.9
+    },
+    "python_algo": {
+      "prompt": "Write a concise Python function `merge_intervals(intervals)` that merges overlapping closed intervals `[start, end]` and returns them sorted. Include one short doctest example.",
+      "prompt_tokens": 0,
+      "completion_tokens": 140,
+      "wall_s": 4.604,
+      "e2e_tok_per_s": 30.4,
+      "kisn_meta": {},
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 140 tok` (`2.06s` 510B verify: **`67.9` draft / `89.3` total tok/s** | **E2E `30.4 tok/s`** (`4.6s`) | `97.1%` valid | 0 wrinkles)\n\ndef merge_intervals(intervals):\n    \"\"\"Merge overlapping intervals and return sorted result.\n    \n    >>> merge_intervals([[1, 3], [2, 6], [8, 10]])\n    [[1, 6], [8, 10]]\n    \"\"\"\n    if not intervals:\n        return []\n    \n    intervals.sort()\n    merged = [intervals[0]]\n    \n    for current in intervals[1:]:\n        last = merged[-1]\n        if current[0] <= last[1]:\n            merged[-1] = [last[0], max(last[1], current[1])]\n        else:\n            merged.append(current)\n    \n    return merged",
+      "passes": 1,
+      "verify_s": 2.06,
+      "verify_draft_tps": 67.9,
+      "verify_total_tps": 89.3
+    },
+    "math_proof": {
+      "prompt": "Prove concisely that for every positive integer n, n^3 - n is divisible by 6.",
+      "prompt_tokens": 0,
+      "completion_tokens": 98,
+      "wall_s": 2.526,
+      "e2e_tok_per_s": 38.8,
+      "kisn_meta": {},
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 98 tok` (`0.66s` 510B verify: **`148.0` draft / `190.3` total tok/s** | **E2E `38.8 tok/s`** (`2.5s`) | `95.9%` valid | 0 wrinkles)\n\nWe factor $ n^3 - n = n(n^2 - 1) = n(n - 1)(n + 1) $. This is the product of three consecutive integers. Among any three consecutive integers, one is divisible by 2 and one is divisible by 3. Hence, the product is divisible by $ 2 \\times 3 = 6 $. Therefore, $ n^3 - n $ is divisible by 6 for all positive integers $ n $.",
+      "passes": 1,
+      "verify_s": 0.66,
+      "verify_draft_tps": 148.0,
+      "verify_total_tps": 190.3
+    },
+    "systems_explain": {
+      "prompt": "Explain in 5 concise bullet points why Batch-Union weight reuse turns sparse MoE verification from memory-bandwidth-bound into compute-bound.",
+      "prompt_tokens": 0,
+      "completion_tokens": 87,
+      "wall_s": 2.155,
+      "e2e_tok_per_s": 40.4,
+      "kisn_meta": {},
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 87 tok` (`0.57s` 510B verify: **`153.2` draft / `211.3` total tok/s** | **E2E `40.4 tok/s`** (`2.2s`) | `77.0%` valid | 0 wrinkles)\n\n- Batch-Union reuses weights across multiple MoE experts, reducing redundant memory accesses.  \n- It consolidates weight matrices into a single operation, improving data reuse and locality.  \n- This minimizes data movement between memory and compute units, lowering memory bandwidth usage.  \n- By increasing the ratio of computation to data transfer, it shifts the bottleneck to compute.  \n- The result is higher utilization of computational resources and improved overall efficiency.",
+      "passes": 1,
+      "verify_s": 0.57,
+      "verify_draft_tps": 153.2,
+      "verify_total_tps": 211.3
+    }
+  },
+  "proxy_verify_lines": [],
+  "proxy_log_tail": [
+    "[DS41_V5_PROXY] Engine READY (CACHE_GB=60): {\"ready\":true,\"n_vocab\":129280,\"n_ctx\":4096,\"n_batch\":1024,\"n_ubatch\":512,\"has_template\":true}",
+    "[DS41_V5_PROXY] Arena warmup done in 223.5s",
+    "[DS41_V5_PROXY] Listening on http://127.0.0.1:18425 (100% single-GB10 standalone)",
+    "127.0.0.1 - - [10/Dec/2026 21:17:16] \"GET /health HTTP/1.1\" 200 -",
+    "127.0.0.1 - - [10/Dec/2026 21:17:30] \"POST /v1/chat/completions HTTP/1.1\" 200 -",
+    "127.0.0.1 - - [10/Dec/2026 21:17:39] \"POST /v1/chat/completions HTTP/1.1\" 200 -",
+    "127.0.0.1 - - [10/Dec/2026 21:17:44] \"POST /v1/chat/completions HTTP/1.1\" 200 -",
+    "127.0.0.1 - - [10/Dec/2026 21:17:54] \"POST /v1/chat/completions HTTP/1.1\" 200 -",
+    "127.0.0.1 - - [10/Dec/2026 21:17:57] \"POST /v1/chat/completions HTTP/1.1\" 200 -",
+    "127.0.0.1 - - [10/Dec/2026 21:18:02] \"POST /v1/chat/completions HTTP/1.1\" 200 -",
+    "127.0.0.1 - - [10/Dec/2026 21:18:04] \"POST /v1/chat/completions HTTP/1.1\" 200 -",
+    "127.0.0.1 - - [10/Dec/2026 21:18:06] \"POST /v1/chat/completions HTTP/1.1\" 200 -"
+  ],
+  "cold_peak_e2e_tps": 19.9,
+  "cold_avg_verify_total_tps": 61.85,
+  "cold_peak_verify_total_tps": 117.3,
+  "cold_avg_verify_draft_tps": 44.62,
+  "cold_peak_verify_draft_tps": 85.0,
+  "warm_avg_verify_total_tps": 181.95,
+  "warm_peak_verify_total_tps": 236.9,
+  "warm_avg_verify_draft_tps": 129.25,
+  "warm_peak_verify_draft_tps": 153.2
+}

@@ -1,0 +1,11 @@
+{
+  "device": "Apple M1 Pro",
+  "unified_memory": true,
+  "max_working_set_gib": 11.840,
+  "max_buffer_gib": 8.880,
+  "results": [
+    {"model": "DeepSeek-V4.1-552B", "mode": 15, "n_layers": 40, "n_ff": 2304, "n_embd": 5120, "top_k": 8, "exp_mib": 6.592, "ref_cos": 0.999999, "max_ref_err": 1.894310e-04, "evictions": 32, "reload_diff": 0.000000e+00, "warm_1l_sync_ms": 2.0905, "warm_full_wall_ms": 49.151, "warm_full_gpu_ms": 48.719, "warm_eff_gbs": 45.00, "warm_ffn_tps": 20.35, "nocache_1exp_ssd_ms": 1.382, "nocache_ssd_gbs": 5.001, "lru95_full_ms": 71.265, "lru95_ffn_tps": 14.03, "pass": true},
+    {"model": "DeepSeek-V4.1-552B", "mode": 20, "n_layers": 40, "n_ff": 2304, "n_embd": 5120, "top_k": 8, "exp_mib": 8.701, "ref_cos": 1.000000, "max_ref_err": 2.102777e-04, "evictions": 32, "reload_diff": 0.000000e+00, "warm_1l_sync_ms": 1.0887, "warm_full_wall_ms": 34.592, "warm_full_gpu_ms": 34.177, "warm_eff_gbs": 84.40, "warm_ffn_tps": 28.91, "nocache_1exp_ssd_ms": 1.596, "nocache_ssd_gbs": 5.717, "lru95_full_ms": 60.129, "lru95_ffn_tps": 16.63, "pass": true},
+    {"model": "LingSante-3.1-560B", "mode": 20, "n_layers": 68, "n_ff": 1280, "n_embd": 4096, "top_k": 8, "exp_mib": 3.867, "ref_cos": 1.000000, "max_ref_err": 1.031645e-04, "evictions": 32, "reload_diff": 0.000000e+00, "warm_1l_sync_ms": 0.7750, "warm_full_wall_ms": 29.484, "warm_full_gpu_ms": 29.039, "warm_eff_gbs": 74.82, "warm_ffn_tps": 33.92, "nocache_1exp_ssd_ms": 0.847, "nocache_ssd_gbs": 4.789, "lru95_full_ms": 52.517, "lru95_ffn_tps": 19.04, "pass": true}
+  ]
+}

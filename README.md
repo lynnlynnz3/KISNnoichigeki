@@ -1,14 +1,42 @@
-# KISNnoichigeki v5.3
+# KISNnoichigeki V6
 
-**Heterogeneous Parallel Prefill + Early-Abort Chunked Crossword + Calibrated DSV4 `KV=1` (100% Zero-Reprefill) + Controlled `Arm 6 / 7 / 9` Ablation (`552B MoE / 748.49B` Total, `Swap = 0 B`, Fail-Closed HTTP 503): Outright E2E Speedup on Standard-16 (`+13.1%` True E2E TPS vs Matched Pure AR `Arm 6`, `HE_04 2.35×`, `HE_03_HOT 21.0 tok/s`) · Matches Pure AR True E2E TPS on Hard-16 (`12.66` vs `12.64 tok/s`, `-9.9 s` vs `v5.2`, `-5.1 s` from Branch 3C) · `32/32` Exact Continuous AR Rollback · `88.7 avg / 148.7 peak tok/s` Verify (`R862` Fast-Approx) · 2.78T `Kimi-K3.1-Pro` at `10.22 total tok/s`**
+**Run 552B `DeepSeek-V4.1` on a Single 128 GB DGX Spark / ThinkStation PGX (`1× GB10`, `Swap = 0 B`, `64K` Context):**
+**`22.12 avg / 22.68 peak tok/s`** standalone Zero-SSD MoE (`16/16` Standard-16) · **`3.25 avg / 4.94 peak tok/s`** `SM_121a` FP4 Tensor Core Strict Exact (`32.45×` kernel speedup, beats Cached Exact AR) · **`70.55 tok/s`** `B=16` Batch-Union Ensemble · **`88.7 avg / 148.7 peak` verify** with optional external drafter.
 
-*単一 GB10（117 GiB UMA, `Swap = 0 B`）＋ Apple M1 Max（64 GB MLX）・100GbE RoCEv2 で、35B〜**552B MoE（748.49B 総パラメータ）**〜**2.78T** 級スパース MoE モデルを実用速度と大型モデル本来の推論精度の両立へ引き上げるカーネル統合推論ランタイム*
+*単一 **DGX Spark / ThinkStation PGX（128 GB GB10、`Swap = 0 B`）** 上で 552B `DeepSeek-V4.1` を **1 台完結 `22.1 tok/s`（MoE SSD ゼロ）・`SM_121a` FP4 Tensor Core 厳密検証 `4.94 peak tok/s`・`64K〜256K` コンテキスト** で駆動する V6 推論エンジン＆インストールキット*
 
-> **🚀 Latest (`v5.3` Parallel Prefill, Early Abort, `KV=1` 100% & Controlled `Arm 6/7/9` Ablation):** **[🆕 `v5.3` Full Report & Ablation Audit](docs/V5_3_PARALLEL_PREFILL_EARLY_ABORT_AND_ABLATION.md)** &nbsp;|&nbsp; **[`v5.2` Arm-6 & Branch 3C](docs/V5_2_ARM6_BRANCH3C_AND_HARD16_AUDIT.md)** &nbsp;|&nbsp; **[`v5.1` 5-Arm Audit](docs/V5_1_ADAPTIVE_3BRANCH_AND_4ARM_AUDIT.md)** &nbsp;|&nbsp; **[Raw Audit JSONs & Repro Scripts](benchmarks/v51-hard-4arm/README.md)** &nbsp;|&nbsp; **[Mac MLX + DGX Spark `R862` PTX (`148.7 tok/s`)](docs/MAC_MLX_PLUS_DGX_SPARK_AND_SM121_MXFP4_PTX.md)** &nbsp;|&nbsp; **[1-Box Standalone Spark Guide](docs/SINGLE_DGX_SPARK_DS41_V5_INSTALL.md)** &nbsp;|&nbsp; **📄 2.78T Paper:** **[Markdown](paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX](paper/latex_v4/main.tex))
+> **[🆕 V6 Full Report & Benchmarks](docs/versions/V6_UNIVERSAL_SELF_DRAFTER_AND_INSTALL_KIT.md)** &nbsp;|&nbsp; **[📦 V6 Install Kit (`kisn-v6-kit/`)](benchmarks/kisn-v6-kit/README.md)** &nbsp;|&nbsp; **[GB10 Speedup & NVMe Chart](docs/KISNnoichigeki_V6_GB10_Ablation_and_NVMe.png)** &nbsp;|&nbsp; **[V5.3 Report](docs/V5_3_PARALLEL_PREFILL_EARLY_ABORT_AND_ABLATION.md)** &nbsp;|&nbsp; **[📄 2.78T Paper](paper/KISNnoichigeki_v4_2.78T_Paper.md)**
 
 ---
 
-## 🆕 `v5.3` Headline: Parallel Prefill + Early Abort + `KV=1` (100% Zero-Reprefill) & Controlled `Arm 6 / 7 / 9` Ablation (`1× GB10 + 1× M1 Max`, `Swap = 0 B`)
+![552B-560B Frontier MoE Cross-Kernel and Cross-System Comparison](docs/KISNnoichigeki_V6_Cross_System_Comparison.png)
+
+## V6 on 1× DGX Spark / ThinkStation PGX (`128 GB GB10`, `Swap = 0 B`)
+
+| V6 Mode (`DeepSeek-V4.1 552B`) | Measured Speed | NVMe MoE Read | Notes |
+|---|---:|---:|---|
+| **Everyday Standalone (`Pure H64-VQ`, `100.5G` RAM)** | **`22.12 avg / 22.68 peak tok/s`** | **`0 B`** | **1-box, 1-proc, `16/16` Std-16 PASS** — beats 2× GB10 (`10–20`) & 256 GB MLX 2-bit (`9.5`) |
+| **Universal `64K` LRU (`48G H64 + 28G Exact`)** | **Pure `7.28` (`8.63` pk) · Hybrid `3.64` (`5.25` pk) · Strict TC `3.25` (`4.94` pk) tok/s** | `0 B` / `17.9 GiB` / `149.5 GiB` | **`SM_121a` FP4 TC (`32.45×` kernel, `cos=0.999105`)** + Freq-Filter: Strict beats Cached Exact AR (`3.12`) with less NVMe! |
+| **Batch-Union `B=16` Ensemble** | **`70.55 tok/s` aggregate** | `0 B` | 1 weight load shared across 16 parallel paths (`conf 93.8%` right vs `0.0%` wrong) |
+| **Optional External Drafter (`+ Mac MLX`)** | **`19.0–26.1` (`36.5` warm / `40.4` pk) tok/s E2E** (`88.7–182.0 avg / 236.9 pk` verify) | `60–68G` Arena | 1GbE LAN OK (`R862` Full-TC PTX verify, `46°C / 19 W`, `Swap = 0 B`) |
+
+### 30-Second Install Kit Quickstart (Inspect Script Before Running)
+
+```bash
+cd benchmarks/kisn-v6-kit
+python3 kisn_v6_installer.py --interactive --emit-bundle --install-dir ./my-kisn-v6
+cat ./my-kisn-v6/install_kisn_v6.sh && bash ./my-kisn-v6/install_kisn_v6.sh
+```
+
+> *Note: 著者の環境では ThinkStation PGX に外部ファンを使用しています。その他の環境での高効率な GPU 運用の熱的影響は未検証のため、環境次第で `--quiet` オプションをご利用ください。*
+> *Full V6 technical details, `SM_121a` Tensor Core & NVMe ablation charts, and experimental V6.x notes (Apple Silicon Metal / Discrete RTX / IME Streaming UI): **[`docs/versions/V6_UNIVERSAL_SELF_DRAFTER_AND_INSTALL_KIT.md`](docs/versions/V6_UNIVERSAL_SELF_DRAFTER_AND_INSTALL_KIT.md)***
+
+---
+
+<details>
+<summary><b>📂 Archive: V5.3 & V5 Detailed Headline Tables (click to expand)</b></summary>
+
+## `v5.3` Headline: Parallel Prefill + Early Abort + `KV=1` (100% Zero-Reprefill) & Controlled `Arm 6 / 7 / 9` Ablation (`1× GB10 + 1× M1 Max`, `Swap = 0 B`)
 
 > **Transparent Scientific Disclosures (`v5.3`):**
 > - **Method Classification:** Crossword is an **approximate adaptive verification & step-level rollback system** (cross-tokenizer, relaxed verification, SVD neuron-packed `M=768, md=256` kernel), **not** lossless speculative decoding. Prefix retention uses **model-compatible prefixes**, not formal mathematical proof.
@@ -54,15 +82,18 @@
 
 ![DeepSeek-V4.1-Flash-1017 Community Speed Comparison vs. KISNnoichigeki V1-V5](docs/KISNnoichigeki_DS41_Community_Comparison.png)
 
+</details>
+
 ---
 
-## 📚 Version Pages (`V5 → V1`) / バージョン別ページ一覧
+## 📚 Version Pages (`V6 → V1`) / バージョン別ページ一覧
 
 Each generation of KISNnoichigeki has its own dedicated page while preserving all original papers, code, and reproducible benchmarks:
 
 | Version | Dedicated Page | Focus & Verified Headline Results |
 |---|---|---|
-| **🆕 V5.3 (Top)** | **[`V5.3: Parallel Prefill, Early Abort, KV=1 & Arm 6/7/9 Ablation`](docs/V5_3_PARALLEL_PREFILL_EARLY_ABORT_AND_ABLATION.md)** | Heterogeneous parallel Mac SSE + GB10 `PREFILL_PROMPT`, 96-tok `VERIFY_CHUNK` Early Abort, calibrated 6-case + `32/32` continuous AR KV gate (`kv_reuse_enabled=true`, `37/37 = 100%` `KV=1`, `0.1 ms` rollback), Standard-16 outright E2E win (`+13.1%` vs Pure AR), Hard-16 `Arm 6/7/9` ablation (`12.66` vs `12.64` True E2E tok/s), `GPQA_06` determinism proof, `4096-tok` `<think>` audit, HTTP `503` fault test, and 2.78T bit-resolution FFN probe. |
+| **🆕 V6.0 (Top)** | **[`V6: Universal Self-Drafter, Apple Metal & Install Kit`](docs/versions/V6_UNIVERSAL_SELF_DRAFTER_AND_INSTALL_KIT.md)** | Model-agnostic single binary (`DeepSeek-V4.1 552B` / `LingSante 560B`), `22.12 avg / 22.68 peak tok/s` standalone `1× GB10` Zero-SSD MoE (`16/16` Std-16), `150/150` bit-exact Strict Lossless proof (`71–98%` same-brain accept), 2-Bank DMA + Freq-Filtered Exact Cache (`2.68×` exact AR), `64K–256K` ctx, `B=16` Batch-Union (`70.55 tok/s`), Apple M1 Max 64 GB Metal (`54.8 tok/s` FFN / `160.1 GB/s`, `22.8 tok/s` @ 95%-hit NVMe) + MLX 30B (`52.43 tok/s`), and resource-selecting local-LLM guided Install Kit (`kisn-v6-kit/`). |
+| **V5.3** | **[`V5.3: Parallel Prefill, Early Abort, KV=1 & Arm 6/7/9 Ablation`](docs/V5_3_PARALLEL_PREFILL_EARLY_ABORT_AND_ABLATION.md)** | Heterogeneous parallel Mac SSE + GB10 `PREFILL_PROMPT`, 96-tok `VERIFY_CHUNK` Early Abort, calibrated 6-case + `32/32` continuous AR KV gate (`kv_reuse_enabled=true`, `37/37 = 100%` `KV=1`, `0.1 ms` rollback), Standard-16 outright E2E win (`+13.1%` vs Pure AR), Hard-16 `Arm 6/7/9` ablation (`12.66` vs `12.64` True E2E tok/s), `GPQA_06` determinism proof, `4096-tok` `<think>` audit, HTTP `503` fault test, and 2.78T bit-resolution FFN probe. |
 | **V5.2** | **[`V5.2: Controlled Arm-6, Branch 3C & Hard-16 Audit`](docs/V5_2_ARM6_BRANCH3C_AND_HARD16_AUDIT.md)** | Matched Pure AR `Arm 6` (`4/16`, `67.3 s`) vs `v5.2` Branch 3C (`5/16 = 31.2%`, `942t` kept, `2.19×` faster on `GPQA_03` B1 & `1.23×` on `AIME24_07` B3B `KV=1`), 6 code-audit fixes, and initial startup `CHECK_KV_REUSE` gate. |
 | **V5.1** | **[`V5.1: 3-Branch Adaptive Crossword & 5-Arm Hard Audit`](docs/V5_1_ADAPTIVE_3BRANCH_AND_4ARM_AUDIT.md)** | Unified single-process `552B/748.49B` Verify + Direct AR escalation (`0 B` extra RAM, `0%` unverified fallback, `MID_TOPK=0, CACHE_BONUS=0.0, M_DEMAND=256`): **`16/16 (100%)` Standard-16** (rescued `MMLU_ML`), **`4/8 (50%, GPQA 3/4, R>=100%)` Controlled 5-Arm Hard Audit** at **`13.1–15.2 tok/s` AR** (`~3×` vs Strict Full-Expert AR `4.90 tok/s`). |
 | **V5** | **[`V5: 2.78T Parallel Crossword B512 + 仮hidden`](docs/versions/V5_2.78T_CROSSWORD_B512.md)** | Pure 2.78T **仮hidden** vertical shortcuts (**`1.68–2.23 tok/s`**, **`-51.4%` MoE**, **`-64.2%` RDMA/tok**, **5/5** fault-gated) + Edge-Seeded `B128/B512` Parallel Crossword (**`7.06 draft / 8.77 total tok/s`**, `17.5×` vs S1) + OpenAI SSE proxy (`Swap = 0 B`). |
@@ -86,6 +117,7 @@ Each generation of KISNnoichigeki has its own dedicated page while preserving al
 
 | Resource | Contents / 内容 |
 |---|---|
+| **[`benchmarks/kisn-v6-kit/`](benchmarks/kisn-v6-kit/README.md)** | **🆕 V6 Universal Engine & Install Kit (8 files + verified JSONs)** — `kisn_v6_installer.py` (hardware probe + local-LLM JSON planner + reviewable `install_kisn_v6.sh`), CUDA `unit_gpu_v6_h64vq_lru.cu`, Apple Silicon Metal `unit_metal_v6_h64vq_lru.mm`, `kisn_v6_self_crossword.cpp`, `convert_h64vq_v6.py`, `serve_h64vq_pack_v6.py`, and chart generator. |
 | **[`docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md`](docs/V4_2.78T_TECHNICAL_DEEP_DIVE.md)** | **V4/V5 Technical Code Deep Dive & Honest Novelty Assessment (🇯🇵/🇺🇸)** — File-by-file walkthrough of `RDMA v4`, Tier-1 GCLOCK, vertical 仮hidden shortcut (`llama-graph.cpp` fix), `kimi_crossword_b128`, and novelty positioning. |
 | **[`paper/KISNnoichigeki_v4_2.78T_Paper.md`](paper/KISNnoichigeki_v4_2.78T_Paper.md)** ([LaTeX](paper/latex_v4/main.tex)) | **V4/V5 2.78T Technical Paper** — `RDMA v4`, Tier-1 working-set cliff, vertical 仮hidden shortcuts (`S0`–`S3`), `B128/B512` Crossword (`CW00`–`CW04`), RoCE Oracle, and real-input SVD negative result. |
 | **[`paper/KISNnoichigeki.pdf`](paper/KISNnoichigeki.pdf)** ([LaTeX](paper/latex/) · [Markdown](paper/KISNnoichigeki_Paper.md)) | **V1–V3 16-Page Technical Preprint PDF** — GB10 8 KB DMA, `nsys` rooflines, narrow-interconnect multi-GPU, discrete lossless FP8-down, Elastic Arena + `KISN-CS`, `R855`–`R858` companion study, and 10 negative results. |
@@ -99,7 +131,8 @@ Each generation of KISNnoichigeki has its own dedicated page while preserving al
 
 ## Repository Structure / リポジトリ構成
 
-- [`docs/versions/`](docs/versions/) — Dedicated **V5, V4, V3, V2, V1** release & architecture pages.
+- [`docs/versions/`](docs/versions/) — Dedicated **V6, V5, V4, V3, V2, V1** release & architecture pages.
+- [`benchmarks/kisn-v6-kit/`](benchmarks/kisn-v6-kit/README.md) — **🆕 V6** Model-agnostic 2-bit Self-Drafter + Exact-MXFP4 Verifier (CUDA + Apple Silicon Metal), resource-selecting local-LLM Install Kit, verified JSON logs, and comparison chart generator.
 - [`benchmarks/kimi-k31-2.78t-rdma-link/`](benchmarks/kimi-k31-2.78t-rdma-link/README.md) — **V4/V5** 2.78T `Kimi-K3.1-Pro` 100GbE RoCEv2 streaming, vertical 仮hidden shortcut, and `B128/B512` Crossword suite.
 - [`benchmarks/gb10-qwen4-35b/`](benchmarks/gb10-qwen4-35b/README.md) & [`benchmarks/multi-v100-qwen4-35b/`](benchmarks/multi-v100-qwen4-35b/README.md) — **V3/V4** Single-GB10 (`SM_121a`) and Multi-V100 (`SM_70`) turnkey packages.
 - [`paper/`](paper/) — **V4/V5** 2.78T paper (`KISNnoichigeki_v4_2.78T_Paper.md` + `latex_v4/`) and **V1–V3** 16-page preprint (`KISNnoichigeki.pdf` + `latex/`).

@@ -1,0 +1,37 @@
+{
+  "device": "Apple M1 Max 64 GB (400 GB/s)",
+  "endpoint": "http://127.0.0.1:18399",
+  "model_id": "mlx-community/Qwen3-30B-A3B-4bit",
+  "max_gen_tokens": 128,
+  "avg_tok_per_s": 52.43,
+  "peak_tok_per_s": 53.29,
+  "results": {
+    "jp_arithmetic": {
+      "prompt": "ある店ではリンゴを1個120円、ミカンを1個80円で売っています。リンゴとミカンを合わせて15個買い、合計金額は1480円でした。リンゴとミカンをそれぞれ何個買ったか、式と答えを簡潔に日本語で答えてください。",
+      "prompt_tokens": 88,
+      "completion_tokens": 128,
+      "wall_s": 2.4983,
+      "tok_per_s": 51.24,
+      "finish_reason": "length",
+      "full_text": "方程式を立てます。\n\nリンゴを $ x $ 個、ミカンを $ y $ 個買ったとすると、次の2つの式が成り立ちます：\n\n1. $ x + y = 15 $ （合計15個）\n2. $ 120x + 80y = 1480 $ （合計金額1480円）\n\n1番目の式から $ y = 15 - x $ を2番目の式に代入：\n\n$$\n120x + 80(15 - x) ="
+    },
+    "python_algo": {
+      "prompt": "Write a concise Python function `merge_intervals(intervals)` that merges overlapping closed intervals `[start, end]` and returns them sorted. Include one short doctest example.",
+      "prompt_tokens": 46,
+      "completion_tokens": 128,
+      "wall_s": 2.4019,
+      "tok_per_s": 53.29,
+      "finish_reason": "length",
+      "full_text": "Here's a concise Python function `merge_intervals` that merges overlapping intervals and returns them sorted. It includes a short doctest example:\n\n```python\ndef merge_intervals(intervals):\n    \"\"\"\n    Merge overlapping intervals and return them sorted.\n\n    >>> merge_intervals([[1, 3], [2, 6], [8, 10], [15, 18]])\n    [[1, 6], [8, 10], [15, 18]]\n    \"\"\"\n    if not intervals:\n        return []\n\n    # Sort intervals based on start time\n    intervals.sort(key=lambda x: x["
+    },
+    "math_proof": {
+      "prompt": "Prove concisely that for every positive integer n, n^3 - n is divisible by 6.",
+      "prompt_tokens": 35,
+      "completion_tokens": 128,
+      "wall_s": 2.4264,
+      "tok_per_s": 52.75,
+      "finish_reason": "length",
+      "full_text": "We want to show that for every positive integer $ n $, the expression $ n^3 - n $ is divisible by 6.\n\n### Step 1: Factor the expression\n$$\nn^3 - n = n(n^2 - 1) = n(n - 1)(n + 1)\n$$\n\nThis is the product of **three consecutive integers**: $ n - 1 $, $ n $, and $ n + 1 $.\n\n### Step 2: Divisibility by 2\nAmong any three consecutive integers, at least one is even. So the product is divisible by 2"
+    }
+  }
+}
