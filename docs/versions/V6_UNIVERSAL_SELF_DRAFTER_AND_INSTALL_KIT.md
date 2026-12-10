@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Transparent Scientific Disclosures / 誠実な技術区分（V6.0.1 監査強化）
+## 1. Transparent Scientific Disclosures / 誠実な技術区分（V6.0.2 監査・実機検証強化）
 
 ### 1.1 検証用語の厳密な 3 区分（Exact-Weight / Strict Greedy / Bit-Exact は同義ではない）
 - **`Exact-weight verification`（元の 4-bit MXFP4 重みによる検証）**：`residual_m = -1`（全 `n_ff` ニューロン）を指定し、H64-VQ を使わず元の MXFP4 重みで検証計算を行うこと。
@@ -37,7 +37,7 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 | V6 構成要素 | 数学的保証の性質 | 現状の検証水準（Level 1–5） |
 |---|---|---|
 | **Batch-Union 重み＆LUT復号再利用** | **実数演算上で数学的に等価**（$y_i = \sum_{e \in S_i} g_{i,e} F_e(x_i)$ を和集合 $U = \bigcup_{i=1}^B S_i$ 上で評価し $S_i, g_{i,e}$ を不変に保持；浮動小数点加算順の微小差のみ） | **Level 5（代数的等価）**＋ Level 4 カーネル単体 `diff=0.00e+00` |
-| **KV キャッシュロールバック (`seq_rm`)** | **状態完全復元が条件**（fail-closed 戻り値検査＋`CHECK_KV_ROLLBACK`） | **Level 4 確認済み**（Pure H64-VQ: `cos=1.00000000`, `max_diff=0.000000`, `65.9 µs`） |
+| **KV キャッシュロールバック (`seq_rm`)** | **状態完全復元が条件**（fail-closed 戻り値検査＋`CHECK_KV_ROLLBACK`） | **Level 4 確認済み（6/6 PASS）**（`n_prompt=39`: `M=0→0` `cos=1.00000000 / diff=0.000`, `M=0→-1` FP32 `cos=0.99983249 / diff=0.456`, `SM_121a` TC `cos=0.99996904 / diff=0.157`；`n_prompt=4,508`: `cos=0.99914557 / top1=True`） |
 | **H64-VQ 超低ビット量子化 (`1.59 BPW`)** | **近似演算**（$\hat{W}=W+E$, 単層上限 $\|\hat{W}x-Wx\|_2 \le \|E\|_2\|x\|_2$；多層伝播とルータ切替は実測評価が必須） | **Level 1–2**（Std-16 `16/16` — ※ $N=16$ での不一致率片側 95% 信頼上限は `17.1%` のため GPQA 全 198 問・AIME 全 30 問へ拡大予定） |
 | **部分 Exact 補正 (`Hybrid M=256`)** | **補正ニューロン数 $M$ に依存する適応近似** | **Level 1–2**（NVMe `-88.6%〜-90.8%`＋実質 E2E `+22%〜+64%`） |
 | **Self-Crossword 検証** | **検証器依存**（Exact-weight + Strict greedy Top-1；将来的に最大・第2ロジット差 $\Delta > 2\epsilon$ による理論保証ゲートへ拡張可能） | **Level 3–4**（`TC=0` で `2/3` 問完全一致、`TC=1` は Near-Exact `cos=0.9991`） |
@@ -46,8 +46,8 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 > **今後の厳密分離実験（3 群要因分解 A/B/C）**：同一入力トークン列に対し **A（無改造 MXFP4 参照）**・**B（H64-VQ・Batch-Union なし）**・**C（H64-VQ・Batch-Union あり）** の層出力・Expert 選択・最終ロジットを比較し、量子化影響（A vs B）とカーネル並列化影響（B vs C）を数値分離します。
 
 ### 1.4 未完了・継続計測項目の明示
-- 本リリース（V6.0.1）の主力 E2E 実測は **DeepSeek-V4.1 552B**（DGX Spark GB10 1 台）および **Apple Silicon Metal V6 カーネル＋CLOCK-LRU（M1 Max 64 GB / M1 Pro 16 GB）＋ M1 Max MLX 30B 外部ドラフター実測**です。
-- **64K コンテキストの区別**：[`v6_gb10_speedup_sm121a_tc.json`](../../benchmarks/kisn-v6-kit/results/v6_gb10_speedup_sm121a_tc.json) 等の `64K` 計測は **`64K` KV 領域（`2.81 GiB` MLA）を確保した上での短文プロンプト（`35–63` tok）実測**です。実際に `4K / 16K / 32K / ~62K` を埋めた長文 Needle-in-a-Haystack 実測および GPQA 全 198 問・AIME 全 30 問・量子化精度比較・Metal E2E 統合は順次追加します。
+- 本リリース（V6.0.2）の主力 E2E 実測は **DeepSeek-V4.1 552B**（DGX Spark GB10 1 台：`n_ctx=4096` Full-RAM、`n_ctx=65536` 確保 LRU、**実入力 `4,508 / 18,313 / 36,682 / 61,230` トークンの Needle-in-a-Haystack 4/4 PASS**、`6/6` 異精度 KV ロールバック行列、`5/5` Cold-Start 回帰）および **Apple Silicon Metal V6 カーネル＋CLOCK-LRU（M1 Max 64 GB / M1 Pro 16 GB）＋ M1 Max MLX 30B 外部ドラフター実測**です。
+- **今後の継続検証項目**：`CHECK_KV_ROLLBACK` の反復 100 回誤差分布・逆方向切替（`M=-1 → M=0`）・連続ロールバック累積誤差・`16K/32K/64K` での KV ロールバック、GPQA 全 198 問・AIME 全 30 問、量子化方式別（MXFP4 / H64-VQ / IQ2 / Hybrid）精度比較、および Apple Silicon Metal 全モデル E2E 統合（次期 `V6.1.0`）を順次実施します。
 - **LingSante-3.1-flash 560B** は単一バイナリのモデル非依存性実証（CUDA `0.218 ms / diff=0.00e+00`、Metal M1 Max `15.6 ms (64.3 tok/s FFN) / diff=0.00e+00`、単層 `L04` 忠実度 `wg_cos=0.9504, e0_y_cos=0.8589`、および単一 RTX 3090 `R853` 実測 `3.52 avg / 3.88 peak tok/s`）まで完了済みで、全 68 層フル変換・RTX 3090 V6 E2E 差替えは後続アップデートで反映します。
 
 ---
@@ -113,16 +113,38 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 | **DS41 Exact 4-bit MXFP4 Pack (`hot-00..39.bin`)** | `7,247,757,312 B` (`6.750 GiB/layer`) | **`4.267 BPW`** (`4.00` E2M1 + `0.25` E8M0/32 + 8 KiB align) | `1.0000` (ref) | **`270.07 GiB` (`289.98 GB`) NVMe** + optional `28 GiB` Hot Cache |
 | **DS41 Spine + 44-Shard GGUF (incl. 196.5B Engram)** | Spine + MLA KV (`~13.5 GiB` @ `n_ctx=64K`) | `3.84 BPW` total GGUF | — | `245.80 GiB` (`263.92 GB`) NVMe (`15.7–171 MiB/prompt` Engram) |
 
-### 3.2 V6.0.1 Integrity Hardening: Fail-Closed KV Rollback & Lazy-Init `residual_m` Fix
+### 3.2 V6.0.2 Integrity Hardening: 5/5 Cold-Start Regression, 6/6 Cross-Precision KV Rollback Matrix & Real Filled-Context `4K–61K` Needle-in-a-Haystack
 
-Following independent code audit, V6.0.1 adds two structural integrity guarantees to [`kisn_v6_self_crossword.cpp`](../../benchmarks/kisn-v6-kit/kisn_v6_self_crossword.cpp) and [`unit_gpu_v6_h64vq_lru.cu`](../../benchmarks/kisn-v6-kit/unit_gpu_v6_h64vq_lru.cu):
-1. **Fail-Closed `llama_memory_seq_rm()` Checks & Built-in `CHECK_KV_ROLLBACK`**:
-   - Every KV rollback call in Self-Crossword now checks its boolean return value and aborts fail-closed with a structured JSON error (`kv_rollback_draft_failed` / `kv_rollback_commit_failed`) if rollback fails.
-   - Built-in `CHECK_KV_ROLLBACK <n_adv> <draft_m>:<verifier_m> <prompt>` runs both a zero-rollback repeatability baseline (`baseline_repeat_cos`) and a same-`T=1`-path post-rollback evaluation (`logit_cos`, `max_abs_diff`, `rollback_ms`).
-   - Verified on `1× GB10` (`n_ctx=65536`, `Swap=0 B`): **Pure H64-VQ (`M=0 → M=0`) passed bit-for-bit identical (`cos = 1.00000000`, `max_abs_diff = 0.000000`, `rollback_ms = 65.9 µs`)**, directly ruling out KV leakage in `llama_memory_seq_rm`.
-2. **Lazy-Init `residual_m` Clobber Bug Caught & Fixed (`V6.0.1`)**:
-   - Running `CHECK_KV_ROLLBACK` immediately caught a real state-transition bug: if a caller invoked `kisn_h64vq_set_residual_m(-1)` on a cold engine *before* the first `llama_decode()`, `ensure_initialized()` lazily overwrote `s.residual_m` back to `LLAMA_UNIT_GPU_RESIDUAL_M=0`, silently executing the first prefill in Pure H64-VQ instead of Exact MXFP4 (existing published speedups ran an `M=0` warmup first so were unaffected, but any cold-start Exact call would hit it).
-   - **Fix**: `EngineState` now tracks `residual_m_overridden` + `residual_m_override_raw` so `ensure_initialized()` preserves programmatic overrides, and exposes `kisn_h64vq_get_effective_residual_m()` + `kisn_h64vq_get_exact_dispatch_count()`. Every `AR`, `SELF_CROSSWORD`, and `CHECK_KV_ROLLBACK` JSON record now logs `effective_residual_m` and `exact_kernel_dispatches` so silent precision fallback is structurally impossible.
+Following independent code & peer review, V6.0.1–V6.0.2 verified all structural integrity invariants on real `1× GB10` hardware (`n_ctx = 65536`, `Swap = 0 KiB` throughout; full raw JSON: [`v6_gb10_kv_rollback_and_filled64k.json`](../../benchmarks/kisn-v6-kit/results/v6_gb10_kv_rollback_and_filled64k.json)):
+
+1. **Lazy-Init `residual_m` Bug Fix & `5/5` Cold-Start / Mode-Switch Regression (`ALL PASS`)**:
+   - Running `CHECK_KV_ROLLBACK` caught a real state-transition bug: if a caller invoked `kisn_h64vq_set_residual_m(-1)` on a cold engine *before* the first `llama_decode()`, `ensure_initialized()` overwrote `s.residual_m` back to `LLAMA_UNIT_GPU_RESIDUAL_M=0`. Fixed via `residual_m_overridden` + `residual_m_override_raw` and logged via `effective_residual_m` & `exact_kernel_dispatches` on every JSON record.
+   - **Regression Matrix (`5/5 PASS`, `Swap = 0 KiB`)**: Cold-start `M=-1` (`eff_pre=2304, eff_fin=2304, exact_dispatches=4,737,024`), cold-start `M=256` (`eff_pre=256, eff_fin=256, exact_dispatches=436,032`), and sequential dynamic switch `M=0 → -1 → 0` (`exact_dispatches = 0 → 4,748,544 → 0`, `nvme = 0.41 → 14,004.37 → 0.00 MiB`).
+
+2. **`6/6` Cross-Precision KV Rollback Matrix (`CHECK_KV_ROLLBACK`, `n_ctx = 65536`, `n_adv = 16`, `Swap = 0 KiB`)**:
+   - Every `llama_memory_seq_rm()` call in [`kisn_v6_self_crossword.cpp`](../../benchmarks/kisn-v6-kit/kisn_v6_self_crossword.cpp) checks its boolean return value fail-closed. Each test compares post-rollback re-evaluation against a zero-rollback repeatability control on the identical `T=1` path:
+
+| Case (`Draft M → Verifier M`, `n_ctx = 65536`) | Actual `n_prompt` | No-Rollback Repeat (`cos` / `max_diff`) | Post-Rollback (`cos` / `max_diff`) | Top-1 | Rollback Time | Result |
+|---|---:|---:|---:|:---:|---:|:---:|
+| `M=0 → M=0` (Pure H64-VQ, `TC=0`) | `39` | `1.00000000` / `0.000` | **`1.00000000` / `0.000`** | PASS | `68.8 µs` | **PASS (Bit-Exact)** |
+| `M=-1 → M=-1` (Exact FP32, `TC=0`) | `39` | `0.99971475` / `0.559` | **`0.99995143` / `0.203`** | PASS | `67.6 µs` | **PASS** |
+| `M=0 → M=-1` (Strict Self-Crossword, `TC=0`) | `39` | `0.99964987` / `0.558` | **`0.99983249` / `0.456`** | PASS | `67.6 µs` | **PASS** |
+| `M=0 → M=256` (Hybrid Self-Crossword, `TC=0`) | `39` | `0.98841440` / `3.207` | **`0.99070833` / `2.617`** | PASS | `68.1 µs` | **PASS** |
+| `M=0 → M=-1` (Strict `SM_121a` FP4 TC, `TC=1`) | `39` | `0.99945654` / `0.626` | **`0.99996904` / `0.157`** | PASS | `67.8 µs` | **PASS** |
+| `M=0 → M=0` (Filled `4.5K` Prompt, `TC=1`) | `4,508` | `1.00000000` / `0.000` | `0.99914557` / `0.713` | PASS | `78.7 µs` | **PASS** |
+
+   - *慎重な学術的解釈*：短文（`n_prompt = 39`）の異精度切替を含む全 5 条件で、**測定されたベースライン変動（ロールバックなし再実行の誤差範囲）を超える KV 汚染は検出されず**、観測された微小変動は FP32 `atomicAdd` の非決定性と整合します（ロールバックなしより誤差が小さいケースも通常変動の範囲内であり、ロールバックが精度を改善するという主張ではありません）。また `n_prompt = 4,508` では Top-1 一致（`PASS`）を維持しつつ `max_diff = 0.713` が観測されており、長文での反復分布・逆方向切替（`M=-1 → M=0`）・連続ロールバック累積誤差は今後の継続検証対象とします。
+
+3. **Real Filled-Context Needle-in-a-Haystack (`4/4 PASS` up to `61,230` Real Tokens, `n_ctx = 65536`, `76G H64 LRU`, `Swap = 0 KiB`)**:
+   - Distinguishing **KV allocation (`n_ctx = 65536`)** from **actually filling context with real tokens**, we embedded a unique 6-digit vault passkey at 50% depth inside realistic audit log haystacks and evaluated greedy recall verbatim:
+
+| Case (`n_ctx = 65536`, `76G H64 LRU`) | Actual `n_prompt` | Prefill (`tok/s`) | Decode (`tok/s`) | Needle (50% Depth) | `MemAvailable` / Temp | `Swap` | Result |
+|---|---:|---:|---:|---|---:|---:|:---:|
+| `filled_4k` *(cold LRU)* | `4,508` | `20.15` *(cold)* | **`9.66`** | `739481` verbatim | `10.39 GiB` / `49°C` | **`0 KiB`** | **PASS** |
+| `filled_16k` | `18,313` | **`83.55`** | **`8.87`** | `284619` (`LOG-00226`) | `7.48 GiB` / `61°C` | **`0 KiB`** | **PASS** |
+| `filled_32k` | `36,682` | **`71.75`** | **`7.29`** | `915204` (`LOG-00453`) | `7.09 GiB` / `71°C` | **`0 KiB`** | **PASS** |
+| `filled_61k` | `61,230` | **`48.91`** | **`4.82`** | `461837` (`LOG-00757`) | `11.13 GiB` / `67°C` | **`0 KiB`** | **PASS** |
+| `ctx_overflow_guard_69k` | `69,469 > 65,536` | — | — | `prompt_exceeds_ctx` (`0.181 s`) | `7.09 GiB` / `69°C` | **`0 KiB`** | **PASS (Fail-Closed)** |
 
 ---
 

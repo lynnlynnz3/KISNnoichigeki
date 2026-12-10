@@ -50,7 +50,7 @@ flowchart LR
 
 | モード (`--mode`) | 想定シーン | 実測性能 (`Swap = 0 B`) |
 |---|---|---|
-| **`pure_h64vq`** *(既定・常用)* | **1 台完結で速く静かに常用**（日常チャット・コード・要約） | **1× GB10 (`1.5875 BPW` Full-RAM, `n_ctx=4096`): `22.12` dec / `16.44` Std-16 E2E / `22.68` pk tok/s**（Std-16 `16/16`, MoE SSD ゼロ, [生 JSON](results/v6_gb10_fullram_22tps_std16.json)）。`64K` 確保 `48G` LRU は `7.28` gen / `5.06` E2E tok/s |
+| **`pure_h64vq`** *(既定・常用)* | **1 台完結で速く静かに常用**（日常チャット・コード・要約） | **1× GB10 (`1.5875 BPW` Full-RAM, `n_ctx=4096`): `22.12` dec / `16.44` Std-16 E2E / `22.68` pk tok/s**（Std-16 `16/16`, MoE SSD ゼロ, [生 JSON](results/v6_gb10_fullram_22tps_std16.json)）。`n_ctx=65536` `76G` LRU で実入力 **`4.5K / 18.3K / 36.7K / 61.2K` Needle `4/4 PASS`**（`48.91–83.55` prefill / `4.82–9.66` dec tok/s, `Swap=0 B`, [生 JSON](results/v6_gb10_kv_rollback_and_filled64k.json)） |
 | **`hybrid_m256`** *(高効率・高精度)* | **NVMe 読込を 9 割削減しつつ E2E 高速化＆高精度維持**（活性上位 256 ニューロンを 4-bit Exact MXFP4 置換） | **`SM_121a` TC=1: `3.64` gen / `2.70` E2E (`+22.2%` vs Exact AR, `17.9 GiB` = `-88.6%` NVMe)** · **FP32 TC=0: `4.70` gen / `3.49` E2E (`+63.8%` vs Exact AR, `14.2 GiB` = `-90.8%` NVMe)** |
 | **`strict_lossless`** *(厳密検証)* | **元の 4-bit MXFP4 重みによる厳密 Top-1 検証**（`Exact-weight` + `Strict greedy`） | `SM_121a` TC=1 (Near-Exact, `cos=0.999105`): `3.25` gen (`4.94` pk) / `2.11` E2E · FP32 Scalar TC=0: `2.19` gen / `1.41` E2E（`2/3` 問で `182/182` bit-exact） |
 | **`external_drafter`** *(2 台最速)* | **手元に Mac (MLX) 等の別機があり最高速を出したい** | **Cold `13.4` (`19.9` pk) / Warm `36.5` (`40.4` pk) tok/s E2E**（552B 検証最大 `236.9 tok/s`, 1GbE LAN OK） |
