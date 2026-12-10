@@ -1,0 +1,1 @@
+{"status": "ok", "version": "v5.2", "model": "KISN-v5.2-DS41-552B-Adaptive-3C", "kv_check": {"mode": "KV_CHECK", "kv_reuse_enabled": false, "prompt_cut": {"rm_ok": true, "top1_match": false, "cosine": 0.948625, "max_diff": 5.29511}, "mid_cut": {"rm_ok": true, "top1_match": true, "cosine": 0.996382, "max_diff": 1.78809}}}

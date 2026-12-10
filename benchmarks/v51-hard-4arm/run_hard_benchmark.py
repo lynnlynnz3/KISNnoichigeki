@@ -237,7 +237,7 @@ def query_endpoint(
         "pred_n": pred_n,
         "pred_tps": round(pred_tps, 2),
         "prompt_ms": round(float(timings.get("prompt_ms") or 0.0), 1),
-        "kisn_v51": data.get("kisn_v51") or data.get("kisn_v6"),
+        "kisn_v52": data.get("kisn_v52") or data.get("kisn_v51") or data.get("kisn_v6"),
     }
 
 
@@ -310,7 +310,7 @@ def main() -> int:
             "pred_tps": binfo["e2e_tps"] if binfo["e2e_tps"] is not None else resp["pred_tps"],
             "prompt_ms": resp["prompt_ms"],
             "banner": binfo,
-            "kisn_v51": resp.get("kisn_v51"),
+            "kisn_v52": resp.get("kisn_v52"),
             "error": err,
             "telemetry": tel,
             "raw_reply": resp["raw"],
@@ -319,16 +319,24 @@ def main() -> int:
 
         flag = "PASS" if correct else "FAIL"
         extra = ""
-        v51m = resp.get("kisn_v51")
-        if v51m:
+        vm = resp.get("kisn_v52")
+        if vm and vm.get("branch"):
+            kv_s = " KV=1" if vm.get("kv_reused") else (" KV=0" if vm.get("kv_reused") is False else "")
+            kp_s = f" keep={vm.get('kept_prefix_toks')}t" if vm.get("kept_prefix_toks") else ""
             extra = (
-                f" | {v51m.get('branch')} ({v51m.get('reason')}) "
-                f"ver={v51m.get('verify_s')}s({v51m.get('verify_total_tps')}tot/s) "
-                f"ar={v51m.get('ar_n_gen')}t@{v51m.get('ar_tps')}t/s "
-                f"e2e={v51m.get('e2e_tps')}t/s"
+                f" | {vm.get('branch')}{kp_s}{kv_s} ({vm.get('reason')}) "
+                f"ver={vm.get('verify_s')}s({vm.get('verify_total_tps')}tot/s) "
+                f"ar={vm.get('ar_n_gen')}t@{vm.get('ar_tps')}t/s "
+                f"e2e={vm.get('e2e_tps')}t/s"
             )
-            if v51m.get("branch") == "FALLBACK_UNVERIFIED":
+            if vm.get("branch") == "FALLBACK_UNVERIFIED":
                 binfo["fallback"] = True
+        elif vm and vm.get("mode") == "PURE_AR_ARM6":
+            extra = (
+                f" | PURE_AR pre={vm.get('prefill_s')}s "
+                f"ar={vm.get('final_toks')}t@{vm.get('ar_tps')}t/s "
+                f"e2e={vm.get('e2e_tps')}t/s"
+            )
         elif binfo["has_banner"]:
             extra = f" | {binfo['rounds']}-pass ver={binfo['verify_s']}s({binfo['verify_total_tps']}tot/s) e2e={binfo['e2e_tps']}tok/s"
             if binfo["patched"]:
@@ -363,13 +371,24 @@ def main() -> int:
     summary["patched_count"] = sum(1 for r in results if r["banner"]["patched"])
     summary["fallback_count"] = sum(1 for r in results if r["banner"]["fallback"])
     branches: dict[str, int] = {}
+    kv_reused_cnt = 0
+    kv_total_ar = 0
+    kept_pref_toks_total = 0
     for r in results:
-        vm = r.get("kisn_v51")
+        vm = r.get("kisn_v52")
         if vm and vm.get("branch"):
             bname = str(vm["branch"])
             branches[bname] = branches.get(bname, 0) + 1
+            if vm.get("kv_reused") is not None:
+                kv_total_ar += 1
+                if vm.get("kv_reused"):
+                    kv_reused_cnt += 1
+            kept_pref_toks_total += int(vm.get("kept_prefix_toks") or 0)
     if branches:
         summary["branch_counts"] = branches
+        summary["kv_reused_count"] = kv_reused_cnt
+        summary["kv_ar_total"] = kv_total_ar
+        summary["kept_prefix_toks_total"] = kept_pref_toks_total
     ver_list = [r["banner"]["verify_total_tps"] for r in results if r["banner"]["verify_total_tps"]]
     if ver_list:
         summary["avg_verify_total_tps"] = round(sum(ver_list) / len(ver_list), 2)
