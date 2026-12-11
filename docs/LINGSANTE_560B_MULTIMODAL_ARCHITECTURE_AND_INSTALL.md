@@ -1,5 +1,8 @@
 # LingSante-3.1 (560B Flash + 125B Air-VL) — Multimodal Medical Architecture & Install Guide
 
+> **🔰 はじめての方・パソコンやコマンド操作が苦手な方はこちら：**
+> [🩺 LingSante かんたんインストールガイド（ステップ別マニュアル）](LINGSANTE_BEGINNER_INSTALL_GUIDE.md)
+
 **Loosely-Coupled Vision-Language Drafter (`LingSante-3.1-air-VL`, 125B MoE) + Authoritative 560B Verifier (`LingSante-3.1-flash`, 560B MoE on `1× DGX Spark` · `1M` Context · `Swap = 0 B`)**
 
 *単一の **DGX Spark（128 GB GB10、`Swap = 0 B`・最大 1M コンテキスト）** 上で動く **560B 医療特化 MoE 検証器 `LingSante-3.1-flash`** に、手元の **Apple Silicon Mac（64–192 GB）** または **Linux GPU ホスト** 上の **125B 画像対応 VLM `LingSante-3.1-air-VL`** を「目＋高速な手」として疎結合し、画像読影・自動 ROI 拡大クロップ再読影・560B 並列 Crossword 検証を一気通貫で実行するための構造解説およびインストールガイドです。*
