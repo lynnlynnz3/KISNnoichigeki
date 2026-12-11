@@ -1,8 +1,8 @@
-# KISNnoichigeki V6 — Model-Agnostic 2-bit Self-Drafter + Exact-MXFP4 Verifier & Resource-Selecting Install Kit
+# KISNnoichigeki V6.1 — Model-Agnostic 2-bit Self-Drafter, 64 GB Apple Metal 552B E2E & Resource-Selecting Install Kit
 
-> **Navigation:** **[⬆️ Top (`README`)](../../README.md)** · **[📦 V6 Install Kit (`kisn-v6-kit/`)](../../benchmarks/kisn-v6-kit/README.md)** · **[V5.3](../V5_3_PARALLEL_PREFILL_EARLY_ABORT_AND_ABLATION.md)** · **[V5](V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · [V4](V4_RDMA_2.78T_AND_GB10_NVFP4.md) · [V3](V3_PARALLEL_SOT_MULTI_V100_GB10.md) · [V2](V2_DISCRETE_FP8_AND_MULTIMODEL_ORCHESTRA.md) · [V1](V1_SINGLE_NODE_UMA_AND_HETEROGENEOUS_MOE.md)
+> **Navigation:** **[⬆️ Top (`README`)](../../README.md)** · **[📦 V6.1 Install Kit (`kisn-v6-kit/`)](../../benchmarks/kisn-v6-kit/README.md)** · **[V5.3](../V5_3_PARALLEL_PREFILL_EARLY_ABORT_AND_ABLATION.md)** · **[V5](V5_DS41_510B_AND_KIMI_2.78T_REPORT.md)** · [V4](V4_RDMA_2.78T_AND_GB10_NVFP4.md) · [V3](V3_PARALLEL_SOT_MULTI_V100_GB10.md) · [V2](V2_DISCRETE_FP8_AND_MULTIMODEL_ORCHESTRA.md) · [V1](V1_SINGLE_NODE_UMA_AND_HETEROGENEOUS_MOE.md)
 
-*単一バイナリで任意の 64 次元整合 MoE モデル（**DeepSeek-V4.1 552B**・**LingSante-3.1-flash 560B** 等）を **DGX Spark (GB10 UMA)** および **単一 RTX 3090 / 4090 / 5090 (24–32 GB PCIe)** 上で `64K〜256K（最大 1M）` コンテキスト・`Swap = 0 B` で駆動する V6 統一推論エンジン＆自動インストールスクリプト生成キット*
+*単一バイナリで任意の 64 次元整合 MoE モデル（**DeepSeek-V4.1 552B**・**LingSante-3.1-flash 560B** 等）を **DGX Spark (GB10 UMA)**・**単一 RTX 3090 / 4090 / 5090 (24–32 GB PCIe)**・および **64 GB Apple M1 Max (`V6.1` 全モデル Metal E2E)** 上で `Swap = 0 B`（GB10）で駆動する V6.1 統一推論エンジン＆自動インストールスクリプト生成キット*
 
 ---
 
@@ -46,15 +46,15 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 > **今後の厳密分離実験（3 群要因分解 A/B/C）**：同一入力トークン列に対し **A（無改造 MXFP4 参照）**・**B（H64-VQ・Batch-Union なし）**・**C（H64-VQ・Batch-Union あり）** の層出力・Expert 選択・最終ロジットを比較し、量子化影響（A vs B）とカーネル並列化影響（B vs C）を数値分離します。
 
 ### 1.4 未完了・継続計測項目の明示
-- 本リリース（V6.0.2）の主力 E2E 実測は **DeepSeek-V4.1 552B**（DGX Spark GB10 1 台：`n_ctx=4096` Full-RAM、`n_ctx=65536` 確保 LRU、**実入力 `4,508 / 18,313 / 36,682 / 61,230` トークンの Needle-in-a-Haystack 4/4 PASS**、`6/6` 異精度 KV ロールバック行列、`5/5` Cold-Start 回帰）および **Apple Silicon Metal V6 カーネル＋CLOCK-LRU（M1 Max 64 GB / M1 Pro 16 GB）＋ M1 Max MLX 30B 外部ドラフター実測**です。
-- **今後の継続検証項目**：`CHECK_KV_ROLLBACK` の反復 100 回誤差分布・逆方向切替（`M=-1 → M=0`）・連続ロールバック累積誤差・`16K/32K/64K` での KV ロールバック、GPQA 全 198 問・AIME 全 30 問、量子化方式別（MXFP4 / H64-VQ / IQ2 / Hybrid）精度比較、および Apple Silicon Metal 全モデル E2E 統合（次期 `V6.1.0`）を順次実施します。
+- 本リリース（**`V6.1.0`**）の主力 E2E 実測は **DeepSeek-V4.1 552B**（DGX Spark GB10 1 台：`n_ctx=4096` Full-RAM、`n_ctx=65536` 確保 LRU、**実入力 `4,508 / 18,313 / 36,682 / 61,230` トークンの Needle-in-a-Haystack 4/4 PASS**、`6/6` 異精度 KV ロールバック行列、`5/5` Cold-Start 回帰）および **🆕 Apple M1 Max 64 GB ネイティブ全モデル 552B Metal E2E（`5/5 PASS`, `6.14` agg dec / `5.42` E2E / `8.78` pk, 起動 `4.6–7.2 s`）＋ 同一頭脳 2-Box リンク検証（vs MLX 30B 外部ドラフター）**です。
+- **今後の継続検証項目**：`CHECK_KV_ROLLBACK` の反復 100 回誤差分布・逆方向切替（`M=-1 → M=0`）・連続ロールバック累積誤差・`16K/32K/64K` での KV ロールバック、GPQA 全 198 問・AIME 全 30 問、量子化方式別（MXFP4 / H64-VQ 2.0b / 1.59b / IQ2 / Hybrid）精度比較、および Apple Metal 向けの Expert 連続レイアウト化（ミス時 `9 pread → 1 pread` 短縮）を順次実施します。
 - **LingSante-3.1-flash 560B** は単一バイナリのモデル非依存性実証（CUDA `0.218 ms / diff=0.00e+00`、Metal M1 Max `15.6 ms (64.3 tok/s FFN) / diff=0.00e+00`、単層 `L04` 忠実度 `wg_cos=0.9504, e0_y_cos=0.8589`、および単一 RTX 3090 `R853` 実測 `3.52 avg / 3.88 peak tok/s`）まで完了済みで、全 68 層フル変換・RTX 3090 V6 E2E 差替えは後続アップデートで反映します。
 
 ---
 
 ## 2. Cross-Kernel & Cross-System Benchmark Comparison / 他カーネル・システムとの比較
 
-![552B-560B Frontier MoE Cross-Kernel and Cross-System Comparison (B=1 Single-User Only)](../KISNnoichigeki_V6_Cross_System_B1_Comparison.png)
+![552B-560B Frontier MoE Single-User B=1 Comparison — KISNnoichigeki V6.1 vs Community](../KISNnoichigeki_V61_Cross_System_B1_Comparison.png)
 
 | System / Kernel | Hardware & RAM | Target Model & Precision | Measured Speed (`B=1` unless noted) | Context / Notes |
 |---|---|---|---:|---|
@@ -67,6 +67,7 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 | **KISN V5.3 / V6 External Drafter (`+ Mac MLX`)** | 1× GB10 (`60–68G` Arena) + M1 Max 64 GB MLX | 552B `R862` Full-TC PTX Verify | **Cold `13.4` (`19.9` pk) / Warm `36.5` (`40.4` pk) tok/s E2E** (Verify up to **`236.9 tok/s`**, `46°C / 19.1 W`) | 1GbE LAN OK, live 552B sniper patch (`minimizes→transforms`), `Swap = 0 B` |
 | **🆕 KISN V6 Full-RAM H64-VQ (`1× GB10`)** | **1× GB10 (`100.46 GiB` RAM, `Swap=0 B`)** | **552B `1.5875 BPW` MoE (`M=0`, 0 SSD MoE)** | **`22.12` dec (`22.68` pk) / `16.44` Std-16 E2E (`20.87` smoke E2E)** | **`n_ctx=4096`**, **`16/16 (100%)` Std-16 PASS** ([raw JSON](../../benchmarks/kisn-v6-kit/results/v6_gb10_fullram_22tps_std16.json)) — same Q2/2-bit class at **half the RAM** (128 vs 256 GB) |
 | **🆕 KISN V6 LRU (`1× GB10`, 64K alloc)** | **1× GB10 (`48G H64 + 28G Exact`, `Swap=0 B`)** | **552B Universal 1-Proc (Model-Agnostic)** | **Exact AR `3.12` (`2.21` E2E) · Strict TC `3.25` (`2.11` E2E) · Hybrid `3.64` (`2.70` E2E, TC=1) / `4.70` (`3.49` E2E, TC=0) · Pure `7.28` (`5.06` E2E)** | **`64K` ctx allocated (3 short prompts `35–63` tok)**, **Hybrid `-88.6%` to `-90.8%` NVMe & `+22%`–`+64%` True E2E!** |
+| **🆕 KISN V6.1 Metal E2E (`64 GB M1 Max Only`)** | **Apple M1 Max 64 GB (`1/4` RAM of 256G Mac)** | **552B `1.5875 BPW` (`5.70G` Spine + `34G` LRU + Remote Engram)** | **Cold `5.12` dec (`4.34` E2E) · Warm `6.14` agg dec (`5.42` E2E, `jp 7.70` / `pk 8.78`)** | **`5/5 (100%)` PASS**, **`4.6–7.2 s` cold boot**, live `llama-server` OpenAI API ([raw JSON](../../benchmarks/kisn-v6-kit/results/v61_metal_ds41_e2e_34g_bench.json)) |
 | **KISN `R853` on `1× RTX 3090`** | **1× RTX 3090 (`24 GB`) + 74.5 GB DDR4** | **560B `LingSante-3.1-flash`** | **`3.52 avg / 3.88 peak tok/s`** (`~9×` vs mmap) | Single 24 GB GPU, `Swap = 0 B` *(V6 E2E pending 68L pack)* |
 | *Mac Studio M3 / M5 Ultra 512 GB* | *512 GB UMA (`~$9.5k–$10k+`)* | *510B Q3/Q4 Full RAM* | *`45–53` / `50–78 tok/s`* | *4.4× RAM hardware reference* |
 | *Cloud / Datacenter (`8× H100`)* | *640 GB HBM3 (`~$250k+`)* | *vLLM / SGLang FP4/FP8* | *`102–145+ tok/s`* | *Datacenter reference* |
@@ -79,9 +80,9 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 
 ![DGX Spark 1x GB10 Same-Model 552B V6 Throughput vs NVMe Reduction](../KISNnoichigeki_V6_GB10_Ablation_and_NVMe.png)
 
-### Optional 2-Box External Drafter (`Apple M1 Max 64 GB MLX` ↔ `1× DGX Spark GB10 552B R862`)
+### Optional 2-Box External Drafters (`Fast 30B MLX` vs `V6.1 Same-Brain 552B Metal` ↔ `1× DGX Spark GB10 552B R862`)
 
-![2-Box External Drafter B=1: Apple M1 Max 64 GB MLX <-> 1x DGX Spark GB10 552B R862 Verify](../KISNnoichigeki_V6_External_Drafter_M1Max_GB10.png)
+![2-Box External Drafters B=1: Fast 30B MLX vs V6.1 Same-Brain 552B Metal <-> 1x GB10](../KISNnoichigeki_V61_External_Drafter_Comparison.png)
 
 ### Key Engineering Breakthroughs in V6 (`unit_gpu_v6_h64vq_lru.cu`)
 1. **One Compiled Binary Across Completely Different 550B+ Architectures (Zero Recompile)**：
@@ -148,13 +149,38 @@ Following independent code & peer review, V6.0.1–V6.0.2 verified all structura
 
 ---
 
-## 3.5. Apple Silicon Metal H64-VQ + CLOCK-LRU & Remote Mac ↔ Home DGX Spark (Tailscale)
+## 3.5. `V6.1.0`: Apple Silicon Metal Full-Model 552B E2E (`64 GB M1 Max`) & Same-Brain 2-Box Link Audit
 
-![Apple Silicon V6 Metal H64-VQ 552B/560B Self-Drafter: M1 Max 64 GB vs M1 Pro 16 GB](../KISNnoichigeki_V6_Apple_Silicon_Metal_Drafter.png)
+![Apple Silicon V6.1 Metal H64-VQ: Full 552B E2E on 64 GB M1 Max + FFN Kernel Ceilings](../KISNnoichigeki_V61_Apple_Silicon_Metal_E2E.png)
 
-V6 には CUDA（GB10 / RTX 3090–5090 / V100）だけでなく、同一バイナリフォーマット（`KISNH64V`）を Apple Silicon 統合メモリ（`MTLResourceStorageModeShared` ゼロコピー）で直接実行する **Metal エンジン (`unit_metal_v6_h64vq_lru.mm`)** も同梱しています。全層を単一 `MTLCommandBuffer` へ投入する実推論同等計測（`GPUEndTime - GPUStartTime` 実測）と、macOS UBC キャッシュを完全無効化した **`F_NOCACHE` 実 NVMe 読込計測**を **Apple M1 Max 64 GB** と **Apple M1 Pro 16 GB** の 2 機種で完走・検証しました（全 6 構成 `PASS`）。
+`V6.1.0` では、従来の FFN 単体ベンチマークから一歩進み、**`unit_metal_v6_h64vq_lru.mm` を `llama.cpp` の `ggml-metal` 計算グラフ（`GGML_OP_UNIT_MOE`）へ直接統合**しました。さらに以下の 2 部品を新規実装することで、**メモリ 64 GB しかない Apple M1 Max 単体で 552B `DeepSeek-V4.1` の完全 E2E 推論（OpenAI 互換 `llama-server`）**を実現しています：
+1. **Spine 専用単一 GGUF 抽出（[`extract_ds41_spine_gguf.py`](../../benchmarks/kisn-v6-kit/extract_ds41_spine_gguf.py)）**：44 分割・`334.72 GiB` の元 GGUF から、120 個の MoE 重み（`268.95 GiB`）と 2 個の Engram テーブル（`60.08 GiB`）を除いた 924 個の Spine テンソルのみを **`5.701 GiB` の単一ファイル**へ無劣化抽出。結果として **552B モデルのコールド起動時間が `~3–4 分 → 4.6–7.2 秒`（約 40 倍高速化）** へ短縮されました。
+2. **Zero-RAM リモート Engram 行サーバ（[`serve_engram_rows_v6.py`](../../benchmarks/kisn-v6-kit/serve_engram_rows_v6.py)）**：GB10 側 SSD 上の `60 GiB` Engram テーブルから必要行（`84 B/row`）のみを 8 スレッド並列 `pread` で TCP 配信（GB10 側 RAM 消費 `< 15 MiB`・GPU 非使用・起動時 SHA-256 指紋検証付）。
 
-### 実機検証結果（Apple M1 Max 64 GB `400 GB/s` · `maxWorkingSet=51.84 GiB, maxBuf=38.88 GiB` / M1 Pro 16 GB `200 GB/s`）
+### 3.5.1 Gate 1: `64 GB` Apple M1 Max 単体 `DeepSeek-V4.1 552B` 全モデル E2E 実測（`5/5 = 100% PASS`）
+
+*環境：Apple M1 Max 64 GB（Chrome・常駐 IME・`Qwen3-30B` MLX サーバ稼働中の実デスクトップ環境、`34 GiB` Metal CLOCK-LRU、`F_NOCACHE` 8 スレッド NVMe `pread`、全生データ：[`v61_metal_ds41_e2e_34g_bench.json`](../../benchmarks/kisn-v6-kit/results/v61_metal_ds41_e2e_34g_bench.json)）*
+
+| Pass (`34 GiB` Metal LRU) | Score | Total Gen / Wall | **Agg Decode TPS** | **True Agg E2E TPS** | Highlight Per-Task Decode (`tok/s`) | Swap Delta |
+|---|---:|---:|---:|---:|---|---:|
+| **Pass 1 (Cold LRU)** | **`5/5 (100%)`** | `548 tok / 126.38 s` | **`5.12 tok/s`** | **`4.34 tok/s`** | `smoke_arith 6.93` · `jp_arith 5.98` (227t EOG) · `math_proof 5.26` · `python_algo 4.12` | — |
+| **Pass 2 (Warm LRU, 100% 同一回答)** | **`5/5 (100%)`** | `548 tok / 101.09 s` | **`6.14 tok/s`** | **`5.42 tok/s`** | **`smoke_arith 8.78` · `jp_arith 7.70` (`8.42` 3s-pk, 97–98% hit) · `math_proof 6.27` · `python_algo 4.65`** | `+354.9 MiB` |
+
+> **256 GB Mac Studio とのメモリ効率比較**：コミュニティ公開の Mac Studio **256 GB**（MLX 2-bit）が `9.5 tok/s` であるのに対し、KISN `V6.1` は **4 分の 1 のメモリ（64 GB M1 Max）** 上で 552B 全モデル E2E **`6.14` agg / `7.70` JP / `8.78` peak tok/s（`5/5 PASS`）** を達成しています。
+
+### 3.5.2 Gate 2: 同一 4 課題における外部ドラフター 2 方式の直接比較（`M1 Max 64 GB` ↔ `1× GB10 552B R862`, `1GbE LAN`）
+
+*全生データ：[`v6_m1max_gb10_link_bench.json`](../../benchmarks/kisn-v6-kit/results/v6_m1max_gb10_link_bench.json) vs [`v61_same_brain_mac_metal_gb10_link.json`](../../benchmarks/kisn-v6-kit/results/v61_same_brain_mac_metal_gb10_link.json)（GB10 `Swap = 0 KiB`, `41–46°C / 16.3–19.1 W`）*
+
+| Prompt (Same 4 Tasks) | Fast Console Drafter (`M1 Max MLX Qwen3-30B 4-bit` Warm) | 🆕 `V6.1` Same-Brain Drafter (`M1 Max Metal DS41 552B 1.59-bit` Warm) | Key Observation (Honest Content Audit) |
+|---|---|---|---|
+| `jp_arithmetic` (鶴亀算) | **`36.4 tok/s`** · `96.1%` valid · verify `236.9` · **PASS (`7, 8`)** | `5.60 tok/s` · `92.2%` valid · **verify `267.4` (NEW PEAK!)** · **FAIL\*** | \*1.59-bit が `120÷80=15` の小数点ミスを起こし、V5 緩和ゲートを通過。厳密算術には `2.0-bit` または `V6 Strict M=-1` が必要という重要な陰性知見。 |
+| `python_algo` (`merge_intervals`) | **`30.4 tok/s`** · `97.1%` valid · verify `89.3` · **PASS** | `3.25 tok/s` · **`98.0%` valid (BEST!)** · verify `114.2` · **PASS** | Same-Brain 552B が最高採択率 `98.0%`・1-pass 0 wrinkles・doctest 完全正解。 |
+| `math_proof` (`n³ - n \| 6`) | **`38.8 tok/s`** · `95.9%` valid · verify `190.3` · **PASS** | `3.10 tok/s` · `91.7%` valid · verify `173.9` · **PASS** | 両者とも簡潔・完全な証明を 1-pass で生成。 |
+| `systems_explain` (Batch-Union 5 pts) | **`40.4 tok/s`** · `77.0%` valid *(Cold 2-pass patch)* · verify `211.3` · **PASS** | `4.85 tok/s` · **`80.2–80.9%` valid (Cold & Warm 0w!)** · verify `75.5` · **PASS** | 専門技術解説では Same-Brain 552B が最小採択率下限を引き上げ（`77.0% → 80.2%`）、内容の技術的正確性も明確に上位。 |
+| **4-Prompt True Aggregate** | **`35.4 agg` (`36.5` avg / `40.4` pk) · `4/4` 正解 · `91.5%` valid** | **`4.22 agg` (`5.60` pk) · `3/4` 正解 · `4/4` Warm 0w · `90.5%` valid** | **M1 Max (64 GB) では高速チャット用途＝`MLX 30B`、オフライン 552B 単体稼働／128 GB+ M3/M4 Max・Ultra での同頭脳高速ドラフト＝`V6.1 Metal`** という明確な棲み分けを実証。 |
+
+### 3.5.3 Apple Silicon Metal FFN 単体上限ベンチマーク（参考・全 6 構成 `PASS`）
 
 | Device | Target Model & Mode | CPU Ref Cos / LRU Reload Diff | Full-Model Single-CB (100% UMA) | Effective Metal BW | `F_NOCACHE` Real NVMe | 95%-Hit LRU + 5% NVMe |
 |---|---|---:|---:|---:|---:|---:|
@@ -166,8 +192,12 @@ V6 には CUDA（GB10 / RTX 3090–5090 / V100）だけでなく、同一バイ�
 | **Apple M1 Pro 16 GB** | **DeepSeek-V4.1 552B (`1.5-bit`, 40L)** | **`0.999999` / `0.00e+00`** | **`49.2 ms`** (`GPU 48.7 ms` → **`20.3 tok/s` FFN**) | **`45.0 GB/s`** | `1.38 ms/exp` (`5.00 GB/s`) | **`71.3 ms` (`14.0 tok/s` FFN)** |
 | **Apple M1 Pro 16 GB** | **LingSante-3.1-flash 560B (`2.0-bit`, 68L)** | **`1.000000` / `0.00e+00`** | **`29.5 ms`** (`GPU 29.0 ms` → **`33.9 tok/s` FFN**) | **`74.8 GB/s`** | `0.85 ms/exp` (`4.79 GB/s`) | **`52.5 ms` (`19.0 tok/s` FFN)** |
 
-- **64 GB M1 Max の核心的発見**：`maxWorkingSet = 51.84 GiB / maxBuf = 38.88 GiB` により **552B 2-bit/1.5-bit のホット Expert プールを単一ゼロコピー `MTLBuffer` へ常駐**でき、2-bit FFN は **`54.8 tok/s`（100% UMA）/ `22.8 tok/s`（95% LRU + 実 NVMe）** と、同機上の **30B MLX 4-bit 外部ドラフター（`52.43 tok/s` E2E）と同格の速度帯**に到達しました。
-- **外出先 Mac ↔ 自宅 DGX Spark（Tailscale 疎結合）**：Crossword 方式では `100〜500` トークンごとに `~1 KB` のトークン ID 列しか往復しないため、外出先 5G/Wi-Fi（RTT 50 ms）でも実質遅延は **`~0.1 ms/tok`**。Cloudflare Zero Trust は Web 玄関（Open WebUI / モニタ）に維持しつつ、API／生 TCP バックエンド直結には **Tailscale（WireGuard P2P・100 秒タイムアウト制限ゼロ）** の併用を推奨しています。
+### 3.6. Small-Office Sovereign AI Appliance Blueprint (`Authoritative 552B MXFP4 Core + Multiple Edge-AI Drafters`)
+
+1 台の `$4,000` DGX Spark / ThinkStation PGX 上の **`DeepSeek-V4.1-Flash-1017` MXFP4 を単一の Authoritative（権威コア）** とし、スモールオフィス内の複数デスク PC / Mac（3〜8 台）が **エッジ AI ドラフターサーバ** として問い合わせる実践配備モデルです：
+- **エッジ側（各デスク Mac / PC）の役割**：画面操作（スクリーンキャプチャ）・画像認識・警備カメラ推論・社外秘データのローカル暗号化前処理＋高速ドラフト生成を 0 ms 遅延で完結。重たい画像や生ファイルは LAN へ流さず、最小限のテキスト／アクション案（`~1 KB`）のみを送信。
+- **Authoritative Core（`1× DGX Spark`）の役割**：全エッジからの問い合わせを `88–267 tok/s` 級の 552B バッチ検証・スナイパー補修で権威裁定し、あわせて `64K` 実コンテキストによる機密ファイル管理・セキュリティログ監査・暗号化ミラーリング前処理・同居ビジョン警備モデル（`~8 GiB` UMA）をクラウド通信ゼロ・`Swap = 0 B` で集約運用。
+- **外出先 Mac ↔ 自宅／オフィス DGX Spark**：`100〜500` トークンごとに `~1 KB` しか往復しないため 5G/Wi-Fi でも実質遅延は `~0.1 ms/tok`。Web 玄関（Open WebUI / モニタ）は Cloudflare Zero Trust、生 TCP／API 直結には **Tailscale（WireGuard P2P・100 秒タイムアウト制限なし）** の併用を推奨します。
 
 ---
 
@@ -205,8 +235,9 @@ V6.0 ships under the **MIT License** with clean architectural hooks for high-imp
    - Currently `exact_pool` caches full `18 MiB` experts (`2,304` neurons). Switching to an `8 KiB` neuron-unit CLOCK-LRU (`135 MiB` index table for all `40×384×2304` neurons) fits **`93–100%` of all Top-256 active Exact MXFP4 neurons across the entire 552B model inside `28–30 GiB` DRAM** — lifting `Hybrid M=256` from `~4–6 tok/s` toward **`15–20 tok/s` (near-zero SSD)**!
 2. **MTP / DFlash2 / Suffix-Automaton Lookahead on the 2-bit Self-Drafter**:
    - Single-box `22.1 tok/s` is currently `T=1` LPDDR5X bandwidth-bound; verifying `2–4` lookahead tokens per 2-bit weight load via Batch-Union unlocks **`35–45 tok/s` standalone `B=1`** on 1× GB10.
-3. **`ggml-metal` Full-Graph Integration (`unit_metal_v6_h64vq_lru.mm`)**:
-   - Standalone Metal kernel (`54.8 tok/s` FFN / `160.1 GB/s` on 64 GB M1 Max, binary-compatible with CUDA `KISNH64V`) is ready to wire directly into `llama.cpp` `ggml-metal` for full E2E Mac self-drafting.
+3. **`ggml-metal` Full-Graph Integration (`unit_metal_v6_h64vq_lru.mm`) — ✅ Shipped in `V6.1.0`! (Next in `V6.5`: Expert-Contiguous NVMe Layout)**:
+   - `V6.1.0` wired `GGML_OP_UNIT_MOE` directly into `ggml-metal` + `llama-server` (`5.70 GiB` Spine-Only GGUF + Remote Engram) achieving `6.14` agg dec / `7.70` JP / `8.78` peak tok/s (`5/5 PASS`) natively on **64 GB M1 Max**.
+   - Next Metal speedup (`V6.5`): switching `ds41_h64vq_L%02d.bin` from slice-major (9 `F_NOCACHE` `pread`s/miss `~3.0 ms`) to expert-contiguous (1 `pread`/miss `~1.3 ms`) + reducing per-layer `MTLCommandBuffer` syncs to lift 64 GB Mac E2E toward `12–18+ tok/s`!
 4. **Inline Speculative IME Streaming UI (UI-Integrated Speculative Decoding)**:
    - Brings Japanese IME-style inline composition to **Remote Mac (2-bit / 1.5-bit local draft) ↔ Home DGX Spark (Exact-MXFP4 backend over Tailscale)**:
      - **Unconfirmed span (underlined)**: local Mac streams immediately at **0 ms network TTFT**.

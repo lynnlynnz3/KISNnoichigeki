@@ -53,8 +53,8 @@ flowchart LR
 | **`pure_h64vq`** *(既定・常用)* | **1 台完結で速く静かに常用**（日常チャット・コード・要約） | **1× GB10 (`1.5875 BPW` Full-RAM, `n_ctx=4096`): `22.12` dec / `16.44` Std-16 E2E / `22.68` pk tok/s**（Std-16 `16/16`, MoE SSD ゼロ, [生 JSON](results/v6_gb10_fullram_22tps_std16.json)）。`n_ctx=65536` `76G` LRU で実入力 **`4.5K / 18.3K / 36.7K / 61.2K` Needle `4/4 PASS`**（`48.91–83.55` prefill / `4.82–9.66` dec tok/s, `Swap=0 B`, [生 JSON](results/v6_gb10_kv_rollback_and_filled64k.json)） |
 | **`hybrid_m256`** *(高効率・高精度)* | **NVMe 読込を 9 割削減しつつ E2E 高速化＆高精度維持**（活性上位 256 ニューロンを 4-bit Exact MXFP4 置換） | **`SM_121a` TC=1: `3.64` gen / `2.70` E2E (`+22.2%` vs Exact AR, `17.9 GiB` = `-88.6%` NVMe)** · **FP32 TC=0: `4.70` gen / `3.49` E2E (`+63.8%` vs Exact AR, `14.2 GiB` = `-90.8%` NVMe)** |
 | **`strict_lossless`** *(厳密検証)* | **元の 4-bit MXFP4 重みによる厳密 Top-1 検証**（`Exact-weight` + `Strict greedy`） | `SM_121a` TC=1 (Near-Exact, `cos=0.999105`): `3.25` gen (`4.94` pk) / `2.11` E2E · FP32 Scalar TC=0: `2.19` gen / `1.41` E2E（`2/3` 問で `182/182` bit-exact） |
-| **`external_drafter`** *(2 台最速)* | **手元に Mac (MLX) 等の別機があり最高速を出したい** | **Cold `13.4` (`19.9` pk) / Warm `36.5` (`40.4` pk) tok/s E2E**（552B 検証最大 `236.9 tok/s`, 1GbE LAN OK） |
-| **`metal_mac_drafter`** *(外出先 Mac＋自宅 Spark)* | **外出先の 64 GB Mac で自己ドラフト＋自宅 GB10 で遠隔検算** | **M1 Max 64 GB 実測：552B 2-bit 全40層 `18.2 ms` (`54.8 tok/s` FFN / `160.1 GB/s`, 95%-hit NVMe `22.8 tok/s`), 560B `15.6 ms` (`64.3 tok/s` FFN)**（M1 Pro 16 GB でも `34.6 ms` / `28.9 tok/s` FFN）、**Tailscale 推奨**（Web 公開は Cloudflare Zero Trust 併用） |
+| **`external_drafter`** *(2 台最速)* | **手元に Mac (MLX) 等のエッジ端末があり、DGX Spark の Authoritative 552B MXFP4 へ問い合わせる** | **Warm `35.4` agg (`36.5` avg / `40.4` pk) tok/s E2E**（`4/4` 正解、552B 検証最大 `236.9 tok/s`, 1GbE LAN OK, [生 JSON](results/v6_m1max_gb10_link_bench.json)） |
+| **`metal_mac_drafter`** *(🆕 V6.1 64 GB Mac 552B E2E)* | **64 GB Apple Silicon 単体で 552B をネイティブ推論、または Authoritative GB10 と同一頭脳リンク** | **M1 Max 64 GB 全モデル 552B E2E：`5/5 PASS`・Warm `6.14` agg dec (`5.42` E2E, `jp 7.70`, `pk 8.78`)・起動 `4.6–7.2 s`**（[生 JSON](results/v61_metal_ds41_e2e_34g_bench.json)）。GB10 連携時は Warm `4.22` agg / `5.60` pk・`4/4` 0-wrinkle・検証ピーク **`267.4 tok/s`**（[生 JSON](results/v61_same_brain_mac_metal_gb10_link.json)） |
 
 ### V6 の 6 つの柱
 1. **モデル非依存バイナリ（Model-Agnostic）**：`KISNH64V` バイナリヘッダから `n_experts, n_ff, n_embd, group_size, mode` を自動読取。再コンパイルなしで 552B DeepSeek と 560B LingSante の両方を同一バイナリで実行します。
@@ -86,9 +86,12 @@ flowchart LR
 | 2 | `convert_h64vq_v6.py` | 任意の 8 KiB MXFP4 パックから `KISNH64V` 2-bit パックを生成（`--quiet` 静音モード付き） |
 | 3 | `serve_h64vq_pack_v6.py` | （任意）別マシンの RAM/NVMe から 100GbE / LAN 経由で Expert をオンデマンド配信 |
 | 4 | `unit_gpu_v6_h64vq_lru.cu` | V6 中核 CUDA エンジン（GB10 UMA / RTX 3090–5090 PCIe・2-Bank 転送・頻度フィルタ付き Exact キャッシュ） |
-| 5 | `unit_metal_v6_h64vq_lru.mm` | V6 Apple Silicon Metal エンジン（`MTLResourceStorageModeShared` ゼロコピー UMA・`KISNH64V` 完全互換） |
-| 6 | `kisn_v6_self_crossword.cpp` | 単一プロセス Self-Crossword / Strict Lossless 検証ドライバ（既定 `64K` ctx・全ラウンド保存） |
-| 7 | `plot_v6_speedup_charts.py` / `plot_v6_ecosystem_comparison.py` | 実測 JSON のみから SVG / PNG グラフを描画（推測値・補間値ゼロ） |
+| 5 | `unit_metal_v6_h64vq_lru.mm` | V6.1 Apple Silicon Metal エンジン（単体自己検証＋`ggml-metal` 全モデル E2E `GGML_OP_UNIT_MOE` 統合・`F_NOCACHE` 8並列 NVMe CLOCK-LRU） |
+| 6 | `extract_ds41_spine_gguf.py` | **🆕 V6.1** 44 分割 335 GiB GGUF から `5.70 GiB` の Spine 専用単一 GGUF と SHA-256 指紋付き Engram マニフェストを無劣化抽出 |
+| 7 | `serve_engram_rows_v6.py` | **🆕 V6.1** GB10 側 SSD から 84 B/行の Engram テーブルを TCP 並列 `pread` 配信（常駐 RAM `< 15 MiB`・GPU 非使用） |
+| 8 | `patch_v61_metal_e2e.py` | **🆕 V6.1** `ggml-metal`・`llama-graph.cpp`・`deepseek41.cpp` へ Metal E2E＋リモート Engram＋Spine 専用読込を冪等適用 |
+| 9 | `kisn_v6_self_crossword.cpp` | 単一プロセス Self-Crossword / Strict Lossless 検証ドライバ（既定 `64K` ctx・全ラウンド保存・KV ロールバック自己検証付） |
+| 10 | `plot_v6_ecosystem_comparison.py` | 実測 JSON のみから SVG / PNG グラフを描画（推測値・補間値ゼロ） |
 
 ---
 
@@ -102,6 +105,26 @@ LLAMA_UNIT_GPU_H64_VQ_DIR=/path/to/h64vq-pack ./test_v6_standalone 4
 clang++ -std=c++17 -O3 -Wall -Wextra -DKISN_V6_METAL_STANDALONE_TEST \
   -framework Foundation -framework Metal \
   unit_metal_v6_h64vq_lru.mm -o ./test_v6_metal_lru && ./test_v6_metal_lru --json metal_bench.json
+
+# 1c) V6.1 Apple Silicon 64 GB 全モデル 552B E2E 構築手順（DGX Spark + Mac）
+#   [GB10 側] 5.70 GiB Spine 専用 GGUF 抽出 & Zero-RAM Engram 行サーバ起動（< 15 MiB RAM・GPU 非使用）
+python3 extract_ds41_spine_gguf.py --src-dir /path/to/ds41-44shards --out-gguf ds41_spine_only.gguf --out-manifest ds41_engram_manifest.json
+python3 serve_engram_rows_v6.py --manifest ds41_engram_manifest.json --host 0.0.0.0 --port 19897
+
+#   [Mac 側] ggml-metal へ V6.1 パッチ適用 → ビルド → OpenAI 互換 llama-server 起動（4.6–7.2 s 起動！）
+python3 patch_v61_metal_e2e.py --llama-src ./llama.cpp --metal-src ./unit_metal_v6_h64vq_lru.mm
+cmake -S ./llama.cpp -B ./build-v61-metal -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+cmake --build ./build-v61-metal --target llama-server -j
+LLAMA_SPINE_ONLY_LAZY=1 LLAMA_UNIT_GPU=1 LLAMA_UNIT_GPU_PREFILL=1 LLAMA_UNIT_GPU_OVERLAP_SHEXP=0 \
+  LLAMA_UNIT_GPU_H64_VQ_DIR=./h64vq-ds41 LLAMA_UNIT_GPU_H64_RAM_GB=34 \
+  LLAMA_ENGRAM_DIRECT=1 LLAMA_ENGRAM_CACHE_MB=256 LLAMA_ENGRAM_REMOTE_HOST=<GB10_LAN_OR_TAILSCALE_IP>:19897 \
+  ./build-v61-metal/bin/llama-server -m ./ds41_spine_only.gguf -c 4096 -ngl 99 --port 18409 --reasoning off --no-cache-prompt -np 1
+
+#   ※ macOS Sequoia 運用注意 (Local Network Privacy):
+#     SSH 経由で `nohup ... &` により切り離した未署名 `llama-server` は、親 SSH 終了後に macOS により
+#     LAN ソケット権限が失効して `errno=65 (No route to host)` になる場合があります。
+#     Mac ローカル端末 / `tmux` / `screen` 上で起動するか、`ssh -L 127.0.0.1:19897:127.0.0.1:19897` で
+#     `LLAMA_ENGRAM_REMOTE_HOST=127.0.0.1:19897` を利用してください。
 
 # 2) Swap=0 B & 温度ゲート確認
 bash ./my-kisn-v6/self_test_v6.sh

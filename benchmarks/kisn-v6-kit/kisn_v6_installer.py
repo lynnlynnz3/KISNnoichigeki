@@ -104,7 +104,7 @@ kModelCatalog: dict[str, ModelSpec] = {
         kv_mib_per_1k_f16=45.0,             # GB10 実測: 180 MiB / 4096 cells = 45.0 MiB/1K
         kv_mib_per_1k_q8=24.0,
         spine_vram_gib=5.2,                 # GB10 実測: CUDA0 model buffer = 5161.86 MiB
-        h64vq_full_gib=100.5,               # L00-L03/L39=2.0b, L04-L38=1.5b (全2.0bなら 130.5 GiB)
+        h64vq_full_gib=100.5,               # L00 & L39=2.0b, L01..L38=1.5b = 1.5875 BPW (全2.0bなら 130.5 GiB)
         h64vq_min_working_gib=36.0,
         exact_expert_mib=18.0,              # 2304 * 8 KiB = 18.0 MiB
         default_h64_mode=15,
@@ -746,8 +746,11 @@ def validate_and_build_plan(hw: HardwareProfile, prefs: InstallPreferences) -> I
         env_vars["LLAMA_ENGRAM_CACHE_MB"] = "128"
 
     if prefs.verify_mode == "metal_mac_drafter":
+        env_vars["LLAMA_SPINE_ONLY_LAZY"] = "1"
+        env_vars["LLAMA_UNIT_GPU_OVERLAP_SHEXP"] = "0"
+        env_vars["LLAMA_UNIT_GPU_H64_RAM_GB"] = f"{h64_ram_gib:.1f}"
+        env_vars["LLAMA_ENGRAM_REMOTE_HOST"] = "<your-home-dgx-spark-ip>:19897"
         env_vars["KISN_HOME_VERIFIER_URL"] = prefs.external_drafter_url or "https://<your-home-dgx-spark-endpoint>/v1"
-        env_vars["LLAMA_UNIT_GPU_METAL_LRU_GB"] = f"{h64_ram_gib:.1f}"
     elif prefs.verify_mode == "external_drafter":
         env_vars["KISN_EXTERNAL_DRAFTER_URL"] = prefs.external_drafter_url or "http://<mac-or-edge-ip>:8080/v1"
         env_vars["LLAMA_UNIT_GPU_CACHE_GB"] = f"{exact_cache_gib:.1f}"

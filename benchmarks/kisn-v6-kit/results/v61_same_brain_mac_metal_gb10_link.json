@@ -1,0 +1,143 @@
+{
+  "benchmark": "kisn_v6_1_same_brain_mac_metal_gb10_link",
+  "link": "Apple M1 Max 64 GB (Metal Same-Brain DS41 552B 1.59-bit) <-> DGX Spark GB10 (DeepSeek-V4.1 552B R862 Full-TC PTX)",
+  "cold_summary": {
+    "total_tokens": 677,
+    "total_wall_s": 353.241,
+    "true_agg_e2e_tps": 1.92,
+    "avg_e2e_tps": 2.29,
+    "peak_e2e_tps": 3.23,
+    "avg_valid_pct": 90.7,
+    "min_valid_pct": 80.9,
+    "zero_wrinkle_count": 2,
+    "total_count": 4,
+    "avg_verify_total_tps": 111.67,
+    "peak_verify_total_tps": 237.9
+  },
+  "warm_summary": {
+    "total_tokens": 677,
+    "total_wall_s": 160.403,
+    "true_agg_e2e_tps": 4.22,
+    "avg_e2e_tps": 4.2,
+    "peak_e2e_tps": 5.6,
+    "avg_valid_pct": 90.53,
+    "min_valid_pct": 80.2,
+    "zero_wrinkle_count": 4,
+    "total_count": 4,
+    "avg_verify_total_tps": 157.75,
+    "peak_verify_total_tps": 267.4
+  },
+  "mem_after": {
+    "mem_avail_gib": 26.32,
+    "swap_used_kib": 0,
+    "gpu_temp_power": "41, 16.25 W"
+  },
+  "cold_runs": {
+    "jp_arithmetic": {
+      "prompt": "ある店ではリンゴを1個120円、ミカンを1個80円で売っています。リンゴとミカンを合わせて15個買い、合計金額は1480円でした。リンゴとミカンをそれぞれ何個買ったか、式と答えを簡潔に日本語で答えてください。",
+      "completion_tokens": 256,
+      "wall_s": 160.457,
+      "e2e_tok_per_s": 1.6,
+      "passes": 2,
+      "verify_s": 1.4,
+      "verify_draft_tps": 182.9,
+      "verify_total_tps": 237.9,
+      "valid_pct": 89.8,
+      "patch_note": "patched: `15`→`12` (m=4.4",
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 256 tok` (`1.40s` 510B verify: **`182.9` draft / `237.9` total tok/s** | **E2E `1.6 tok/s`** (`160.4s`) | `89.8%` valid | patched: `15`→`12` (m=4.4))\n\nリンゴをx個、ミカンをy個買ったとする。\n\n個数の式：x + y = 15\n金額の式：120x + 80y = 1480\n\n金額の式を80で割ると：15x + y = 18.5 → 両辺×2で 30x + 2y = 37 …①\n個数の式×2：2x + 2y = 30 …②\n①－②：28x = 7 → x = 0.25（個数は整数なので矛盾）\n\nよって連立方程式は整数解を持たず、条件を満たす買い方は存在しない。\n\n（確認：リンゴ15個なら1800円、ミカン15個なら1200円。混ぜても金額は80円単位で動くため、1480円は80で割り切れる：1480÷80=18.5。リンゴ1個で+40円（120－80）なので、ミカン18.5個分に相当する金額からリンゴ個数分を引くと、リンゴ個数=18.5－ミカン個数。個数合計15"
+    },
+    "python_algo": {
+      "prompt": "Write a concise Python function `merge_intervals(intervals)` that merges overlapping closed intervals `[start, end]` and returns them sorted. Include one short doctest example.",
+      "completion_tokens": 151,
+      "wall_s": 103.15,
+      "e2e_tok_per_s": 1.46,
+      "passes": 2,
+      "verify_s": 1.69,
+      "verify_draft_tps": 89.6,
+      "verify_total_tps": 115.7,
+      "valid_pct": 96.7,
+      "patch_note": "patched: `8`→`5` (m=3.7",
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `2-pass 151 tok` (`1.69s` 510B verify: **`89.6` draft / `115.7` total tok/s** | **E2E `1.5 tok/s`** (`103.1s`) | `96.7%` valid | patched: `8`→`5` (m=3.7))\n\ndef merge_intervals(intervals):\n    \"\"\"Merge overlapping closed [start, end] intervals into sorted disjoint ones.\n\n    >>> merge_intervals([[1, 3], [2, 6], [5, 10]])\n    [[1, 6], [5, 10]]\n    \"\"\"\n    if not intervals:\n        return []\n    intervals = sorted(intervals, key=lambda x: x[0])\n    merged = [list(intervals[0])]\n    for start, end in intervals[1:]:\n        if start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)\n        else:\n            merged.append([start, end])\n    return merged"
+    },
+    "math_proof": {
+      "prompt": "Prove concisely that for every positive integer n, n^3 - n is divisible by 6.",
+      "completion_tokens": 108,
+      "wall_s": 33.404,
+      "e2e_tok_per_s": 3.23,
+      "passes": 1,
+      "verify_s": 2.64,
+      "verify_draft_tps": 40.9,
+      "verify_total_tps": 51.6,
+      "valid_pct": 95.4,
+      "patch_note": "0 wrinkles",
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 108 tok` (`2.64s` 510B verify: **`40.9` draft / `51.6` total tok/s** | **E2E `3.2 tok/s`** (`33.4s`) | `95.4%` valid | 0 wrinkles)\n\nFor any integer n, n³ − n = n(n−1)(n+1), a product of three consecutive integers.\n\nAmong any three consecutive integers:\n- one is divisible by 3, so the product is divisible by 3;\n- at least one is even, so the product is divisible by 2.\n\nThus the product is divisible by both 2 and 3, hence by 6 (since 2 and 3 are coprime, lcm = 6). This holds for every positive integer n. ∎"
+    },
+    "systems_explain": {
+      "prompt": "Explain in 5 concise bullet points why Batch-Union weight reuse turns sparse MoE verification from memory-bandwidth-bound into compute-bound.",
+      "completion_tokens": 162,
+      "wall_s": 56.23,
+      "e2e_tok_per_s": 2.88,
+      "passes": 1,
+      "verify_s": 4.7,
+      "verify_draft_tps": 34.5,
+      "verify_total_tps": 41.5,
+      "valid_pct": 80.9,
+      "patch_note": "0 wrinkles",
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 162 tok` (`4.70s` 510B verify: **`34.5` draft / `41.5` total tok/s** | **E2E `2.9 tok/s`** (`56.2s`) | `80.9%` valid | 0 wrinkles)\n\n- **Shared weights amortize memory traffic:** Batch-Union reuses one expert weight set across many tokens, so the per-token weight-load cost collapses and memory bandwidth stops dominating.\n- **Compute per token rises:** Each token now performs more arithmetic against the same resident weights, shifting the bottleneck toward arithmetic throughput rather than weight fetch.\n- **Sparse routing becomes denser in time:** Multiple tokens' expert selections are processed together, turning scattered single-token expert calls into sustained compute work on reused weights.\n- **Memory-bound ceiling is removed:** The prior limit from repeatedly streaming distinct expert weights per token is replaced by a compute ceiling from arithmetic intensity.\n- **Verification cost model flips:** Time is now governed by arithmetic operations (compute-bound) instead of weight bytes moved (memory-bandwidth-bound)."
+    }
+  },
+  "warm_runs": {
+    "jp_arithmetic": {
+      "prompt": "ある店ではリンゴを1個120円、ミカンを1個80円で売っています。リンゴとミカンを合わせて15個買い、合計金額は1480円でした。リンゴとミカンをそれぞれ何個買ったか、式と答えを簡潔に日本語で答えてください。",
+      "completion_tokens": 256,
+      "wall_s": 45.711,
+      "e2e_tok_per_s": 5.6,
+      "passes": 1,
+      "verify_s": 1.25,
+      "verify_draft_tps": 205.5,
+      "verify_total_tps": 267.4,
+      "valid_pct": 92.2,
+      "patch_note": "0 wrinkles",
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 256 tok` (`1.25s` 510B verify: **`205.5` draft / `267.4` total tok/s** | **E2E `5.6 tok/s`** (`45.7s`) | `92.2%` valid | 0 wrinkles)\n\nリンゴをx個、ミカンをy個買ったとする。\n\n個数の式：x + y = 15\n金額の式：120x + 80y = 1480\n\n金額の式を80で割ると：15x + y = 18.5 → 両辺×2で 30x + 2y = 37 …①\n個数の式×2：2x + 2y = 30 …②\n①－②：28x = 7 → x = 0.25（個数は整数なので矛盾）\n\nよって連立方程式は整数解を持たず、条件を満たす買い方は存在しない。\n\n（確認：リンゴ15個なら1800円、ミカン15個なら1200円。混ぜても金額は80円単位で動くため、1480円は80で割り切れる：1480÷80=18.5。リンゴ1個で+40円（120－80）なので、ミカン18.5個分に相当する金額からリンゴ個数分を引くと、リンゴ個数=18.5－ミカン個数。個数合計15"
+    },
+    "python_algo": {
+      "prompt": "Write a concise Python function `merge_intervals(intervals)` that merges overlapping closed intervals `[start, end]` and returns them sorted. Include one short doctest example.",
+      "completion_tokens": 151,
+      "wall_s": 46.438,
+      "e2e_tok_per_s": 3.25,
+      "passes": 1,
+      "verify_s": 1.71,
+      "verify_draft_tps": 88.4,
+      "verify_total_tps": 114.2,
+      "valid_pct": 98.0,
+      "patch_note": "0 wrinkles",
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 151 tok` (`1.71s` 510B verify: **`88.4` draft / `114.2` total tok/s** | **E2E `3.3 tok/s`** (`46.4s`) | `98.0%` valid | 0 wrinkles)\n\ndef merge_intervals(intervals):\n    \"\"\"Merge overlapping closed [start, end] intervals into sorted disjoint ones.\n\n    >>> merge_intervals([[1, 3], [2, 6], [8, 10]])\n    [[1, 6], [8, 10]]\n    \"\"\"\n    if not intervals:\n        return []\n    intervals = sorted(intervals, key=lambda x: x[0])\n    merged = [list(intervals[0])]\n    for start, end in intervals[1:]:\n        if start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)\n        else:\n            merged.append([start, end])\n    return merged"
+    },
+    "math_proof": {
+      "prompt": "Prove concisely that for every positive integer n, n^3 - n is divisible by 6.",
+      "completion_tokens": 108,
+      "wall_s": 34.847,
+      "e2e_tok_per_s": 3.1,
+      "passes": 1,
+      "verify_s": 0.78,
+      "verify_draft_tps": 138.1,
+      "verify_total_tps": 173.9,
+      "valid_pct": 91.7,
+      "patch_note": "0 wrinkles",
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 108 tok` (`0.78s` 510B verify: **`138.1` draft / `173.9` total tok/s** | **E2E `3.1 tok/s`** (`34.8s`) | `91.7%` valid | 0 wrinkles)\n\nFor any integer n, n³ − n = n(n−1)(n+1), a product of three consecutive integers.\n\nAmong any three consecutive integers:\n- one is divisible by 3, so the product is divisible by 3;\n- at least one is even, so the product is divisible by 2.\n\nThus the product is divisible by both 2 and 3, hence by 6 (since 2 and 3 are coprime, lcm = 6). This holds for every positive integer n. ∎"
+    },
+    "systems_explain": {
+      "prompt": "Explain in 5 concise bullet points why Batch-Union weight reuse turns sparse MoE verification from memory-bandwidth-bound into compute-bound.",
+      "completion_tokens": 162,
+      "wall_s": 33.407,
+      "e2e_tok_per_s": 4.85,
+      "passes": 1,
+      "verify_s": 2.58,
+      "verify_draft_tps": 62.7,
+      "verify_total_tps": 75.5,
+      "valid_pct": 80.2,
+      "patch_note": "0 wrinkles",
+      "full_text": "> **[KISN V5 Standalone 1× GB10 | 510B DS41]** `1-pass 162 tok` (`2.58s` 510B verify: **`62.7` draft / `75.5` total tok/s** | **E2E `4.8 tok/s`** (`33.4s`) | `80.2%` valid | 0 wrinkles)\n\n- **Shared weights amortize memory traffic:** Batch-Union reuses one expert weight set across many tokens, so the per-token weight-load cost collapses and memory bandwidth stops dominating.\n- **Compute per token rises:** Each token now performs more arithmetic against the same resident weights, shifting the bottleneck toward arithmetic throughput rather than weight fetch.\n- **Sparse routing becomes denser in time:** Multiple tokens' expert selections are processed together, turning scattered single-token expert calls into sustained compute work on reused weights.\n- **Memory-bound ceiling is removed:** The prior limit from repeatedly streaming distinct expert weights per token is replaced by a compute ceiling from arithmetic intensity.\n- **Verification cost model flips:** Time is now governed by arithmetic operations (compute-bound) instead of weight bytes moved (memory-bandwidth-bound)."
+    }
+  }
+}
