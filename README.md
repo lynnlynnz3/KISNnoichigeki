@@ -7,6 +7,8 @@
 
 > **[🆕 V6.5.1 Full Report, Honest STBLarge Comparison & Live Shrink Proof](docs/V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md)** &nbsp;|&nbsp; **[🧪 Dual DGX Spark Testbed (`alpha code — untested`) & `streamd` RFC](docs/DUAL_DGX_SPARK_TWIN_TESTBED.md)** &nbsp;|&nbsp; **[V6.1 Report & 64 GB Apple Metal 552B E2E](docs/versions/V6_UNIVERSAL_SELF_DRAFTER_AND_INSTALL_KIT.md)** &nbsp;|&nbsp; **[🩺 LingSante かんたん導入ガイド（初心者向け）](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md)** &nbsp;|&nbsp; **[🩺 LingSante 560B Architecture & Install](docs/LINGSANTE_560B_MULTIMODAL_ARCHITECTURE_AND_INSTALL.md)** &nbsp;|&nbsp; **[📦 V6 Install Kit (`kisn-v6-kit/`)](benchmarks/kisn-v6-kit/README.md)** &nbsp;|&nbsp; **[📄 2.78T Paper](paper/KISNnoichigeki_v4_2.78T_Paper.md)**
 
+![KISNnoichigeki V6.5.1 Single Gen4 DGX Spark Comparison & Live Zero-Swap Shrink Proof](docs/KISNnoichigeki_V651_Single_Spark_Comparison.png)
+
 ### `V6.5.1` Official 6-Prompt Single Gen4 DGX Spark Summary (`Swap = 0 KiB`)
 
 | Arm (`1× Gen4 GB10`, 552B `DeepSeek-V4.1`, Warm Pass 2, `max_tokens=256`) | **6-Prompt Agg Dec** | **Peak Dec** | **True E2E** | LRU Evictions | Raw JSON & Notes |
@@ -23,7 +25,12 @@
 
 ---
 
+<details>
+<summary><b>📊 Sealed V6.1 Cross-System B=1 Comparison Chart (click to expand)</b></summary>
+
 ![552B-560B Frontier MoE Single-User B=1 Comparison — KISNnoichigeki V6.1 vs Community](docs/KISNnoichigeki_V61_Cross_System_B1_Comparison.png)
+
+</details>
 
 ## V6.1 on 1× DGX Spark (`128 GB GB10`) & `64 GB` Apple M1 Max (`B=1` Single-User)
 

@@ -3,6 +3,8 @@
 > **Pure MIT Patches & Scripts Only (No Model Weights / No Traces Distributed)**
 > Every addition in `V6.5.1` is shipped strictly as **open-source MIT patches and reproducible scripts**. No upstream model weights, distilled GGUFs, or hidden-state trace dumps are distributed in this repository.
 
+![KISNnoichigeki V6.5.1 Single Gen4 DGX Spark Comparison & Live Zero-Swap Shrink Proof](KISNnoichigeki_V651_Single_Spark_Comparison.png)
+
 ---
 
 ## 1. What Is New in `V6.5.1`
