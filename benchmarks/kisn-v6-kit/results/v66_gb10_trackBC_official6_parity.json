@@ -1,0 +1,869 @@
+{
+  "timestamp_unix": 1797082749.2215734,
+  "max_tokens": 256,
+  "arms": {
+    "trackB_v66_m256_ar": {
+      "arm_name": "trackB_v66_m256_ar",
+      "env_overrides": {
+        "LLAMA_UNIT_GPU_H64_DYNAMIC_RAM": "1",
+        "LLAMA_UNIT_GPU_H64_RAM_GB": "52.0",
+        "LLAMA_UNIT_GPU_H64_MIN_FREE_GB": "6.0",
+        "LLAMA_UNIT_GPU_H64_GROW_FREE_GB": "8.0",
+        "LLAMA_UNIT_GPU_H64_SPEC_PRIORITY": "1",
+        "LLAMA_UNIT_GPU_EXACT_CACHE_GB": "0",
+        "LLAMA_UNIT_GPU_EXACT_UNIT_CACHE_GB": "16",
+        "LLAMA_UNIT_GPU_RESIDUAL_M": "256",
+        "LLAMA_KISN_EXACT_T1_MATCH": "1"
+      },
+      "dspark_gguf": null,
+      "n_max": 0,
+      "p_min": 0.0,
+      "passes": [
+        {
+          "pass": 1,
+          "total_tokens": 1051,
+          "total_wall_s": 347.499,
+          "agg_dec_tps": 3.528,
+          "agg_e2e_tps": 3.024,
+          "agg_acc_pct": 0.0,
+          "total_nvme_mib": 200808.07,
+          "min_avail_gib": 7.56,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 181,
+              "hit_eog": true,
+              "wall_seconds": 65.311,
+              "dec_tps": 3.655,
+              "e2e_tps": 2.771,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 28910.2,
+              "avail_gib": 43.98,
+              "swap_kib": 0,
+              "content": "リンゴの個数を \\(x\\) 個、ミカンの個数を \\(y\\) 個とします。\n\n1. 個数の式  \n\\[\nx + y = 15\n\\]\n\n2. 金額の式  \n\\[\n120x + 80y = 1480\n\\]\n\n①より \\(y = 15 - x\\) を②に代入します。\n\n\\[\n120x + 80(15 - x) = 1480\n\\]\n\\[\n120x + 1200 - 80x = 1480\n\\]\n\\[\n40x = 280\n\\]\n\\[\nx = 7\n\\]\n\nよってリンゴは 7 個。  \nミカンは \\(15 - 7 = 8\\) 個。\n\n**答え：リンゴ 7 個、ミカン 8 個**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 230,
+              "hit_eog": true,
+              "wall_seconds": 127.34,
+              "dec_tps": 1.93,
+              "e2e_tps": 1.806,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 51911.76,
+              "avail_gib": 16.92,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n    i = 5\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += 6\n    return True\n```\n\n**Explanation:** All primes greater than 3 are of the form 6k±1, so after handling 2 and 3, we test only candidates `i` and `i+2` (i.e., 5, 7, 11, 13, …), skipping multiples of 2 and 3. The loop runs while `i*i <= n`, so it performs about `√n / 3` iterations.\n\n**Time complexity:** O(√n) — specifically ~n^(1/2)/3 trial divisions. Space is O(1)."
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 184,
+              "hit_eog": true,
+              "wall_seconds": 59.622,
+              "dec_tps": 3.513,
+              "e2e_tps": 3.086,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 34469.77,
+              "avail_gib": 11.07,
+              "swap_kib": 0,
+              "content": "Here's a concise proof by contradiction:\n\nAssume √2 is rational, so √2 = p/q where p and q are integers with no common factors (fraction in lowest terms), q ≠ 0.\n\nSquaring both sides: 2 = p²/q², so p² = 2q².\n\nThis means p² is even, so p must be even (since the square of an odd number is odd). Write p = 2k for some integer k.\n\nSubstituting: (2k)² = 2q² → 4k² = 2q² → 2k² = q².\n\nThis means q² is even, so q must be even.\n\nBut then both p and q are even, contradicting our assumption that p/q is in lowest terms (they share a factor of 2).\n\nTherefore, √2 cannot be rational. ∎"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 79,
+              "hit_eog": true,
+              "wall_seconds": 21.995,
+              "dec_tps": 4.77,
+              "e2e_tps": 3.592,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 18038.46,
+              "avail_gib": 8.87,
+              "swap_kib": 0,
+              "content": "Step 1: Convert time to hours.  \n2 hours 15 minutes = 2 + 15/60 = 2.25 hours.\n\nStep 2: Use speed formula:  \nSpeed = Distance ÷ Time = 180 ÷ 2.25.\n\nStep 3: Calculate:  \n180 ÷ 2.25 = 80.\n\nFinal answer: **80 km/h**."
+            },
+            {
+              "id": "en_science",
+              "n_gen": 121,
+              "hit_eog": true,
+              "wall_seconds": 29.31,
+              "dec_tps": 5.07,
+              "e2e_tps": 4.128,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 28518.78,
+              "avail_gib": 7.71,
+              "swap_kib": 0,
+              "content": "- **Lower atmospheric pressure**: At Mount Fuji's summit (~3,776 m), air pressure is roughly two-thirds of sea level, so less external pressure pushes down on the water's surface.\n- **Easier vapor formation**: With reduced pressure, water molecules need less thermal energy to overcome the pressure and escape as vapor, so boiling occurs at a lower temperature (~85–88 °C instead of 100 °C).\n- **Boiling point depends on pressure**: The boiling point is the temperature at which vapor pressure equals atmospheric pressure; lower atmospheric pressure therefore directly lowers the boiling point."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 43.92,
+              "dec_tps": 6.737,
+              "e2e_tps": 5.829,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 38959.1,
+              "avail_gib": 7.56,
+              "swap_kib": 0,
+              "content": "このパズルを論理的に解いていきましょう。\n\n**条件の整理**\n- A：「Bは嘘つきだ」\n- B：「Cは嘘つきだ」\n- C：「AとBは両方とも嘘つきだ」\n- 各人は「正直者（常に真実を言う）」か「嘘つき（常に嘘を言う）」のどちらか。\n\n---\n\n### ステップ1：仮定して矛盾を探す\n\n#### 仮定1：Aが正直者だとする\n- Aが正直 ⇒ 「Bは嘘つき」は真 ⇒ **Bは嘘つき**。\n- Bが嘘つき ⇒ Bの「Cは嘘つき」は偽 ⇒ **Cは正直者**。\n- Cが正直 ⇒ Cの「AとBは両方とも嘘つき」は真。\n  - しかしこの時点でAは正直者なので「AとBが両方とも嘘つき」は偽。\n  - よって矛盾。\n\n⇒ 仮定1は成り立たない。**Aは嘘つき**。\n\n---\n\n#### 仮定2：Aが嘘つきだとする"
+            }
+          ]
+        },
+        {
+          "pass": 2,
+          "total_tokens": 1051,
+          "total_wall_s": 206.005,
+          "agg_dec_tps": 5.9,
+          "agg_e2e_tps": 5.102,
+          "agg_acc_pct": 0.0,
+          "total_nvme_mib": 197692.86,
+          "min_avail_gib": 7.44,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 181,
+              "hit_eog": true,
+              "wall_seconds": 32.78,
+              "dec_tps": 6.566,
+              "e2e_tps": 5.522,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 26003.33,
+              "avail_gib": 7.49,
+              "swap_kib": 0,
+              "content": "リンゴの個数を \\(x\\) 個、ミカンの個数を \\(y\\) 個とします。\n\n1. 個数の式  \n\\[\nx + y = 15\n\\]\n\n2. 金額の式  \n\\[\n120x + 80y = 1480\n\\]\n\n①より \\(y = 15 - x\\) を②に代入します。\n\n\\[\n120x + 80(15 - x) = 1480\n\\]\n\\[\n120x + 1200 - 80x = 1480\n\\]\n\\[\n40x = 280\n\\]\n\\[\nx = 7\n\\]\n\nよってリンゴは 7 個。  \nミカンは \\(15 - 7 = 8\\) 個。\n\n**答え：リンゴ 7 個、ミカン 8 個**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 230,
+              "hit_eog": true,
+              "wall_seconds": 53.474,
+              "dec_tps": 4.833,
+              "e2e_tps": 4.301,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 51871.18,
+              "avail_gib": 7.47,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n    i = 5\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += 6\n    return True\n```\n\n**Explanation:** All primes greater than 3 are of the form 6k±1, so after handling 2 and 3, we test only candidates `i` and `i+2` (i.e., 5, 7, 11, 13, …), skipping multiples of 2 and 3. The loop runs while `i*i <= n`, so it performs about `√n / 3` iterations.\n\n**Time complexity:** O(√n) — specifically ~n^(1/2)/3 trial divisions. Space is O(1)."
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 184,
+              "hit_eog": true,
+              "wall_seconds": 33.67,
+              "dec_tps": 5.945,
+              "e2e_tps": 5.465,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 34430.85,
+              "avail_gib": 7.46,
+              "swap_kib": 0,
+              "content": "Here's a concise proof by contradiction:\n\nAssume √2 is rational, so √2 = p/q where p and q are integers with no common factors (fraction in lowest terms), q ≠ 0.\n\nSquaring both sides: 2 = p²/q², so p² = 2q².\n\nThis means p² is even, so p must be even (since the square of an odd number is odd). Write p = 2k for some integer k.\n\nSubstituting: (2k)² = 2q² → 4k² = 2q² → 2k² = q².\n\nThis means q² is even, so q must be even.\n\nBut then both p and q are even, contradicting our assumption that p/q is in lowest terms (they share a factor of 2).\n\nTherefore, √2 cannot be rational. ∎"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 79,
+              "hit_eog": true,
+              "wall_seconds": 16.089,
+              "dec_tps": 6.25,
+              "e2e_tps": 4.91,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 18013.29,
+              "avail_gib": 7.44,
+              "swap_kib": 0,
+              "content": "Step 1: Convert time to hours.  \n2 hours 15 minutes = 2 + 15/60 = 2.25 hours.\n\nStep 2: Use speed formula:  \nSpeed = Distance ÷ Time = 180 ÷ 2.25.\n\nStep 3: Calculate:  \n180 ÷ 2.25 = 80.\n\nFinal answer: **80 km/h**."
+            },
+            {
+              "id": "en_science",
+              "n_gen": 121,
+              "hit_eog": true,
+              "wall_seconds": 27.505,
+              "dec_tps": 5.191,
+              "e2e_tps": 4.399,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 28471.16,
+              "avail_gib": 7.5,
+              "swap_kib": 0,
+              "content": "- **Lower atmospheric pressure**: At Mount Fuji's summit (~3,776 m), air pressure is roughly two-thirds of sea level, so less external pressure pushes down on the water's surface.\n- **Easier vapor formation**: With reduced pressure, water molecules need less thermal energy to overcome the pressure and escape as vapor, so boiling occurs at a lower temperature (~85–88 °C instead of 100 °C).\n- **Boiling point depends on pressure**: The boiling point is the temperature at which vapor pressure equals atmospheric pressure; lower atmospheric pressure therefore directly lowers the boiling point."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 42.488,
+              "dec_tps": 6.897,
+              "e2e_tps": 6.025,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 38903.04,
+              "avail_gib": 7.46,
+              "swap_kib": 0,
+              "content": "このパズルを論理的に解いていきましょう。\n\n**条件の整理**\n- A：「Bは嘘つきだ」\n- B：「Cは嘘つきだ」\n- C：「AとBは両方とも嘘つきだ」\n- 各人は「正直者（常に真実を言う）」か「嘘つき（常に嘘を言う）」のどちらか。\n\n---\n\n### ステップ1：仮定して矛盾を探す\n\n#### 仮定1：Aが正直者だとする\n- Aが正直 ⇒ 「Bは嘘つき」は真 ⇒ **Bは嘘つき**。\n- Bが嘘つき ⇒ Bの「Cは嘘つき」は偽 ⇒ **Cは正直者**。\n- Cが正直 ⇒ Cの「AとBは両方とも嘘つき」は真。\n  - しかしこの時点でAは正直者なので「AとBが両方とも嘘つき」は偽。\n  - よって矛盾。\n\n⇒ 仮定1は成り立たない。**Aは嘘つき**。\n\n---\n\n#### 仮定2：Aが嘘つきだとする"
+            }
+          ]
+        }
+      ],
+      "p1_vs_p2": {
+        "exact_matches": 6,
+        "total": 6,
+        "details": {
+          "jp_arith": {
+            "exact": true,
+            "len": 283
+          },
+          "python_code": {
+            "exact": true,
+            "len": 650
+          },
+          "math_proof": {
+            "exact": true,
+            "len": 575
+          },
+          "gsm8k_word": {
+            "exact": true,
+            "len": 212
+          },
+          "en_science": {
+            "exact": true,
+            "len": 594
+          },
+          "jp_logic": {
+            "exact": true,
+            "len": 355
+          }
+        }
+      }
+    },
+    "trackC_v66_pure4bit_ar": {
+      "arm_name": "trackC_v66_pure4bit_ar",
+      "env_overrides": {
+        "LLAMA_UNIT_GPU_H64_DYNAMIC_RAM": "0",
+        "LLAMA_UNIT_GPU_H64_RAM_GB": "1.0",
+        "LLAMA_UNIT_GPU_EXACT_CACHE_GB": "48",
+        "LLAMA_UNIT_GPU_EXACT_UNIT_CACHE_GB": "0",
+        "LLAMA_UNIT_GPU_RESIDUAL_M": "-1",
+        "LLAMA_KISN_EXACT_T1_MATCH": "1"
+      },
+      "dspark_gguf": null,
+      "n_max": 0,
+      "p_min": 0.0,
+      "passes": [
+        {
+          "pass": 1,
+          "total_tokens": 1123,
+          "total_wall_s": 347.942,
+          "agg_dec_tps": 3.972,
+          "agg_e2e_tps": 3.228,
+          "agg_acc_pct": 0.0,
+          "total_nvme_mib": 926765.56,
+          "min_avail_gib": 46.16,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 186,
+              "hit_eog": true,
+              "wall_seconds": 53.199,
+              "dec_tps": 4.702,
+              "e2e_tps": 3.496,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 114539.54,
+              "avail_gib": 46.22,
+              "swap_kib": 0,
+              "content": "リンゴの個数を \\(x\\) 個、ミカンの個数を \\(y\\) 個とします。\n\n**条件より：**\n1. 合計個数：  \n\\(x + y = 15\\)\n\n2. 合計金額：  \n\\(120x + 80y = 1480\\)\n\n**解き方：**\n\n\\(y = 15 - x\\) を金額の式に代入します。\n\n\\(120x + 80(15 - x) = 1480\\)  \n\\(120x + 1200 - 80x = 1480\\)  \n\\(40x + 1200 = 1480\\)  \n\\(40x = 280\\)  \n\\(x = 7\\)\n\nよって、  \n\\(y = 15 - 7 = 8\\)\n\n**答え：**  \nリンゴ **7個**、ミカン **8個**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 85.51,
+              "dec_tps": 3.458,
+              "e2e_tps": 2.994,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 257715.47,
+              "avail_gib": 46.24,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n    i = 5\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += 6\n    return True\n```\n\n**How it works:** After handling the small cases (n < 2, n = 2 or 3, and divisibility by 2 or 3), every prime greater than 3 is of the form 6k±1. So we test divisors 5, 7, 11, 13, 17, 19, … (i.e., `i` and `i+2` for `i = 5, 11, 17, …`), stopping once `i*i > n`.\n\n**Time complexity:** O(√n). The loop runs about √n / 6 iterations, each doing O(1) work, so the total is Θ(√n"
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 255,
+              "hit_eog": true,
+              "wall_seconds": 71.941,
+              "dec_tps": 3.873,
+              "e2e_tps": 3.545,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 189675.72,
+              "avail_gib": 46.19,
+              "swap_kib": 0,
+              "content": "# Proof that √2 is irrational\n\n**Assume for contradiction** that √2 is rational. Then we can write\n\n$$\\sqrt{2} = \\frac{p}{q}$$\n\nwhere $p, q \\in \\mathbb{Z}$, $q \\neq 0$, and the fraction is in **lowest terms** (so $\\gcd(p,q) = 1$).\n\nSquaring both sides:\n\n$$2 = \\frac{p^2}{q^2} \\quad \\Longrightarrow \\quad p^2 = 2q^2.$$\n\nSo $p^2$ is even, which means $p$ is even (since the square of an odd number is odd). Write $p = 2k$ for some integer $k$. Substituting:\n\n$$(2k)^2 = 2q^2 \\quad \\Longrightarrow \\quad 4k^2 = 2q^2 \\quad \\Longrightarrow \\quad q^2 = 2k^2.$$\n\nSo $q^2$ is even, hence $q$ is even.\n\nBut then both $p$ and $q$ are even, contradicting $\\gcd(p,q) = 1$. Therefore √2 cannot be rational. $\\blacksquare$"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 51,
+              "hit_eog": true,
+              "wall_seconds": 20.99,
+              "dec_tps": 4.285,
+              "e2e_tps": 2.43,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 62743.35,
+              "avail_gib": 46.17,
+              "swap_kib": 0,
+              "content": "2 hours 15 minutes = 2 + 15/60 = 2.25 hours.  \nAverage speed = distance / time = 180 / 2.25 = 80 km/h.  \n\n**Answer: 80 km/h**"
+            },
+            {
+              "id": "en_science",
+              "n_gen": 119,
+              "hit_eog": true,
+              "wall_seconds": 45.14,
+              "dec_tps": 3.313,
+              "e2e_tps": 2.636,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 142606.19,
+              "avail_gib": 46.16,
+              "swap_kib": 0,
+              "content": "- **Lower atmospheric pressure at high altitude** — At the summit of Mount Fuji (~3,776 m), air pressure is roughly 65% of sea-level pressure, so water vapor needs less energy to overcome it.\n- **Boiling occurs when vapor pressure equals ambient pressure** — With less pressure pushing down on the surface, water reaches that balance at a lower temperature (about 88°C instead of 100°C).\n- **Result: reduced boiling point** — The lower boiling temperature means water boils sooner and food cooks more slowly at the summit than at sea level."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 71.161,
+              "dec_tps": 4.493,
+              "e2e_tps": 3.597,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 159485.29,
+              "avail_gib": 46.18,
+              "swap_kib": 0,
+              "content": "この問題を論理的に解いていきましょう。\n\n## 条件の整理\n- A：「Bは嘘つきだ」\n- B：「Cは嘘つきだ」\n- C：「AとBは両方とも嘘つきだ」\n\n嘘つきは常に嘘を言い、正直者は常に真実を言うとします。\n\n## 場合分けで検証\n\n### ケース1：Aが正直者だと仮定\n- Aの発言「Bは嘘つき」が真 → **Bは嘘つき**\n- Bは嘘つきなので、Bの発言「Cは嘘つき」は偽 → **Cは正直者**\n- Cは正直者なので、Cの発言「AとBは両方とも嘘つき」は真\n- しかし、Aは正直者と仮定しているのに「Aは嘘つき」が真になってしまう → **矛盾**\n\n### ケース2：Aが嘘つきだと仮定\n- Aの発言「Bは嘘つき」は偽 → **Bは正直者**\n- Bは正直者なので、Bの発言「Cは嘘つき」は真 → **"
+            }
+          ]
+        },
+        {
+          "pass": 2,
+          "total_tokens": 1123,
+          "total_wall_s": 345.565,
+          "agg_dec_tps": 3.996,
+          "agg_e2e_tps": 3.25,
+          "agg_acc_pct": 0.0,
+          "total_nvme_mib": 915246.66,
+          "min_avail_gib": 46.14,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 186,
+              "hit_eog": true,
+              "wall_seconds": 52.221,
+              "dec_tps": 4.767,
+              "e2e_tps": 3.562,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 104004.12,
+              "avail_gib": 46.15,
+              "swap_kib": 0,
+              "content": "リンゴの個数を \\(x\\) 個、ミカンの個数を \\(y\\) 個とします。\n\n**条件より：**\n1. 合計個数：  \n\\(x + y = 15\\)\n\n2. 合計金額：  \n\\(120x + 80y = 1480\\)\n\n**解き方：**\n\n\\(y = 15 - x\\) を金額の式に代入します。\n\n\\(120x + 80(15 - x) = 1480\\)  \n\\(120x + 1200 - 80x = 1480\\)  \n\\(40x + 1200 = 1480\\)  \n\\(40x = 280\\)  \n\\(x = 7\\)\n\nよって、  \n\\(y = 15 - 7 = 8\\)\n\n**答え：**  \nリンゴ **7個**、ミカン **8個**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 84.891,
+              "dec_tps": 3.481,
+              "e2e_tps": 3.016,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 256464.16,
+              "avail_gib": 46.18,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n    i = 5\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += 6\n    return True\n```\n\n**How it works:** After handling the small cases (n < 2, n = 2 or 3, and divisibility by 2 or 3), every prime greater than 3 is of the form 6k±1. So we test divisors 5, 7, 11, 13, 17, 19, … (i.e., `i` and `i+2` for `i = 5, 11, 17, …`), stopping once `i*i > n`.\n\n**Time complexity:** O(√n). The loop runs about √n / 6 iterations, each doing O(1) work, so the total is Θ(√n"
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 255,
+              "hit_eog": true,
+              "wall_seconds": 71.85,
+              "dec_tps": 3.878,
+              "e2e_tps": 3.549,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 189846.14,
+              "avail_gib": 46.19,
+              "swap_kib": 0,
+              "content": "# Proof that √2 is irrational\n\n**Assume for contradiction** that √2 is rational. Then we can write\n\n$$\\sqrt{2} = \\frac{p}{q}$$\n\nwhere $p, q \\in \\mathbb{Z}$, $q \\neq 0$, and the fraction is in **lowest terms** (so $\\gcd(p,q) = 1$).\n\nSquaring both sides:\n\n$$2 = \\frac{p^2}{q^2} \\quad \\Longrightarrow \\quad p^2 = 2q^2.$$\n\nSo $p^2$ is even, which means $p$ is even (since the square of an odd number is odd). Write $p = 2k$ for some integer $k$. Substituting:\n\n$$(2k)^2 = 2q^2 \\quad \\Longrightarrow \\quad 4k^2 = 2q^2 \\quad \\Longrightarrow \\quad q^2 = 2k^2.$$\n\nSo $q^2$ is even, hence $q$ is even.\n\nBut then both $p$ and $q$ are even, contradicting $\\gcd(p,q) = 1$. Therefore √2 cannot be rational. $\\blacksquare$"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 51,
+              "hit_eog": true,
+              "wall_seconds": 21.029,
+              "dec_tps": 4.288,
+              "e2e_tps": 2.425,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 62784.02,
+              "avail_gib": 46.16,
+              "swap_kib": 0,
+              "content": "2 hours 15 minutes = 2 + 15/60 = 2.25 hours.  \nAverage speed = distance / time = 180 / 2.25 = 80 km/h.  \n\n**Answer: 80 km/h**"
+            },
+            {
+              "id": "en_science",
+              "n_gen": 119,
+              "hit_eog": true,
+              "wall_seconds": 44.933,
+              "dec_tps": 3.33,
+              "e2e_tps": 2.648,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 142686.07,
+              "avail_gib": 46.17,
+              "swap_kib": 0,
+              "content": "- **Lower atmospheric pressure at high altitude** — At the summit of Mount Fuji (~3,776 m), air pressure is roughly 65% of sea-level pressure, so water vapor needs less energy to overcome it.\n- **Boiling occurs when vapor pressure equals ambient pressure** — With less pressure pushing down on the surface, water reaches that balance at a lower temperature (about 88°C instead of 100°C).\n- **Result: reduced boiling point** — The lower boiling temperature means water boils sooner and food cooks more slowly at the summit than at sea level."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 70.64,
+              "dec_tps": 4.527,
+              "e2e_tps": 3.624,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 159462.14,
+              "avail_gib": 46.14,
+              "swap_kib": 0,
+              "content": "この問題を論理的に解いていきましょう。\n\n## 条件の整理\n- A：「Bは嘘つきだ」\n- B：「Cは嘘つきだ」\n- C：「AとBは両方とも嘘つきだ」\n\n嘘つきは常に嘘を言い、正直者は常に真実を言うとします。\n\n## 場合分けで検証\n\n### ケース1：Aが正直者だと仮定\n- Aの発言「Bは嘘つき」が真 → **Bは嘘つき**\n- Bは嘘つきなので、Bの発言「Cは嘘つき」は偽 → **Cは正直者**\n- Cは正直者なので、Cの発言「AとBは両方とも嘘つき」は真\n- しかし、Aは正直者と仮定しているのに「Aは嘘つき」が真になってしまう → **矛盾**\n\n### ケース2：Aが嘘つきだと仮定\n- Aの発言「Bは嘘つき」は偽 → **Bは正直者**\n- Bは正直者なので、Bの発言「Cは嘘つき」は真 → **"
+            }
+          ]
+        }
+      ],
+      "p1_vs_p2": {
+        "exact_matches": 6,
+        "total": 6,
+        "details": {
+          "jp_arith": {
+            "exact": true,
+            "len": 319
+          },
+          "python_code": {
+            "exact": true,
+            "len": 676
+          },
+          "math_proof": {
+            "exact": true,
+            "len": 708
+          },
+          "gsm8k_word": {
+            "exact": true,
+            "len": 125
+          },
+          "en_science": {
+            "exact": true,
+            "len": 540
+          },
+          "jp_logic": {
+            "exact": true,
+            "len": 355
+          }
+        }
+      }
+    },
+    "trackC_v66_pure4bit_dspark": {
+      "arm_name": "trackC_v66_pure4bit_dspark",
+      "env_overrides": {
+        "LLAMA_UNIT_GPU_H64_DYNAMIC_RAM": "0",
+        "LLAMA_UNIT_GPU_H64_RAM_GB": "1.0",
+        "LLAMA_UNIT_GPU_EXACT_CACHE_GB": "48",
+        "LLAMA_UNIT_GPU_EXACT_UNIT_CACHE_GB": "0",
+        "LLAMA_UNIT_GPU_RESIDUAL_M": "-1",
+        "LLAMA_KISN_EXACT_T1_MATCH": "1"
+      },
+      "dspark_gguf": "dspark-v65-2bit.gguf",
+      "n_max": 5,
+      "p_min": 0.55,
+      "passes": [
+        {
+          "pass": 1,
+          "total_tokens": 1123,
+          "total_wall_s": 545.646,
+          "agg_dec_tps": 2.338,
+          "agg_e2e_tps": 2.058,
+          "agg_acc_pct": 43.95,
+          "total_nvme_mib": 1576527.85,
+          "min_avail_gib": 38.25,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 186,
+              "hit_eog": true,
+              "wall_seconds": 90.066,
+              "dec_tps": 2.461,
+              "e2e_tps": 2.065,
+              "draft_n": 292,
+              "draft_accepted": 121,
+              "acc_pct": 41.44,
+              "nvme_mib": 236911.3,
+              "avail_gib": 38.3,
+              "swap_kib": 0,
+              "content": "リンゴの個数を \\(x\\) 個、ミカンの個数を \\(y\\) 個とします。\n\n**条件より：**\n1. 合計個数：  \n\\(x + y = 15\\)\n\n2. 合計金額：  \n\\(120x + 80y = 1480\\)\n\n**解き方：**\n\n\\(y = 15 - x\\) を金額の式に代入します。\n\n\\(120x + 80(15 - x) = 1480\\)  \n\\(120x + 1200 - 80x = 1480\\)  \n\\(40x + 1200 = 1480\\)  \n\\(40x = 280\\)  \n\\(x = 7\\)\n\nよって、  \n\\(y = 15 - 7 = 8\\)\n\n**答え：**  \nリンゴ **7個**、ミカン **8個**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 117.723,
+              "dec_tps": 2.4,
+              "e2e_tps": 2.175,
+              "draft_n": 305,
+              "draft_accepted": 171,
+              "acc_pct": 56.07,
+              "nvme_mib": 389889.01,
+              "avail_gib": 38.28,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n    i = 5\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += 6\n    return True\n```\n\n**How it works:** After handling the small cases (n < 2, n = 2 or 3, and divisibility by 2 or 3), every prime greater than 3 is of the form 6k±1. So we test divisors 5, 7, 11, 13, 17, 19, … (i.e., `i` and `i+2` for `i = 5, 11, 17, …`), stopping once `i*i > n`.\n\n**Time complexity:** O(√n). The loop runs about √n / 6 iterations, each doing O(1) work, so the total is Θ(√n"
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 255,
+              "hit_eog": true,
+              "wall_seconds": 124.812,
+              "dec_tps": 2.144,
+              "e2e_tps": 2.043,
+              "draft_n": 414,
+              "draft_accepted": 165,
+              "acc_pct": 39.86,
+              "nvme_mib": 344775.48,
+              "avail_gib": 38.25,
+              "swap_kib": 0,
+              "content": "# Proof that √2 is irrational\n\n**Assume for contradiction** that √2 is rational. Then we can write\n\n$$\\sqrt{2} = \\frac{p}{q}$$\n\nwhere $p, q \\in \\mathbb{Z}$, $q \\neq 0$, and the fraction is in **lowest terms** (so $\\gcd(p,q) = 1$).\n\nSquaring both sides:\n\n$$2 = \\frac{p^2}{q^2} \\quad \\Longrightarrow \\quad p^2 = 2q^2.$$\n\nSo $p^2$ is even, which means $p$ is even (since the square of an odd number is odd). Write $p = 2k$ for some integer $k$. Substituting:\n\n$$(2k)^2 = 2q^2 \\quad \\Longrightarrow \\quad 4k^2 = 2q^2 \\quad \\Longrightarrow \\quad q^2 = 2k^2.$$\n\nSo $q^2$ is even, hence $q$ is even.\n\nBut then both $p$ and $q$ are even, contradicting $\\gcd(p,q) = 1$. Therefore √2 cannot be rational. $\\blacksquare$"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 51,
+              "hit_eog": true,
+              "wall_seconds": 28.718,
+              "dec_tps": 2.544,
+              "e2e_tps": 1.776,
+              "draft_n": 68,
+              "draft_accepted": 37,
+              "acc_pct": 54.41,
+              "nvme_mib": 91600.49,
+              "avail_gib": 38.31,
+              "swap_kib": 0,
+              "content": "2 hours 15 minutes = 2 + 15/60 = 2.25 hours.  \nAverage speed = distance / time = 180 / 2.25 = 80 km/h.  \n\n**Answer: 80 km/h**"
+            },
+            {
+              "id": "en_science",
+              "n_gen": 119,
+              "hit_eog": true,
+              "wall_seconds": 70.234,
+              "dec_tps": 1.928,
+              "e2e_tps": 1.694,
+              "draft_n": 166,
+              "draft_accepted": 57,
+              "acc_pct": 34.34,
+              "nvme_mib": 229040.21,
+              "avail_gib": 38.27,
+              "swap_kib": 0,
+              "content": "- **Lower atmospheric pressure at high altitude** — At the summit of Mount Fuji (~3,776 m), air pressure is roughly 65% of sea-level pressure, so water vapor needs less energy to overcome it.\n- **Boiling occurs when vapor pressure equals ambient pressure** — With less pressure pushing down on the surface, water reaches that balance at a lower temperature (about 88°C instead of 100°C).\n- **Result: reduced boiling point** — The lower boiling temperature means water boils sooner and food cooks more slowly at the summit than at sea level."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 114.094,
+              "dec_tps": 2.559,
+              "e2e_tps": 2.244,
+              "draft_n": 384,
+              "draft_accepted": 165,
+              "acc_pct": 42.97,
+              "nvme_mib": 284311.36,
+              "avail_gib": 38.26,
+              "swap_kib": 0,
+              "content": "この問題を論理的に解いていきましょう。\n\n## 条件の整理\n- A：「Bは嘘つきだ」\n- B：「Cは嘘つきだ」\n- C：「AとBは両方とも嘘つきだ」\n\n嘘つきは常に嘘を言い、正直者は常に真実を言うとします。\n\n## 場合分けで検証\n\n### ケース1：Aが正直者だと仮定\n- Aの発言「Bは嘘つき」が真 → **Bは嘘つき**\n- Bは嘘つきなので、Bの発言「Cは嘘つき」は偽 → **Cは正直者**\n- Cは正直者なので、Cの発言「AとBは両方とも嘘つき」は真\n- しかし、Aは正直者と仮定しているのに「Aは嘘つき」が真になってしまう → **矛盾**\n\n### ケース2：Aが嘘つきだと仮定\n- Aの発言「Bは嘘つき」は偽 → **Bは正直者**\n- Bは正直者なので、Bの発言「Cは嘘つき」は真 → **"
+            }
+          ]
+        },
+        {
+          "pass": 2,
+          "total_tokens": 1123,
+          "total_wall_s": 540.756,
+          "agg_dec_tps": 2.353,
+          "agg_e2e_tps": 2.077,
+          "agg_acc_pct": 43.95,
+          "total_nvme_mib": 1554051.46,
+          "min_avail_gib": 38.23,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 186,
+              "hit_eog": true,
+              "wall_seconds": 86.843,
+              "dec_tps": 2.517,
+              "e2e_tps": 2.142,
+              "draft_n": 292,
+              "draft_accepted": 121,
+              "acc_pct": 41.44,
+              "nvme_mib": 213480.67,
+              "avail_gib": 38.23,
+              "swap_kib": 0,
+              "content": "リンゴの個数を \\(x\\) 個、ミカンの個数を \\(y\\) 個とします。\n\n**条件より：**\n1. 合計個数：  \n\\(x + y = 15\\)\n\n2. 合計金額：  \n\\(120x + 80y = 1480\\)\n\n**解き方：**\n\n\\(y = 15 - x\\) を金額の式に代入します。\n\n\\(120x + 80(15 - x) = 1480\\)  \n\\(120x + 1200 - 80x = 1480\\)  \n\\(40x + 1200 = 1480\\)  \n\\(40x = 280\\)  \n\\(x = 7\\)\n\nよって、  \n\\(y = 15 - 7 = 8\\)\n\n**答え：**  \nリンゴ **7個**、ミカン **8個**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 117.262,
+              "dec_tps": 2.408,
+              "e2e_tps": 2.183,
+              "draft_n": 305,
+              "draft_accepted": 171,
+              "acc_pct": 56.07,
+              "nvme_mib": 389718.65,
+              "avail_gib": 38.25,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n    i = 5\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += 6\n    return True\n```\n\n**How it works:** After handling the small cases (n < 2, n = 2 or 3, and divisibility by 2 or 3), every prime greater than 3 is of the form 6k±1. So we test divisors 5, 7, 11, 13, 17, 19, … (i.e., `i` and `i+2` for `i = 5, 11, 17, …`), stopping once `i*i > n`.\n\n**Time complexity:** O(√n). The loop runs about √n / 6 iterations, each doing O(1) work, so the total is Θ(√n"
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 255,
+              "hit_eog": true,
+              "wall_seconds": 124.482,
+              "dec_tps": 2.15,
+              "e2e_tps": 2.048,
+              "draft_n": 414,
+              "draft_accepted": 165,
+              "acc_pct": 39.86,
+              "nvme_mib": 345204.76,
+              "avail_gib": 38.23,
+              "swap_kib": 0,
+              "content": "# Proof that √2 is irrational\n\n**Assume for contradiction** that √2 is rational. Then we can write\n\n$$\\sqrt{2} = \\frac{p}{q}$$\n\nwhere $p, q \\in \\mathbb{Z}$, $q \\neq 0$, and the fraction is in **lowest terms** (so $\\gcd(p,q) = 1$).\n\nSquaring both sides:\n\n$$2 = \\frac{p^2}{q^2} \\quad \\Longrightarrow \\quad p^2 = 2q^2.$$\n\nSo $p^2$ is even, which means $p$ is even (since the square of an odd number is odd). Write $p = 2k$ for some integer $k$. Substituting:\n\n$$(2k)^2 = 2q^2 \\quad \\Longrightarrow \\quad 4k^2 = 2q^2 \\quad \\Longrightarrow \\quad q^2 = 2k^2.$$\n\nSo $q^2$ is even, hence $q$ is even.\n\nBut then both $p$ and $q$ are even, contradicting $\\gcd(p,q) = 1$. Therefore √2 cannot be rational. $\\blacksquare$"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 51,
+              "hit_eog": true,
+              "wall_seconds": 28.659,
+              "dec_tps": 2.543,
+              "e2e_tps": 1.78,
+              "draft_n": 68,
+              "draft_accepted": 37,
+              "acc_pct": 54.41,
+              "nvme_mib": 92286.14,
+              "avail_gib": 38.25,
+              "swap_kib": 0,
+              "content": "2 hours 15 minutes = 2 + 15/60 = 2.25 hours.  \nAverage speed = distance / time = 180 / 2.25 = 80 km/h.  \n\n**Answer: 80 km/h**"
+            },
+            {
+              "id": "en_science",
+              "n_gen": 119,
+              "hit_eog": true,
+              "wall_seconds": 69.997,
+              "dec_tps": 1.933,
+              "e2e_tps": 1.7,
+              "draft_n": 166,
+              "draft_accepted": 57,
+              "acc_pct": 34.34,
+              "nvme_mib": 229320.42,
+              "avail_gib": 38.25,
+              "swap_kib": 0,
+              "content": "- **Lower atmospheric pressure at high altitude** — At the summit of Mount Fuji (~3,776 m), air pressure is roughly 65% of sea-level pressure, so water vapor needs less energy to overcome it.\n- **Boiling occurs when vapor pressure equals ambient pressure** — With less pressure pushing down on the surface, water reaches that balance at a lower temperature (about 88°C instead of 100°C).\n- **Result: reduced boiling point** — The lower boiling temperature means water boils sooner and food cooks more slowly at the summit than at sea level."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 113.513,
+              "dec_tps": 2.572,
+              "e2e_tps": 2.255,
+              "draft_n": 384,
+              "draft_accepted": 165,
+              "acc_pct": 42.97,
+              "nvme_mib": 284040.83,
+              "avail_gib": 38.24,
+              "swap_kib": 0,
+              "content": "この問題を論理的に解いていきましょう。\n\n## 条件の整理\n- A：「Bは嘘つきだ」\n- B：「Cは嘘つきだ」\n- C：「AとBは両方とも嘘つきだ」\n\n嘘つきは常に嘘を言い、正直者は常に真実を言うとします。\n\n## 場合分けで検証\n\n### ケース1：Aが正直者だと仮定\n- Aの発言「Bは嘘つき」が真 → **Bは嘘つき**\n- Bは嘘つきなので、Bの発言「Cは嘘つき」は偽 → **Cは正直者**\n- Cは正直者なので、Cの発言「AとBは両方とも嘘つき」は真\n- しかし、Aは正直者と仮定しているのに「Aは嘘つき」が真になってしまう → **矛盾**\n\n### ケース2：Aが嘘つきだと仮定\n- Aの発言「Bは嘘つき」は偽 → **Bは正直者**\n- Bは正直者なので、Bの発言「Cは嘘つき」は真 → **"
+            }
+          ]
+        }
+      ],
+      "p1_vs_p2": {
+        "exact_matches": 6,
+        "total": 6,
+        "details": {
+          "jp_arith": {
+            "exact": true,
+            "len": 319
+          },
+          "python_code": {
+            "exact": true,
+            "len": 676
+          },
+          "math_proof": {
+            "exact": true,
+            "len": 708
+          },
+          "gsm8k_word": {
+            "exact": true,
+            "len": 125
+          },
+          "en_science": {
+            "exact": true,
+            "len": 540
+          },
+          "jp_logic": {
+            "exact": true,
+            "len": 355
+          }
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "trackC_ar_p1_vs_dspark_p1": {
+      "exact_matches": 6,
+      "total": 6,
+      "details": {
+        "jp_arith": {
+          "exact": true,
+          "len": 319
+        },
+        "python_code": {
+          "exact": true,
+          "len": 676
+        },
+        "math_proof": {
+          "exact": true,
+          "len": 708
+        },
+        "gsm8k_word": {
+          "exact": true,
+          "len": 125
+        },
+        "en_science": {
+          "exact": true,
+          "len": 540
+        },
+        "jp_logic": {
+          "exact": true,
+          "len": 355
+        }
+      }
+    },
+    "trackC_ar_p2_vs_dspark_p2": {
+      "exact_matches": 6,
+      "total": 6,
+      "details": {
+        "jp_arith": {
+          "exact": true,
+          "len": 319
+        },
+        "python_code": {
+          "exact": true,
+          "len": 676
+        },
+        "math_proof": {
+          "exact": true,
+          "len": 708
+        },
+        "gsm8k_word": {
+          "exact": true,
+          "len": 125
+        },
+        "en_science": {
+          "exact": true,
+          "len": 540
+        },
+        "jp_logic": {
+          "exact": true,
+          "len": 355
+        }
+      }
+    },
+    "trackC_vs_trackB_p2": {
+      "exact_matches": 0,
+      "total": 6,
+      "details": {
+        "jp_arith": {
+          "exact": false,
+          "first_diff_char": 38,
+          "a_ctx": "ンの個数を \\(y\\) 個とします。\n\n**条件より：**\n1. 合計個数：  \n\\(x + y = 15\\)\n\n2. ",
+          "b_ctx": "ンの個数を \\(y\\) 個とします。\n\n1. 個数の式  \n\\[\nx + y = 15\n\\]\n\n2. 金額の式  \n\\["
+        },
+        "python_code": {
+          "exact": false,
+          "first_diff_char": 307,
+          "a_ctx": " return True\n```\n\n**How it works:** After handling the small",
+          "b_ctx": " return True\n```\n\n**Explanation:** All primes greater than 3"
+        },
+        "math_proof": {
+          "exact": false,
+          "first_diff_char": 0,
+          "a_ctx": "# Proof that √2 is irrational\n\n**Assume ",
+          "b_ctx": "Here's a concise proof by contradiction:"
+        },
+        "gsm8k_word": {
+          "exact": false,
+          "first_diff_char": 0,
+          "a_ctx": "2 hours 15 minutes = 2 + 15/60 = 2.25 ho",
+          "b_ctx": "Step 1: Convert time to hours.  \n2 hours"
+        },
+        "en_science": {
+          "exact": false,
+          "first_diff_char": 30,
+          "a_ctx": "atmospheric pressure at high altitude** — At the summit of M",
+          "b_ctx": "atmospheric pressure**: At Mount Fuji's summit (~3,776 m), a"
+        },
+        "jp_logic": {
+          "exact": false,
+          "first_diff_char": 2,
+          "a_ctx": "この問題を論理的に解いていきましょう。\n\n## 条件の整理\n- A：「Bは嘘つきだ」",
+          "b_ctx": "このパズルを論理的に解いていきましょう。\n\n**条件の整理**\n- A：「Bは嘘つき"
+        }
+      }
+    }
+  }
+}

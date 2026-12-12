@@ -1,0 +1,578 @@
+{
+  "timestamp_unix": 1797080290.2337825,
+  "h64_ram_gb": 80.0,
+  "arms": {
+    "trackA_v4_m1_ar": {
+      "arm_name": "trackA_v4_m1_ar",
+      "env_overrides": {
+        "LLAMA_UNIT_GPU_H64_DYNAMIC_RAM": "1",
+        "LLAMA_UNIT_GPU_H64_RAM_GB": "80.0",
+        "LLAMA_UNIT_GPU_H64_MIN_FREE_GB": "4.0",
+        "LLAMA_UNIT_GPU_H64_GROW_FREE_GB": "6.0",
+        "LLAMA_UNIT_GPU_H64_SPEC_PRIORITY": "1",
+        "LLAMA_UNIT_GPU_EXACT_CACHE_GB": "0",
+        "LLAMA_UNIT_GPU_EXACT_UNIT_CACHE_GB": "0",
+        "LLAMA_UNIT_GPU_RESIDUAL_M": "0",
+        "LLAMA_KISN_EXACT_T1_MATCH": "1"
+      },
+      "dspark_gguf": null,
+      "n_max": 0,
+      "p_min": 0.0,
+      "passes": [
+        {
+          "pass": 1,
+          "total_tokens": 1166,
+          "total_wall_s": 199.803,
+          "agg_dec_tps": 7.126,
+          "agg_e2e_tps": 5.836,
+          "agg_acc_pct": 0.0,
+          "total_nvme_mib": 256.62,
+          "min_avail_gib": 15.09,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 250,
+              "hit_eog": true,
+              "wall_seconds": 63.891,
+              "dec_tps": 4.702,
+              "e2e_tps": 3.913,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 56.52,
+              "avail_gib": 57.21,
+              "swap_kib": 0,
+              "content": "リンゴ1個120円、ミカン1個80円。合わせて15個買い、合計1480円。\n\n**方程式で解く：**\n\nリンゴの個数を \\(x\\)、ミカンの個数を \\(y\\) とすると：\n- \\(x + y = 15\\)（個数合計）\n- \\(120x + 80y = 1480\\)（金額合計）\n\n**代入法：**\n\\(y = 15 - x\\) を金額式に代入：\n\\(120x + 80(15 - x) = 1480\\)\n\\(120x + 1200 - 80x = 1480\\)\n\\(40x + 1200 = 1480\\)\n\\(40x = 280\\)\n\\(x = 7\\)\n\n**求 y：**\n\\(y = 15 - 7 = 8\\)\n\n**検算：**\n金額：\\(120 \\times 7 + 80 \\times 8 = 840 + 640 = 1480\\) ✓\n個数：\\(7 + 8 = 15\\) ✓\n\n**答え：リンゴ7個、ミカン8個。**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 40.602,
+              "dec_tps": 7.932,
+              "e2e_tps": 6.305,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 43.42,
+              "avail_gib": 31.93,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n\n    # All primes > 3 are of the form 6k±1.\n    # Check divisors d = 6k-1 and 6k+1 up to sqrt(n).\n    i = 5  # first 6k-1 candidate (k=1)\n    step = 2  # alternates +2, +4 to yield 6k-1, 6k+1\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += step\n        step = 6 - step  # 2 -> 4 -> 2 ...\n\n    return True\n```\n\n**Explanation / complexity:** It first filters multiples of 2 and 3, then tests only candidates of the form `6k−1` and `6k+1` (i.e., numbers coprime to 6) up to `"
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 20.069,
+              "dec_tps": 13.455,
+              "e2e_tps": 12.756,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 51.27,
+              "avail_gib": 25.65,
+              "swap_kib": 0,
+              "content": "Here's a concise proof:\n\n**Theorem:** √2 is irrational.\n\n**Proof (by contradiction):**\n\nAssume √2 is rational. Then there exist integers \\(a, b\\) with \\(b \\neq 0\\) such that\n\n\\[\n\\sqrt{2} = \\frac{a}{b},\n\\]\n\nand we may assume the fraction is in lowest terms, so \\(a\\) and \\(b\\) share no common factor (in particular, not both even).\n\nSquaring gives\n\n\\[\n2 = \\frac{a^2}{b^2}, \\quad \\text{so} \\quad a^2 = 2b^2.\n\\]\n\nThus \\(a^2\\) is even, hence \\(a\\) is even: \\(a = 2k\\) for some integer \\(k\\). Substituting,\n\n\\[\n(2k)^2 = 2b^2 \\implies 4k^2 = 2b^2 \\implies b^2 = 2k^2.\n\\]\n\nSo \\(b^2\\) is even, hence \\(b\\) is even. But then both \\(a\\) and \\(b\\) are even, contradicting that \\(a/b\\) was in lowest terms. Therefore no such integers exist, and √2 is irrational. �"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 32,
+              "hit_eog": true,
+              "wall_seconds": 5.221,
+              "dec_tps": 7.741,
+              "e2e_tps": 6.13,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 13.74,
+              "avail_gib": 24.35,
+              "swap_kib": 0,
+              "content": "2 hours 15 minutes = 2.25 hours.  \nAverage speed = 180 km ÷ 2.25 h = 80 km/h."
+            },
+            {
+              "id": "en_science",
+              "n_gen": 116,
+              "hit_eog": true,
+              "wall_seconds": 32.877,
+              "dec_tps": 4.587,
+              "e2e_tps": 3.528,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 32.4,
+              "avail_gib": 20.39,
+              "swap_kib": 0,
+              "content": "- At high altitude, atmospheric pressure is lower, so boiling occurs at a lower temperature because the vapor pressure needed to overcome external pressure is reached sooner.\n- Mount Fuji’s summit is roughly 3,776 m above sea level, where air pressure is substantially less than at sea level (about 0.6 atm rather than 1 atm).\n- At lower pressure, water’s boiling point drops (roughly 70–75 °C near Fuji’s summit versus 100 °C at sea level), since boiling temperature depends directly on surrounding pressure."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 37.143,
+              "dec_tps": 8.359,
+              "e2e_tps": 6.892,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 59.27,
+              "avail_gib": 15.09,
+              "swap_kib": 0,
+              "content": "好的，我们来一步步推理。\n\n题目中有三个人：A、B、C。每个人说了一句话：\n\n- A说：“B是嘘つき。”\n- B说：“C是嘘つき。”\n- C说：“A和B都是嘘つき。”\n\n我们需要判断谁是正直者（说真话的人），谁是嘘つき（说假话的人）。通常这类题默认：正直者永远说真话，嘘つき永远说假话。\n\n---\n\n### 第一步：列出所有可能的身份组合\n\n三个人各有两种可能：正直（T）或嘘（L）。共有 \\(2^3 = 8\\) 种组合。我们逐一检验每种组合是否与三人的话一致（即：正直者的话为真，嘘者的话为假）。\n\n我们用记号：T = 正直，L = 嘘。\n\n---\n\n### 第二步：逐一检验 8 种组合\n\n#### 组合1：A=T，B=T，C=T（全是正直）\n\n- A说“B是嘘”。但B实际是T，所以A的话是假 → 但A是正直，应说真话，矛盾。排除。\n\n#### 组合2：A=T，B=T，C=L\n\n- A说“B是"
+            }
+          ]
+        },
+        {
+          "pass": 2,
+          "total_tokens": 1166,
+          "total_wall_s": 55.314,
+          "agg_dec_tps": 22.322,
+          "agg_e2e_tps": 21.08,
+          "agg_acc_pct": 0.0,
+          "total_nvme_mib": 1.56,
+          "min_avail_gib": 14.92,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 250,
+              "hit_eog": true,
+              "wall_seconds": 11.636,
+              "dec_tps": 22.861,
+              "e2e_tps": 21.485,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 0.22,
+              "avail_gib": 14.98,
+              "swap_kib": 0,
+              "content": "リンゴ1個120円、ミカン1個80円。合わせて15個買い、合計1480円。\n\n**方程式で解く：**\n\nリンゴの個数を \\(x\\)、ミカンの個数を \\(y\\) とすると：\n- \\(x + y = 15\\)（個数合計）\n- \\(120x + 80y = 1480\\)（金額合計）\n\n**代入法：**\n\\(y = 15 - x\\) を金額式に代入：\n\\(120x + 80(15 - x) = 1480\\)\n\\(120x + 1200 - 80x = 1480\\)\n\\(40x + 1200 = 1480\\)\n\\(40x = 280\\)\n\\(x = 7\\)\n\n**求 y：**\n\\(y = 15 - 7 = 8\\)\n\n**検算：**\n金額：\\(120 \\times 7 + 80 \\times 8 = 840 + 640 = 1480\\) ✓\n個数：\\(7 + 8 = 15\\) ✓\n\n**答え：リンゴ7個、ミカン8個。**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 11.542,
+              "dec_tps": 22.977,
+              "e2e_tps": 22.181,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 0.2,
+              "avail_gib": 14.98,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n\n    # All primes > 3 are of the form 6k±1.\n    # Check divisors d = 6k-1 and 6k+1 up to sqrt(n).\n    i = 5  # first 6k-1 candidate (k=1)\n    step = 2  # alternates +2, +4 to yield 6k-1, 6k+1\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += step\n        step = 6 - step  # 2 -> 4 -> 2 ...\n\n    return True\n```\n\n**Explanation / complexity:** It first filters multiples of 2 and 3, then tests only candidates of the form `6k−1` and `6k+1` (i.e., numbers coprime to 6) up to `"
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 11.869,
+              "dec_tps": 22.036,
+              "e2e_tps": 21.569,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 0.24,
+              "avail_gib": 14.93,
+              "swap_kib": 0,
+              "content": "Here's a concise proof:\n\n**Theorem:** √2 is irrational.\n\n**Proof (by contradiction):**\n\nAssume √2 is rational. Then there exist integers \\(a, b\\) with \\(b \\neq 0\\) such that\n\n\\[\n\\sqrt{2} = \\frac{a}{b},\n\\]\n\nand we may assume the fraction is in lowest terms, so \\(a\\) and \\(b\\) share no common factor (in particular, not both even).\n\nSquaring gives\n\n\\[\n2 = \\frac{a^2}{b^2}, \\quad \\text{so} \\quad a^2 = 2b^2.\n\\]\n\nThus \\(a^2\\) is even, hence \\(a\\) is even: \\(a = 2k\\) for some integer \\(k\\). Substituting,\n\n\\[\n(2k)^2 = 2b^2 \\implies 4k^2 = 2b^2 \\implies b^2 = 2k^2.\n\\]\n\nSo \\(b^2\\) is even, hence \\(b\\) is even. But then both \\(a\\) and \\(b\\) are even, contradicting that \\(a/b\\) was in lowest terms. Therefore no such integers exist, and √2 is irrational. �"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 32,
+              "hit_eog": true,
+              "wall_seconds": 1.8,
+              "dec_tps": 22.642,
+              "e2e_tps": 17.782,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 0.59,
+              "avail_gib": 14.92,
+              "swap_kib": 0,
+              "content": "2 hours 15 minutes = 2.25 hours.  \nAverage speed = 180 km ÷ 2.25 h = 80 km/h."
+            },
+            {
+              "id": "en_science",
+              "n_gen": 116,
+              "hit_eog": true,
+              "wall_seconds": 5.699,
+              "dec_tps": 21.667,
+              "e2e_tps": 20.353,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 0.07,
+              "avail_gib": 14.93,
+              "swap_kib": 0,
+              "content": "- At high altitude, atmospheric pressure is lower, so boiling occurs at a lower temperature because the vapor pressure needed to overcome external pressure is reached sooner.\n- Mount Fuji’s summit is roughly 3,776 m above sea level, where air pressure is substantially less than at sea level (about 0.6 atm rather than 1 atm).\n- At lower pressure, water’s boiling point drops (roughly 70–75 °C near Fuji’s summit versus 100 °C at sea level), since boiling temperature depends directly on surrounding pressure."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 12.769,
+              "dec_tps": 21.256,
+              "e2e_tps": 20.049,
+              "draft_n": 0,
+              "draft_accepted": 0,
+              "acc_pct": 0.0,
+              "nvme_mib": 0.24,
+              "avail_gib": 14.95,
+              "swap_kib": 0,
+              "content": "好的，我们来一步步推理。\n\n题目中有三个人：A、B、C。每个人说了一句话：\n\n- A说：“B是嘘つき。”\n- B说：“C是嘘つき。”\n- C说：“A和B都是嘘つき。”\n\n我们需要判断谁是正直者（说真话的人），谁是嘘つき（说假话的人）。通常这类题默认：正直者永远说真话，嘘つき永远说假话。\n\n---\n\n### 第一步：列出所有可能的身份组合\n\n三个人各有两种可能：正直（T）或嘘（L）。共有 \\(2^3 = 8\\) 种组合。我们逐一检验每种组合是否与三人的话一致（即：正直者的话为真，嘘者的话为假）。\n\n我们用记号：T = 正直，L = 嘘。\n\n---\n\n### 第二步：逐一检验 8 种组合\n\n#### 组合1：A=T，B=T，C=T（全是正直）\n\n- A说“B是嘘”。但B实际是T，所以A的话是假 → 但A是正直，应说真话，矛盾。排除。\n\n#### 组合2：A=T，B=T，C=L\n\n- A说“B是"
+            }
+          ]
+        }
+      ],
+      "p1_vs_p2": {
+        "exact_matches": 6,
+        "total": 6,
+        "details": {
+          "jp_arith": {
+            "exact": true,
+            "len": 410
+          },
+          "python_code": {
+            "exact": true,
+            "len": 696
+          },
+          "math_proof": {
+            "exact": true,
+            "len": 752
+          },
+          "gsm8k_word": {
+            "exact": true,
+            "len": 77
+          },
+          "en_science": {
+            "exact": true,
+            "len": 509
+          },
+          "jp_logic": {
+            "exact": true,
+            "len": 400
+          }
+        }
+      }
+    },
+    "trackA_v4_m1_dspark": {
+      "arm_name": "trackA_v4_m1_dspark",
+      "env_overrides": {
+        "LLAMA_UNIT_GPU_H64_DYNAMIC_RAM": "1",
+        "LLAMA_UNIT_GPU_H64_RAM_GB": "80.0",
+        "LLAMA_UNIT_GPU_H64_MIN_FREE_GB": "4.0",
+        "LLAMA_UNIT_GPU_H64_GROW_FREE_GB": "6.0",
+        "LLAMA_UNIT_GPU_H64_SPEC_PRIORITY": "1",
+        "LLAMA_UNIT_GPU_EXACT_CACHE_GB": "0",
+        "LLAMA_UNIT_GPU_EXACT_UNIT_CACHE_GB": "0",
+        "LLAMA_UNIT_GPU_RESIDUAL_M": "0",
+        "LLAMA_KISN_EXACT_T1_MATCH": "1"
+      },
+      "dspark_gguf": "dspark-v65-2bit.gguf",
+      "n_max": 5,
+      "p_min": 0.55,
+      "passes": [
+        {
+          "pass": 1,
+          "total_tokens": 1166,
+          "total_wall_s": 201.401,
+          "agg_dec_tps": 6.913,
+          "agg_e2e_tps": 5.789,
+          "agg_acc_pct": 46.67,
+          "total_nvme_mib": 538.36,
+          "min_avail_gib": 5.93,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 250,
+              "hit_eog": true,
+              "wall_seconds": 41.455,
+              "dec_tps": 7.887,
+              "e2e_tps": 6.031,
+              "draft_n": 352,
+              "draft_accepted": 167,
+              "acc_pct": 47.44,
+              "nvme_mib": 233.88,
+              "avail_gib": 42.21,
+              "swap_kib": 0,
+              "content": "リンゴ1個120円、ミカン1個80円。合わせて15個買い、合計1480円。\n\n**方程式で解く：**\n\nリンゴの個数を \\(x\\)、ミカンの個数を \\(y\\) とすると：\n- \\(x + y = 15\\)（個数合計）\n- \\(120x + 80y = 1480\\)（金額合計）\n\n**代入法：**\n\\(y = 15 - x\\) を金額式に代入：\n\\(120x + 80(15 - x) = 1480\\)\n\\(120x + 1200 - 80x = 1480\\)\n\\(40x + 1200 = 1480\\)\n\\(40x = 280\\)\n\\(x = 7\\)\n\n**求 y：**\n\\(y = 15 - 7 = 8\\)\n\n**検算：**\n金額：\\(120 \\times 7 + 80 \\times 8 = 840 + 640 = 1480\\) ✓\n個数：\\(7 + 8 = 15\\) ✓\n\n**答え：リンゴ7個、ミカン8個。**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 54.952,
+              "dec_tps": 5.038,
+              "e2e_tps": 4.659,
+              "draft_n": 289,
+              "draft_accepted": 170,
+              "acc_pct": 58.82,
+              "nvme_mib": 58.89,
+              "avail_gib": 19.27,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n\n    # All primes > 3 are of the form 6k±1.\n    # Check divisors d = 6k-1 and 6k+1 up to sqrt(n).\n    i = 5  # first 6k-1 candidate (k=1)\n    step = 2  # alternates +2, +4 to yield 6k-1, 6k+1\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += step\n        step = 6 - step  # 2 -> 4 -> 2 ...\n\n    return True\n```\n\n**Explanation / complexity:** It first filters multiples of 2 and 3, then tests only candidates of the form `6k−1` and `6k+1` (i.e., numbers coprime to 6) up to `"
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 51.927,
+              "dec_tps": 5.566,
+              "e2e_tps": 4.93,
+              "draft_n": 339,
+              "draft_accepted": 173,
+              "acc_pct": 51.03,
+              "nvme_mib": 68.82,
+              "avail_gib": 13.05,
+              "swap_kib": 0,
+              "content": "Here's a concise proof:\n\n**Theorem:** √2 is irrational.\n\n**Proof (by contradiction):**\n\nAssume √2 is rational. Then there exist integers \\(a, b\\) with \\(b \\neq 0\\) such that\n\n\\[\n\\sqrt{2} = \\frac{a}{b},\n\\]\n\nand we may assume the fraction is in lowest terms, so \\(a\\) and \\(b\\) share no common factor (in particular, not both even).\n\nSquaring gives\n\n\\[\n2 = \\frac{a^2}{b^2}, \\quad \\text{so} \\quad a^2 = 2b^2.\n\\]\n\nThus \\(a^2\\) is even, hence \\(a\\) is even: \\(a = 2k\\) for some integer \\(k\\). Substituting,\n\n\\[\n(2k)^2 = 2b^2 \\implies 4k^2 = 2b^2 \\implies b^2 = 2k^2.\n\\]\n\nSo \\(b^2\\) is even, hence \\(b\\) is even. But then both \\(a\\) and \\(b\\) are even, contradicting that \\(a/b\\) was in lowest terms. Therefore no such integers exist, and √2 is irrational. �"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 32,
+              "hit_eog": true,
+              "wall_seconds": 8.713,
+              "dec_tps": 7.017,
+              "e2e_tps": 3.673,
+              "draft_n": 52,
+              "draft_accepted": 21,
+              "acc_pct": 40.38,
+              "nvme_mib": 14.95,
+              "avail_gib": 11.77,
+              "swap_kib": 0,
+              "content": "2 hours 15 minutes = 2.25 hours.  \nAverage speed = 180 km ÷ 2.25 h = 80 km/h."
+            },
+            {
+              "id": "en_science",
+              "n_gen": 116,
+              "hit_eog": true,
+              "wall_seconds": 21.205,
+              "dec_tps": 7.35,
+              "e2e_tps": 5.47,
+              "draft_n": 136,
+              "draft_accepted": 58,
+              "acc_pct": 42.65,
+              "nvme_mib": 43.73,
+              "avail_gib": 8.64,
+              "swap_kib": 0,
+              "content": "- At high altitude, atmospheric pressure is lower, so boiling occurs at a lower temperature because the vapor pressure needed to overcome external pressure is reached sooner.\n- Mount Fuji’s summit is roughly 3,776 m above sea level, where air pressure is substantially less than at sea level (about 0.6 atm rather than 1 atm).\n- At lower pressure, water’s boiling point drops (roughly 70–75 °C near Fuji’s summit versus 100 °C at sea level), since boiling temperature depends directly on surrounding pressure."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 23.149,
+              "dec_tps": 12.372,
+              "e2e_tps": 11.059,
+              "draft_n": 392,
+              "draft_accepted": 139,
+              "acc_pct": 35.46,
+              "nvme_mib": 118.1,
+              "avail_gib": 5.93,
+              "swap_kib": 0,
+              "content": "好的，我们来一步步推理。\n\n题目中有三个人：A、B、C。每个人说了一句话：\n\n- A说：“B是嘘つき。”\n- B说：“C是嘘つき。”\n- C说：“A和B都是嘘つき。”\n\n我们需要判断谁是正直者（说真话的人），谁是嘘つき（说假话的人）。通常这类题默认：正直者永远说真话，嘘つき永远说假话。\n\n---\n\n### 第一步：列出所有可能的身份组合\n\n三个人各有两种可能：正直（T）或嘘（L）。共有 \\(2^3 = 8\\) 种组合。我们逐一检验每种组合是否与三人的话一致（即：正直者的话为真，嘘者的话为假）。\n\n我们用记号：T = 正直，L = 嘘。\n\n---\n\n### 第二步：逐一检验 8 种组合\n\n#### 组合1：A=T，B=T，C=T（全是正直）\n\n- A说“B是嘘”。但B实际是T，所以A的话是假 → 但A是正直，应说真话，矛盾。排除。\n\n#### 组合2：A=T，B=T，C=L\n\n- A说“B是"
+            }
+          ]
+        },
+        {
+          "pass": 2,
+          "total_tokens": 1166,
+          "total_wall_s": 55.146,
+          "agg_dec_tps": 22.864,
+          "agg_e2e_tps": 21.144,
+          "agg_acc_pct": 46.67,
+          "total_nvme_mib": 39.72,
+          "min_avail_gib": 5.8,
+          "max_swap_kib": 0,
+          "items": [
+            {
+              "id": "jp_arith",
+              "n_gen": 250,
+              "hit_eog": true,
+              "wall_seconds": 12.208,
+              "dec_tps": 22.484,
+              "e2e_tps": 20.478,
+              "draft_n": 352,
+              "draft_accepted": 167,
+              "acc_pct": 47.44,
+              "nvme_mib": 16.68,
+              "avail_gib": 5.8,
+              "swap_kib": 0,
+              "content": "リンゴ1個120円、ミカン1個80円。合わせて15個買い、合計1480円。\n\n**方程式で解く：**\n\nリンゴの個数を \\(x\\)、ミカンの個数を \\(y\\) とすると：\n- \\(x + y = 15\\)（個数合計）\n- \\(120x + 80y = 1480\\)（金額合計）\n\n**代入法：**\n\\(y = 15 - x\\) を金額式に代入：\n\\(120x + 80(15 - x) = 1480\\)\n\\(120x + 1200 - 80x = 1480\\)\n\\(40x + 1200 = 1480\\)\n\\(40x = 280\\)\n\\(x = 7\\)\n\n**求 y：**\n\\(y = 15 - 7 = 8\\)\n\n**検算：**\n金額：\\(120 \\times 7 + 80 \\times 8 = 840 + 640 = 1480\\) ✓\n個数：\\(7 + 8 = 15\\) ✓\n\n**答え：リンゴ7個、ミカン8個。**"
+            },
+            {
+              "id": "python_code",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 10.541,
+              "dec_tps": 26.214,
+              "e2e_tps": 24.287,
+              "draft_n": 289,
+              "draft_accepted": 170,
+              "acc_pct": 58.82,
+              "nvme_mib": 9.97,
+              "avail_gib": 5.8,
+              "swap_kib": 0,
+              "content": "```python\ndef is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    if n in (2, 3):\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n\n    # All primes > 3 are of the form 6k±1.\n    # Check divisors d = 6k-1 and 6k+1 up to sqrt(n).\n    i = 5  # first 6k-1 candidate (k=1)\n    step = 2  # alternates +2, +4 to yield 6k-1, 6k+1\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += step\n        step = 6 - step  # 2 -> 4 -> 2 ...\n\n    return True\n```\n\n**Explanation / complexity:** It first filters multiples of 2 and 3, then tests only candidates of the form `6k−1` and `6k+1` (i.e., numbers coprime to 6) up to `"
+            },
+            {
+              "id": "math_proof",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 10.269,
+              "dec_tps": 25.71,
+              "e2e_tps": 24.928,
+              "draft_n": 339,
+              "draft_accepted": 173,
+              "acc_pct": 51.03,
+              "nvme_mib": 10.73,
+              "avail_gib": 5.81,
+              "swap_kib": 0,
+              "content": "Here's a concise proof:\n\n**Theorem:** √2 is irrational.\n\n**Proof (by contradiction):**\n\nAssume √2 is rational. Then there exist integers \\(a, b\\) with \\(b \\neq 0\\) such that\n\n\\[\n\\sqrt{2} = \\frac{a}{b},\n\\]\n\nand we may assume the fraction is in lowest terms, so \\(a\\) and \\(b\\) share no common factor (in particular, not both even).\n\nSquaring gives\n\n\\[\n2 = \\frac{a^2}{b^2}, \\quad \\text{so} \\quad a^2 = 2b^2.\n\\]\n\nThus \\(a^2\\) is even, hence \\(a\\) is even: \\(a = 2k\\) for some integer \\(k\\). Substituting,\n\n\\[\n(2k)^2 = 2b^2 \\implies 4k^2 = 2b^2 \\implies b^2 = 2k^2.\n\\]\n\nSo \\(b^2\\) is even, hence \\(b\\) is even. But then both \\(a\\) and \\(b\\) are even, contradicting that \\(a/b\\) was in lowest terms. Therefore no such integers exist, and √2 is irrational. �"
+            },
+            {
+              "id": "gsm8k_word",
+              "n_gen": 32,
+              "hit_eog": true,
+              "wall_seconds": 1.927,
+              "dec_tps": 21.724,
+              "e2e_tps": 16.609,
+              "draft_n": 52,
+              "draft_accepted": 21,
+              "acc_pct": 40.38,
+              "nvme_mib": 1.1,
+              "avail_gib": 5.81,
+              "swap_kib": 0,
+              "content": "2 hours 15 minutes = 2.25 hours.  \nAverage speed = 180 km ÷ 2.25 h = 80 km/h."
+            },
+            {
+              "id": "en_science",
+              "n_gen": 116,
+              "hit_eog": true,
+              "wall_seconds": 6.319,
+              "dec_tps": 19.71,
+              "e2e_tps": 18.359,
+              "draft_n": 136,
+              "draft_accepted": 58,
+              "acc_pct": 42.65,
+              "nvme_mib": 0.34,
+              "avail_gib": 5.82,
+              "swap_kib": 0,
+              "content": "- At high altitude, atmospheric pressure is lower, so boiling occurs at a lower temperature because the vapor pressure needed to overcome external pressure is reached sooner.\n- Mount Fuji’s summit is roughly 3,776 m above sea level, where air pressure is substantially less than at sea level (about 0.6 atm rather than 1 atm).\n- At lower pressure, water’s boiling point drops (roughly 70–75 °C near Fuji’s summit versus 100 °C at sea level), since boiling temperature depends directly on surrounding pressure."
+            },
+            {
+              "id": "jp_logic",
+              "n_gen": 256,
+              "hit_eog": false,
+              "wall_seconds": 13.883,
+              "dec_tps": 19.594,
+              "e2e_tps": 18.44,
+              "draft_n": 392,
+              "draft_accepted": 139,
+              "acc_pct": 35.46,
+              "nvme_mib": 0.91,
+              "avail_gib": 5.82,
+              "swap_kib": 0,
+              "content": "好的，我们来一步步推理。\n\n题目中有三个人：A、B、C。每个人说了一句话：\n\n- A说：“B是嘘つき。”\n- B说：“C是嘘つき。”\n- C说：“A和B都是嘘つき。”\n\n我们需要判断谁是正直者（说真话的人），谁是嘘つき（说假话的人）。通常这类题默认：正直者永远说真话，嘘つき永远说假话。\n\n---\n\n### 第一步：列出所有可能的身份组合\n\n三个人各有两种可能：正直（T）或嘘（L）。共有 \\(2^3 = 8\\) 种组合。我们逐一检验每种组合是否与三人的话一致（即：正直者的话为真，嘘者的话为假）。\n\n我们用记号：T = 正直，L = 嘘。\n\n---\n\n### 第二步：逐一检验 8 种组合\n\n#### 组合1：A=T，B=T，C=T（全是正直）\n\n- A说“B是嘘”。但B实际是T，所以A的话是假 → 但A是正直，应说真话，矛盾。排除。\n\n#### 组合2：A=T，B=T，C=L\n\n- A说“B是"
+            }
+          ]
+        }
+      ],
+      "p1_vs_p2": {
+        "exact_matches": 6,
+        "total": 6,
+        "details": {
+          "jp_arith": {
+            "exact": true,
+            "len": 410
+          },
+          "python_code": {
+            "exact": true,
+            "len": 696
+          },
+          "math_proof": {
+            "exact": true,
+            "len": 752
+          },
+          "gsm8k_word": {
+            "exact": true,
+            "len": 77
+          },
+          "en_science": {
+            "exact": true,
+            "len": 509
+          },
+          "jp_logic": {
+            "exact": true,
+            "len": 400
+          }
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "ar_p2_vs_dspark_p2": {
+      "exact_matches": 6,
+      "total": 6,
+      "details": {
+        "jp_arith": {
+          "exact": true,
+          "len": 410
+        },
+        "python_code": {
+          "exact": true,
+          "len": 696
+        },
+        "math_proof": {
+          "exact": true,
+          "len": 752
+        },
+        "gsm8k_word": {
+          "exact": true,
+          "len": 77
+        },
+        "en_science": {
+          "exact": true,
+          "len": 509
+        },
+        "jp_logic": {
+          "exact": true,
+          "len": 400
+        }
+      }
+    },
+    "ar_p1_vs_dspark_p1": {
+      "exact_matches": 6,
+      "total": 6,
+      "details": {
+        "jp_arith": {
+          "exact": true,
+          "len": 410
+        },
+        "python_code": {
+          "exact": true,
+          "len": 696
+        },
+        "math_proof": {
+          "exact": true,
+          "len": 752
+        },
+        "gsm8k_word": {
+          "exact": true,
+          "len": 77
+        },
+        "en_science": {
+          "exact": true,
+          "len": 509
+        },
+        "jp_logic": {
+          "exact": true,
+          "len": 400
+        }
+      }
+    }
+  }
+}
