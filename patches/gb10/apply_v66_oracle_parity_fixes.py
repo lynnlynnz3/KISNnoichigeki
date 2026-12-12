@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""KISNnoichigeki V6.6 — MIT Source Patcher for 4 Oracle-Caught Numerical & Cache Bugs.
+"""KISNnoichigeki V6.6 / V6.6.1 — MIT Source Patcher for 5 Oracle- & Boundary-Caught Numerical & Cache Bugs.
 
 Responsibility:
-  Apply the 4 exact, non-heuristic bug fixes discovered via 4-bit Oracle Hidden & node-level
-  quantization-boundary auditing (`oracle hiddenによる量子境界バグフィックス`):
+  Apply the 5 exact, non-heuristic bug fixes discovered via 4-bit Oracle Hidden, node-level
+  quantization-boundary auditing, and exhaustive KV-cache boundary straddle verification
+  (`oracle hiddenによる量子境界バグフィックス` + `V6.6.1` multi-step DSV4 rollback plane shift):
     1. `src/models/deepseek41.cpp`: R841 Engram 2-way set-associative intra-batch collision fix
        (`slot_pinned` + `overflow_data`; eliminates silent overwrite on 3-way+ set collisions).
     2. `ggml/src/ggml-cuda/{mmvq.cu,mmvf.cu,ggml-cuda.cu}`: Opt-in single-pass deterministic T=1..8
@@ -17,6 +18,10 @@ Responsibility:
        order in `t1_fused`, associative Q33.30 64-bit integer fixed-point superaccumulator
        eliminating FP32 `atomicAdd` / cache hit-miss nondeterminism for Track B (`M=256`) and
        Track C (`M=-1` Pure 4-bit MXFP4), and opt-in 40-layer Oracle audit C hooks.
+
+    5. `src/llama-kv-cache-dsv4.cpp` (V6.6.1 Bug #5): Multi-step DSV4 CSA/HCA rollback snapshot
+       plane shift fix (`prev_plane = rollback + (d - n_seq_tokens)` when `d > n_seq_tokens`;
+       eliminates multi-step `T=1` `seq_rm` state overwrite across all 128..32768 KV boundaries).
 
 Out of Scope:
   - Building binaries or redistributing model weights.
@@ -1394,6 +1399,37 @@ def patch_deepseek41_engram(src_text: str) -> str:
     return src_text[:i0] + fixed_body + src_text[i1:]
 
 
+def patch_llama_kv_cache_dsv4(src_text: str) -> str:
+    """V6.6.1 Bug #5: Preserve prior rollback snapshot planes when d > n_seq_tokens.
+
+    日本語:
+      複数ステップの逐次 T=1 デコード後に `llama_memory_seq_rm` で過去位置へ巻き戻す際、
+      `d > n_seq_tokens` のスナップショット面 (d=1..n_rs_seq) を Plane 0 から誤上書きせず、
+      直前の有効スナップショット面 `prev_plane = min(n_rs_seq, rollback + (d - n_seq_tokens))`
+      からシフト継承することで、128..32768 全 KV 境界での完全ビット一致を保証する。
+    """
+    return replace_once(
+        src_text,
+        """            for (uint32_t d = 1; d <= n_rs_seq; ++d) {
+                const int64_t dst_plane = (int64_t) d*state_rows;
+                const uint32_t prefix = d <= n_seq_tokens ? n_seq_tokens - d : 0;
+
+                for (uint32_t r = 0; r < state_size; ++r) {
+                    int32_t src = (int32_t) (stream_off + r);""",
+        """            for (uint32_t d = 1; d <= n_rs_seq; ++d) {
+                const int64_t dst_plane = (int64_t) d*state_rows;
+                const bool from_ubatch = (d <= n_seq_tokens);
+                const uint32_t prefix = from_ubatch ? (n_seq_tokens - d) : 0;
+                const uint32_t prev_plane = from_ubatch
+                    ? 0u
+                    : std::min<uint32_t>(n_rs_seq, rollback + (d - n_seq_tokens));
+
+                for (uint32_t r = 0; r < state_size; ++r) {
+                    int32_t src = (int32_t) ((int64_t) prev_plane*state_rows + stream_off + r);""",
+        "llama-kv-cache-dsv4.cpp Bug #5 multi-step snapshot shift",
+    )
+
+
 def apply_if_needed(path: Path, marker: str, patch_fn, dry_run: bool) -> str:
     text = path.read_text(encoding="utf-8")
     if marker in text:
@@ -1405,7 +1441,7 @@ def apply_if_needed(path: Path, marker: str, patch_fn, dry_run: bool) -> str:
 
 
 def run_self_test() -> int:
-    # Verify helper replacement semantics and non-trivial patch signatures
+    # Verify helper replacement semantics and Bug #5 DSV4 rollback plane shift transformation
     sample = "alpha\nbeta\ngamma\n"
     assert replace_once(sample, "beta", "BETA", "test") == "alpha\nBETA\ngamma\n"
     try:
@@ -1413,12 +1449,23 @@ def run_self_test() -> int:
         raise AssertionError("Expected duplicate failure")
     except RuntimeError:
         pass
-    print("[SELF-TEST] apply_v66_oracle_parity_fixes.py PASS")
+    dsv4_stub = """            for (uint32_t d = 1; d <= n_rs_seq; ++d) {
+                const int64_t dst_plane = (int64_t) d*state_rows;
+                const uint32_t prefix = d <= n_seq_tokens ? n_seq_tokens - d : 0;
+
+                for (uint32_t r = 0; r < state_size; ++r) {
+                    int32_t src = (int32_t) (stream_off + r);
+"""
+    dsv4_patched = patch_llama_kv_cache_dsv4(dsv4_stub)
+    assert "prev_plane" in dsv4_patched
+    assert "rollback + (d - n_seq_tokens)" in dsv4_patched
+    assert "(int64_t) prev_plane*state_rows + stream_off + r" in dsv4_patched
+    print("[SELF-TEST] apply_v66_oracle_parity_fixes.py PASS (incl. Bug #5 DSV4 rollback shift)")
     return 0
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Apply KISNnoichigeki V6.6 Oracle-caught parity & boundary bug fixes.")
+    ap = argparse.ArgumentParser(description="Apply KISNnoichigeki V6.6 / V6.6.1 Oracle- & boundary-caught parity bug fixes.")
     ap.add_argument("--llama-src", type=Path, help="Path to llama.cpp source tree")
     ap.add_argument("--unit-gpu", type=Path, help="Optional path to unit_gpu_v651_dynamic_lru.cu (or compatible)")
     ap.add_argument("--dry-run", action="store_true", help="Verify all patch anchors without writing files")
@@ -1440,6 +1487,7 @@ def main() -> int:
             (cuda_dir / "fattn.cu", "kisn_exact_t1_match_mode", patch_fattn),
             (cuda_dir / "fattn-common.cuh", "kisn_no_split_k", patch_fattn_common),
             (args.llama_src / "src/models/deepseek41.cpp", "slot_pinned", patch_deepseek41_engram),
+            (args.llama_src / "src/llama-kv-cache-dsv4.cpp", "prev_plane", patch_llama_kv_cache_dsv4),
         )
         for path, marker, fn in targets:
             status = apply_if_needed(path, marker, fn, args.dry_run)

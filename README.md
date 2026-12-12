@@ -1,4 +1,4 @@
-# KISNnoichigeki (`v6.6`)
+# KISNnoichigeki (`v6.6.1`)
 
 **Open-source MIT patches and inference architectures for running 500B+ frontier sparse MoE models (`DeepSeek-V4.1` 552B, `LingSante-3.1-flash` 560B) on Unified Memory workstations (`Swap = 0 B`, pure code — zero redistributed model weights).**
 
@@ -10,7 +10,7 @@
 
 | Hardware / Architecture | Status | Headline Verified Result (`Swap = 0 B`) | Dedicated Guide |
 |---|---|---|---|
-| **🟢 Single DGX Spark / ThinkStation PGX (`1× GB10`, 128 GB UMA)** | **Primary Focus (`V6.6`)** | **`100% Observed Target Parity`** (`6/6` verbatim AR–DSpark on both 2-bit & 4-bit targets, cold & warm; `6/6` Hybrid `M=256` determinism; `40/40` MoE layers & `8/8` prompts `0` bit diffs) · `V6.5.1` non-det peak `25.86`/`29.82` + Live `+2.89 GiB` Shrink PASS | **[Single DGX Spark Guide](docs/architectures/SINGLE_DGX_SPARK.md)** · **[V6.6 Oracle Audit & Fix Report](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)** · [V6.5.1 Report](docs/V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md) |
+| **🟢 Single DGX Spark / ThinkStation PGX (`1× GB10`, 128 GB UMA)** | **Primary Focus (`V6.6.1`)** | **`Lossless Greedy Speculative Decoding`** (`100/100` unseen Track A `32,386` raw tok + `10/10` Track C `1,573` raw tok `0/0/0`, `92/92` adv wrong-drafts, `9/9` KV `128..32K` **0-bit** after Bug #5 fix, `40/40` het `6×40L` **0-bit**, `6/6` official parity) · `V6.5.1` non-det peak `25.86`/`29.82` + Live `+2.89 GiB` Shrink PASS | **[Single DGX Spark Guide](docs/architectures/SINGLE_DGX_SPARK.md)** · **[🆕 V6.6.1 Lossless Certification](docs/V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md)** · [V6.6 Oracle Audit](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md) · [V6.5.1 Report](docs/V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md) |
 | **🧪 Dual / Multi-DGX Spark (`2×+ GB10`, 200GbE QSFP)** | **`alpha code — untested on 2× Sparks`** | Same-Brain Twin Spark Testbed (`loopback 5/5 PASS`, zero 2-Spark speeds claimed — seeking community testers) + `200GbE RDMA Pool` & `streamd` RFCs | **[Dual DGX Spark Testbed & RFCs](docs/DUAL_DGX_SPARK_TWIN_TESTBED.md)** |
 | **🍎 Apple Silicon Mac (`64 GB+` UMA) & Mac + Spark 2-Box** | **Verified (`V5.1`–`V6.1`)** | **Standalone `64 GB` M1 Max Metal E2E**: `6.14` avg / `8.78` pk (`5/5 PASS`) · **2-Box Mac 4-bit 30B ↔ Spark 4-bit 552B**: **`35.4–40.4 tok/s`** (`4/4` HumanEval, `4/4` GSM8K; `15/16` relaxed / `16/16` strict v5.1) | **[Apple Silicon & 2-Box Guide](docs/architectures/APPLE_SILICON_AND_2BOX.md)** |
 | **🩺 Medical Multimodal (`LingSante-3.1-flash` 560B on 1× Spark)** | **Verified (`V6.1`)** | Step-by-step beginner install + 560B clinical architecture | **[かんたん導入ガイド（初心者向け）](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md)** · [Architecture](docs/LINGSANTE_560B_MULTIMODAL_ARCHITECTURE_AND_INSTALL.md) |
@@ -18,13 +18,16 @@
 
 ---
 
-## 🟢 Primary Focus: Single Gen4 DGX Spark (`V6.6`, 552B `DeepSeek-V4.1`, `B = 1`, `Swap = 0 B`)
+## 🟢 Primary Focus: Single Gen4 DGX Spark (`V6.6.1`, 552B `DeepSeek-V4.1`, `B = 1`, `Swap = 0 B`)
 
 > [!IMPORTANT]
-> **100% Observed Target Parity / 実測ターゲット一致率 100% (`V6.6` — `oracle hiddenによる量子境界バグフィックス`):**
-> - **English:** `6/6` verbatim AR–DSpark matches on **both 2-bit and 4-bit targets**, across cold and warm runs (`6/6` Hybrid `M=256` reproducibility). **Zero bit differences** in all tested 40-layer (`40/40`) and 8-prompt (`8/8`) consistency checks (`Swap = 0 B`). *(Scoped strictly to observed target parity on tested benchmarks — not a claim of universal `"100% Lossless Guaranteed"` or `"100% Original Model Fidelity"`.)*
-> - **日本語:** 2-bit・4-bit 両構成において、全 6 問で逐次推論（AR）と投機推論（DSpark）の生成文が完全一致（Cold/Warm 両条件で再現、Hybrid `M=256` も `6/6` 再現）。全 40 層・8 プロンプトの所定の数値等価性試験でもビット差ゼロ。
-> - Full 4-bug root-cause breakdown, mathematical error bound, and known limitations: **[`V6.6 Oracle Fix Report`](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)**.
+> **Lossless Greedy Speculative Decoding for Ultra-Low-Bit MoE Models (`V6.6.1`):**
+> *Algorithmically equivalent to greedy autoregressive decoding, with experimentally verified token-exact parity against the same quantized target (`Swap = 0 B`).*
+> - **Exp #1 (100 Unseen Prompts Raw Token IDs):** Track A (`M=0` 2-bit H64-VQ, `max_tokens=512`) **`100/100` (`32,386` raw tokens, `token_mm=0, seq_mm=0, eos_mm=0`, 95% 1-sided UCB `2.95%`)** + Track C (`M=-1` Pure 4-bit MXFP4, `max_tokens=256`) **`10/10` (`1,573` raw tokens, `0/0/0`)** ([JSON](benchmarks/kisn-v6-kit/results/v661_gb10_exp1_100prompts_tokids.json)).
+> - **Exp #2 (Adversarial Wrong-Draft Matrix, `K=1..7 × 7` patterns):** **`92/92 PASS`** (`46/46` Track A + `46/46` Track C, `595` forced rollbacks, `0` token mismatches, `0` logit bit diffs) ([JSON](benchmarks/kisn-v6-kit/results/v661_gb10_exp2_exp3_certified.json)).
+> - **Exp #3a (KV-Cache & DSV4 Multi-Step Rollback `128..32,768` + Bug #5 Fix):** Fixed `src/llama-kv-cache-dsv4.cpp` multi-step rollback snapshot plane shift (`prev_plane = rollback + (d - n_seq_tokens)`) → **`9/9 PASS` (`0` pre-boundary & `0` post-rollback bit diffs across `127|128` through `32767|32768`)** ([JSON](benchmarks/kisn-v6-kit/results/v661_gb10_exp2_exp3_certified.json)).
+> - **Exp #3b (Heterogeneous 6-Input All-6-Position 40-Layer MoE Audit):** **`40/40` layers (`7,372,800` floats/track), `0` bit diffs** on BOTH Track A & Track C.
+> - **Exp #4 (Formal Proof & Scope):** 5-condition inductive proof of greedy AR equivalence for Track A & Track C (`T = 0.0`, `EXACT_T1=1`). Track B (`Hybrid M=256` batch-union), Crossword `R689` Relaxed, `T > 0`, and 2-bit-vs-4-bit quantization fidelity remain explicitly outside the Lossless Greedy claim: **[`V6.6.1 Certification Report`](docs/V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md)** · **[`V6.6 Oracle Fix Report`](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)**.
 
 ### Official 6-Prompt Single Gen4 DGX Spark Benchmark (`V6.6` Exact Target Parity vs. `V6.5.1`, `max_tokens = 256`, Greedy `T = 0.0`, `Swap = 0 KiB`)
 
@@ -72,17 +75,18 @@ python3 ../../patches/gb10/apply_v66_oracle_parity_fixes.py --llama-src /path/to
 
 ## 📂 Repository Map & Version Archive
 
-- **[`patches/gb10/`](patches/gb10/)** — Single-Spark (`GB10`) C++/CUDA patches (`apply_v66_oracle_parity_fixes.py`, `test_v66_det_i64_superaccum.cu`, `audit_v66_40L_4bit_oracle.cpp`, `kisn_v651_dynamic_elastic_pool.cuh`, `apply_dynamic_elastic_lru_v651.py`, `test_dynamic_elastic_lru_v651.cpp`, `apply_crossword_relaxed_r689_v651.py`, `ds41_crossword_v53.cpp`).
+- **[`patches/gb10/`](patches/gb10/)** — Single-Spark (`GB10`) C++/CUDA patches (`apply_v66_oracle_parity_fixes.py` [5 bugs incl. Bug #5 DSV4 rollback], `verify_v661_exp2_exp3_gb10.cpp`, `test_v66_det_i64_superaccum.cu`, `audit_v66_40L_4bit_oracle.cpp`, `kisn_v651_dynamic_elastic_pool.cuh`, `apply_dynamic_elastic_lru_v651.py`, `test_dynamic_elastic_lru_v651.cpp`, `apply_crossword_relaxed_r689_v651.py`, `ds41_crossword_v53.cpp`).
 - **[`scripts/`](scripts/)** — Pure MIT self-distillation (`dspark_v651_2bit_self_distill.py`), official `mtp.*` exporter, Dual Spark alpha testbed (`kisn_twin_spark_testbed.py`), and telemetry UI (`kisn_visualizer.py`).
 - **[`benchmarks/kisn-v6-kit/`](benchmarks/kisn-v6-kit/README.md)** — Universal V6/V6.1 install kit + all verified raw JSON logs (GB10 & Apple Silicon Metal).
 - **[`docs/CORE_TECHNOLOGY.md`](docs/CORE_TECHNOLOGY.md)** & **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** — Original ideas vs. upstream foundations (`llama.cpp`, `io_uring`, GCLOCK, MTP) and contributor guide.
 
 <details>
-<summary><b>📚 Full Chronological Version Archive (`V6.6 → V1`) & Papers (click to expand)</b></summary>
+<summary><b>📚 Full Chronological Version Archive (`V6.6.1 → V1`) & Papers (click to expand)</b></summary>
 
 | Version | Dedicated Page | Focus |
 |---|---|---|
-| **🆕 V6.6** | [`V6.6: 4-Bit Oracle Hidden Quantization-Boundary Bug Fixes & 6/6 Exact Target Parity`](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md) | 4 oracle-caught bugs fixed (`R841`, `mmvq/mmvf/cublas`, `fattn 255|256`, `unit_gpu` Q33.30+E8M0); Track A/B/C `6/6` parity + `40/40` layer & `8/8` prompt audit (`Swap=0 B`) |
+| **🆕 V6.6.1** | [`V6.6.1: Lossless Greedy Speculative Decoding Certification & Bug #5 Multi-Step KV Fix`](docs/V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md) | Exp #1 (`100` unseen Track A `32,386` tok + `10` Track C `1,573` tok `0/0/0`), Exp #2 (`92/92` adv), Exp #3a (`9/9` KV `128..32K` 0-bit + Bug #5 fix), Exp #3b (`40/40` het `6×40L` 0-bit), Exp #4 inductive proof |
+| **V6.6** | [`V6.6: 4-Bit Oracle Hidden Quantization-Boundary Bug Fixes & 6/6 Exact Target Parity`](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md) | 4 oracle-caught bugs fixed (`R841`, `mmvq/mmvf/cublas`, `fattn 255|256`, `unit_gpu` Q33.30+E8M0); Track A/B/C `6/6` parity + `40/40` layer & `8/8` prompt audit (`Swap=0 B`) |
 | **V6.5.1** | [`V6.5.1: Dynamic Elastic UMA, 2-Bit SD DSpark, Crossword R689 & Dual Spark`](docs/V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md) | Single Gen4 Spark `25.45–25.86` avg / `29.82` pk (`ev=0`), Live `+2.89 GiB` Shrink PASS, Dual Spark alpha testbed & RFCs |
 | **V6.1.0** | [`V6.1: Universal Self-Drafter, 64 GB Apple Metal 552B E2E & Install Kit`](docs/versions/V6_UNIVERSAL_SELF_DRAFTER_AND_INSTALL_KIT.md) | Single Spark `22.12` (`16/16`), `61,230`-tok Needle `4/4`, `64 GB` M1 Max native Metal `6.14/8.78`, Mac+Spark `35.4–40.4` |
 | **V5.3** | [`V5.3: Parallel Prefill, Early Abort, KV=1 & Arm 6/7/9 Ablation`](docs/V5_3_PARALLEL_PREFILL_EARLY_ABORT_AND_ABLATION.md) | Mac + Spark parallel pipeline, `37/37` `KV=1` reuse, Standard-16 E2E win |

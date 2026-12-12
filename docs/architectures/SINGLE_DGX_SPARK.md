@@ -1,6 +1,6 @@
 # Architecture Track 1: Single NVIDIA DGX Spark / ThinkStation PGX (`1× GB10`, 128 GB UMA)
 
-> **Primary Active Focus of `KISNnoichigeki` (`V6.6`, `Swap = 0 B`, Pure MIT Patches Only — Zero Weights Redistributed)**
+> **Primary Active Focus of `KISNnoichigeki` (`V6.6.1`, `Swap = 0 B`, Pure MIT Patches Only — Zero Weights Redistributed)**
 
 This guide collects everything specific to running **552B `DeepSeek-V4.1-Flash-1017`** and **560B `LingSante-3.1-flash`** standalone on a **single 128 GB Unified Memory DGX Spark / ThinkStation PGX** (`117 GiB` usable UMA, `273 GB/s` LPDDR5X, `Swap = 0 B`).
 
@@ -12,7 +12,8 @@ This guide collects everything specific to running **552B `DeepSeek-V4.1-Flash-1
 
 | Mode (`1× Gen4 GB10`, 552B `DeepSeek-V4.1`, `Swap = 0 KiB`) | Avg Decode | Peak Decode | True E2E | Precision / Trade-off | Raw JSON & Full Report |
 |---|---:|---:|---:|---|---|
-| **🆕 `V6.6` Track A: Single-Pass `EXACT_T1=1` + 2-Bit SD DSpark** | **`22.86 tok/s`** | **`26.21 tok/s`** | **`21.14 tok/s`** | **`100% Observed Target Parity`**: 1.59–2.0 BPW `H64-VQ`, **`AR==DSpark: 6/6`**, **`P1==P2: 6/6`** (`+60.1%` vs 6-pass `14.28`; `+0.3%` True E2E vs AR `21.08`) | [`v66_gb10_trackA_official6_parity.json`](../../benchmarks/kisn-v6-kit/results/v66_gb10_trackA_official6_parity.json) · [V6.6 Oracle Report](../V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md) |
+| **🆕 `V6.6.1` Lossless Greedy Certification (Track A & Track C, `EXACT_T1=1` + Bug #5)** | `17.33` *(co-res)* / **`22.86`** *(warm)* | **`26.21 tok/s`** | `16.47` / **`21.14`** | **`Lossless Greedy Speculative Decoding`**: `100/100` unseen Track A (`32,386` tok) + `10/10` Track C (`1,573` tok) `0/0/0`; `92/92` adv drafts; **`9/9` KV `128..32K` 0-bit**; `40/40` het `6×40L` 0-bit | [`V6.6.1 Certification`](../V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md) · [`Exp #1 JSON`](../../benchmarks/kisn-v6-kit/results/v661_gb10_exp1_100prompts_tokids.json) · [`Exp #2/#3 JSON`](../../benchmarks/kisn-v6-kit/results/v661_gb10_exp2_exp3_certified.json) |
+| **`V6.6` Track A: Single-Pass `EXACT_T1=1` + 2-Bit SD DSpark** | **`22.86 tok/s`** | **`26.21 tok/s`** | **`21.14 tok/s`** | **`100% Observed Target Parity`**: 1.59–2.0 BPW `H64-VQ`, **`AR==DSpark: 6/6`**, **`P1==P2: 6/6`** (`+60.1%` vs 6-pass `14.28`; `+0.3%` True E2E vs AR `21.08`) | [`v66_gb10_trackA_official6_parity.json`](../../benchmarks/kisn-v6-kit/results/v66_gb10_trackA_official6_parity.json) · [V6.6 Oracle Report](../V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md) |
 | **🆕 `V6.6` Track B: Hybrid `M=256` (`EXACT_T1=1`, Q33.30 Superaccum)** | **`5.90 tok/s`** | `6.90 tok/s` | **`5.10 tok/s`** | Top-11.1% 4-bit MXFP4 + 2-bit tail, **`AR P1==P2: 6/6`**; fixes `en_science` → `~85–88 °C` & `jp_logic` → pure Japanese (`-51.5%` KL) | [`v66_gb10_trackBC_official6_parity.json`](../../benchmarks/kisn-v6-kit/results/v66_gb10_trackBC_official6_parity.json) · [40L Audit JSON](../../benchmarks/kisn-v6-kit/results/v66_gb10_40L_4bit_oracle_audit.json) |
 | **🆕 `V6.6` Track C: Pure 4-bit MXFP4 (`M=-1`, `EXACT_T1=1`, Q33.30)** | `4.00` (`AR`) / `2.35` (`SD`) | `4.77 tok/s` | `3.25` / `2.08` | Unmodified 4-bit MXFP4, **`AR==DSpark: 6/6`**, **`P1==P2: 6/6`** (`en_science ~88 °C`, pure Japanese; SD proves exact 4-bit parity) | [`v66_gb10_trackBC_official6_parity.json`](../../benchmarks/kisn-v6-kit/results/v66_gb10_trackBC_official6_parity.json) · [V6.6 Oracle Report](../V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md) |
 | **`V6.5.1` Dynamic Elastic UMA + 2-Bit SD DSpark + Crossword `R689` (`EXACT_T1=0`)** | **`25.86 tok/s`** | **`29.82 tok/s`** | **`23.97 tok/s`** | 1.59–2.0 BPW `H64-VQ` (`ev=0`), opt-in relaxed `top_k=5, margin=2.0` | [`v651_gb10_official6_dynamic_uma_dspark.json`](../../benchmarks/kisn-v6-kit/results/v651_gb10_official6_dynamic_uma_dspark.json) · [Report](../V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md) |
@@ -27,7 +28,9 @@ This guide collects everything specific to running **552B `DeepSeek-V4.1-Flash-1
 
 ## 2. Core Single-Spark Patches & Guides
 
-- **🆕 Full `V6.6` 4-Bit Oracle Hidden Audit & `6/6` Target-Parity Technical Report**: [`docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md`](../V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)
+- **🆕 Full `V6.6.1` Lossless Greedy Speculative Decoding Certification (Exp #1–#4 + Bug #5 DSV4 Rollback Fix)**: [`docs/V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md`](../V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md)
+  - [`patches/gb10/verify_v661_exp2_exp3_gb10.cpp`](../../patches/gb10/verify_v661_exp2_exp3_gb10.cpp) · [`benchmarks/kisn-v6-kit/bench_v661_exp1_100prompts_tokids.py`](../../benchmarks/kisn-v6-kit/bench_v661_exp1_100prompts_tokids.py)
+- **Full `V6.6` 4-Bit Oracle Hidden Audit & `6/6` Target-Parity Technical Report**: [`docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md`](../V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)
   - [`patches/gb10/apply_v66_oracle_parity_fixes.py`](../../patches/gb10/apply_v66_oracle_parity_fixes.py) · [`patches/gb10/test_v66_det_i64_superaccum.cu`](../../patches/gb10/test_v66_det_i64_superaccum.cu) · [`patches/gb10/audit_v66_40L_4bit_oracle.cpp`](../../patches/gb10/audit_v66_40L_4bit_oracle.cpp)
 - **Full `V6.5.1` Technical Report & Honest Content Audit**: [`docs/V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md`](../V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md)
 - **Zero-Swap Dynamic Elastic UMA Pool (Bonus — Opt-In OFF by Default)**:
