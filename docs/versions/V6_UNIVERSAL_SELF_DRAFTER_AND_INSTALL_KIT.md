@@ -37,7 +37,7 @@ V6 のすべての高速化を一括して「近似」または「完全無劣�
 | V6 構成要素 | 数学的保証の性質 | 現状の検証水準（Level 1–5） |
 |---|---|---|
 | **Batch-Union 重み＆LUT復号再利用** | **実数演算上で数学的に等価**（$y_i = \sum_{e \in S_i} g_{i,e} F_e(x_i)$ を和集合 $U = \bigcup_{i=1}^B S_i$ 上で評価し $S_i, g_{i,e}$ を不変に保持；浮動小数点加算順の微小差のみ） | **Level 5（代数的等価）**＋ Level 4 カーネル単体 `diff=0.00e+00` |
-| **KV キャッシュロールバック (`seq_rm`)** | **状態完全復元が条件**（fail-closed 戻り値検査＋`CHECK_KV_ROLLBACK`） | **Level 4 確認済み（6/6 PASS）**（`n_prompt=39`: `M=0→0` `cos=1.00000000 / diff=0.000`, `M=0→-1` FP32 `cos=0.99983249 / diff=0.456`, `SM_121a` TC `cos=0.99996904 / diff=0.157`；`n_prompt=4,508`: `cos=0.99914557 / top1=True`） |
+| **KV キャッシュロールバック (`seq_rm`)** | **状態完全復元が条件**（fail-closed 戻り値検査＋`CHECK_KV_ROLLBACK`） | **~~Level 4 確認済み（6/6 PASS）~~ `2026-12-12` 監査訂正（単一バッチ検証は安全、逐次 `T=1` 複数歩の DSV4 圧縮状態 `seq_rm` は要チェックポイント復元）**：`n_prompt=39` は 5/5 一致、`n_prompt=4,508` は `cos=0.99914557 / diff=0.713`（旧 `eff_gate` バグで `0.98` へ緩和されていたものを修正済み、詳細は §3.2 監査追記参照） |
 | **H64-VQ 超低ビット量子化 (`1.59 BPW`)** | **近似演算**（$\hat{W}=W+E$, 単層上限 $\|\hat{W}x-Wx\|_2 \le \|E\|_2\|x\|_2$；多層伝播とルータ切替は実測評価が必須） | **Level 1–2**（Std-16 `16/16` — ※ $N=16$ での不一致率片側 95% 信頼上限は `17.1%` のため GPQA 全 198 問・AIME 全 30 問へ拡大予定） |
 | **部分 Exact 補正 (`Hybrid M=256`)** | **補正ニューロン数 $M$ に依存する適応近似** | **Level 1–2**（NVMe `-88.6%〜-90.8%`＋実質 E2E `+22%〜+64%`） |
 | **Self-Crossword 検証** | **検証器依存**（Exact-weight + Strict greedy Top-1；将来的に最大・第2ロジット差 $\Delta > 2\epsilon$ による理論保証ゲートへ拡張可能） | **Level 3–4**（`TC=0` で `2/3` 問完全一致、`TC=1` は Near-Exact `cos=0.9991`） |
@@ -132,7 +132,14 @@ Following independent code & peer review, V6.0.1–V6.0.2 verified all structura
 | `M=0 → M=-1` (Strict Self-Crossword, `TC=0`) | `39` | `0.99964987` / `0.558` | **`0.99983249` / `0.456`** | PASS | `67.6 µs` | **PASS** |
 | `M=0 → M=256` (Hybrid Self-Crossword, `TC=0`) | `39` | `0.98841440` / `3.207` | **`0.99070833` / `2.617`** | PASS | `68.1 µs` | **PASS** |
 | `M=0 → M=-1` (Strict `SM_121a` FP4 TC, `TC=1`) | `39` | `0.99945654` / `0.626` | **`0.99996904` / `0.157`** | PASS | `67.8 µs` | **PASS** |
-| `M=0 → M=0` (Filled `4.5K` Prompt, `TC=1`) | `4,508` | `1.00000000` / `0.000` | `0.99914557` / `0.713` | PASS | `78.7 µs` | **PASS** |
+| `M=0 → M=0` (Filled `4.5K` Prompt, `TC=1`) | `4,508` | `1.00000000` / `0.000` | `0.99914557` / `0.713` | PASS | `78.7 µs` | ~~**PASS**~~ **2026-12-12 訂正: 厳密下限 `0.9999` 未達（DSV4 逐次 `T=1` `seq_rm` 制約を特定）** |
+
+> [!WARNING]
+> **Transparent Audit Addendum (2026-12-12) — Root Cause of `4,508`-Token KV Rollback Drift (`cos = 0.99914557`, `max_diff = 0.713`):**
+> Following an external code audit, we traced **both** the gate bug and the underlying numerical cause directly in source code (preserving the original JSON untouched):
+> 1. **Loose Gate Bug in `kisn_v6_self_crossword.cpp` (`L701`, fixed):** The original line `eff_gate = std::min(kKvRollbackMinLogitCos, base_cos - 0.02)` silently loosened the threshold to **`0.98`** even when `base_cos == 1.0`, falsely marking `0.99914557 < 0.9999` as `PASS`. Fixed so `base_cos >= 0.9999` strictly enforces `0.9999` (and logs `eff_gate` in JSON).
+> 2. **Exact Architectural Root Cause in `llama-kv-cache-dsv4.cpp` (`dsv4_build_comp_plan`, `L698–718`):** DeepSeek-V4.1's `llama_kv_cache_dsv4` snapshots its rolling compressed-KV states (`csa_state`, `hca_state`, `lid_state`) **only across tokens within the single most recent `llama_decode` ubatch (`n_seq_tokens`)**. When `CHECK_KV_ROLLBACK` ran `n_adv = 16` *separate* `T=1` decodes (`n_seq_tokens = 1`) and called `llama_memory_seq_rm(..., np - 1, -1)` (`rollback = 17`), `kv_raw` rolled back cleanly, but `seq_rm` silently returned `true` while restoring a stale compressed-state plane from **1 token ago** instead of 17 tokens ago. At `n_prompt = 39` (`pos = 38`, `(38+1) % 2 != 0`), no compressed block completed on re-decode so the stale state was masked (`diff = 0.000`). At `n_prompt = 4,508` (`pos = 4507`, `(4507+1) % 4 == 0`), a CSA/LID block completed right on the re-decoded token and read the stale ring-buffer slots (`cos = 0.99914557`, `max_diff = 0.713`).
+> 3. **Scope Boundary (What Is Safe vs. What Needs Checkpointing):** **V6.5.1 `llama-server` + DSpark is unaffected**, because it drafts in a separate model and submits **one batched verify `llama_decode` (`n_seq_tokens = K + 1 >= rollback`)** before calling `seq_rm` on rejected tail tokens. Conversely, **multi-step sequential `T=1` self-drafting** (`SELF_CROSSWORD` / multi-step `CHECK_KV_ROLLBACK` with `n_adv > 1` separate `T=1` calls) on DeepSeek-V4.1 requires explicit `llama_state_seq_get_data` / `set_data` checkpoint rollback rather than `seq_rm` alone.
 
    - *慎重な学術的解釈*：短文（`n_prompt = 39`）の異精度切替を含む全 5 条件で、**測定されたベースライン変動（ロールバックなし再実行の誤差範囲）を超える KV 汚染は検出されず**、観測された微小変動は FP32 `atomicAdd` の非決定性と整合します（ロールバックなしより誤差が小さいケースも通常変動の範囲内であり、ロールバックが精度を改善するという主張ではありません）。また `n_prompt = 4,508` では Top-1 一致（`PASS`）を維持しつつ `max_diff = 0.713` が観測されており、長文での反復分布・逆方向切替（`M=-1 → M=0`）・連続ロールバック累積誤差は今後の継続検証対象とします。
 

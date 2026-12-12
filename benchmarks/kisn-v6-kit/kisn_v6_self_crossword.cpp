@@ -55,7 +55,9 @@ constexpr int32_t kDefaultGpuLayers = 99;
 constexpr int32_t kDefaultThreadsDecode = 2;
 constexpr int32_t kDefaultThreadsBatch = 8;
 constexpr size_t  kPieceBufBytes = 256;
-constexpr double  kKvRollbackMinLogitCos = 0.9999;  // 同一 T=1 経路の KV ロールバック前後ロジット余弦類似度下限
+constexpr double  kKvRollbackMinLogitCos = 0.9999;   // 同一 T=1 経路の KV ロールバック前後ロジット余弦類似度下限（厳密ベースライン時）
+constexpr double  kKvRollbackNoiseMargin = 0.002;    // 非決定的ベースライン (base_cos < 0.9999) 時にのみ適用する許容マージン
+constexpr double  kKvRollbackFloorCos    = 0.98;     // 非決定的ベースライン時の最低下限（健全性フロア）
 
 static double now_s() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -354,6 +356,16 @@ static void handle_self_crossword(
         if (static_cast<int32_t>(committed.size()) >= max_tokens) break;
 
         // STEP A: ゼロ SSD H64-VQ 自己ドラフト K トークン
+        // [2026-12-12 監査注記 / DSV4 制約]:
+        //   DeepSeek-V4.1 の `llama_kv_cache_dsv4` (`dsv4_build_comp_plan`) は、
+        //   圧縮状態 (`csa_state` / `hca_state` / `lid_state`) のスナップショットを
+        //   「直前 1 回の `llama_decode` バッチ内 (`n_seq_tokens`)」に対してのみ保持する。
+        //   そのため `max_k > 1` を `T=1` の逐次呼び出しで進めた直後に `llama_memory_seq_rm` のみで
+        //   ロールバックすると、`kv_raw` は戻るが圧縮状態リングバッファが 1 トークン前の状態のままで
+        //   残存する（ブロック完成位置 `(pos+1) % ratio == 0` で露出）。
+        //   ※ V6.5.1 の `llama-server` + 外部/DSpark ドラフター（1 バッチ `T=K+1` 検証→ロールバック）
+        //      はこの制約の影響を受けない。本ハーネスの逐次 T=1 自己ドラフトを DSV4 圧縮層で厳密復元する
+        //      には `llama_state_seq_get_data` / `set_data` による明示チェックポイント復元が必要。
         kisn_h64vq_set_residual_m(0);
         const int32_t rem_budget = std::min(chunk_k, max_tokens - static_cast<int32_t>(committed.size()));
         const int32_t max_k = std::min(rem_budget, n_ctx - base_pos - 3);
@@ -560,9 +572,13 @@ static void compute_logit_diff(
 //   1) プロンプト先頭 [0..np-2] を verifier_residual_m で prefill し、末尾 p_toks[np-1] を
 //      単一トークン (T=1) でデコードして参照ロジットと Top-1 トークンを記録する。
 //   2) 低精度 H64-VQ 自己ドラフタ (residual_m=0) に切り替え、n_adv トークン先まで KV を進める。
+//      ※ [2026-12-12 監査修正]: `llama_kv_cache_dsv4` は直前 1 バッチ内のロールバックのみ厳密対応。
+//        逐次 T=1 を複数回回して `seq_rm` する従来モードは DSV4 圧縮状態の未復元を検出する診断用途となり、
+//        `base_cos >= 0.9999` の場合に `eff_gate` を `0.98` へ緩めてしまっていた旧式
+//        (`std::min(kKvRollbackMinLogitCos, base_cos - 0.02)`) を修正し、`0.9999` を厳守する。
 //   3) llama_memory_seq_rm(mem, 0, np - 1, -1) で巻き戻す（戻り値 false は fail-closed 失敗）。
 //   4) verifier_residual_m に戻し、同一の T=1 経路で p_toks[np-1] を再デコードして
-//      Top-1 一致かつロジット cos >= min(kKvRollbackMinLogitCos, baseline_repeat_cos - 0.02) を検証する。
+//      Top-1 一致かつロジット cos >= eff_gate を検証する。
 static void handle_check_kv_rollback(
     llama_context* ctx,
     const llama_vocab* vocab,
@@ -698,7 +714,12 @@ static void handle_check_kv_rollback(
     double cos_sim = 0.0, max_diff = 0.0;
     compute_logit_diff(ref_logits, lg1, n_vocab, cos_sim, max_diff);
     const bool top1_match = (ref_tok == after_tok);
-    const double eff_gate = std::min(kKvRollbackMinLogitCos, base_cos - 0.02);
+    // [2026-12-12 監査修正]: 旧式 `std::min(kKvRollbackMinLogitCos, base_cos - 0.02)` は
+    // base_cos == 1.0 の厳密条件でも合格下限を 0.98 まで緩めてしまう欠陥があったため、
+    // base_cos >= 0.9999 の場合は 0.9999 を厳守するよう修正。
+    const double eff_gate = (base_cos >= kKvRollbackMinLogitCos)
+        ? kKvRollbackMinLogitCos
+        : std::max(kKvRollbackFloorCos, base_cos - kKvRollbackNoiseMargin);
     const bool passed = (rm_ok && top1_match && cos_sim >= eff_gate && eff_verifier_m_base == eff_verifier_m_after);
     std::printf(
         "{\"mode\":\"CHECK_KV_ROLLBACK\",\"passed\":%s,\"n_prompt\":%d,\"n_adv\":%d,"
@@ -707,7 +728,7 @@ static void handle_check_kv_rollback(
         "\"exact_dispatches_base\":%llu,\"exact_dispatches_redecode\":%llu,\"same_t1_path\":true,"
         "\"prefill_seconds\":%.4f,\"rm_ok\":true,\"base_tok\":%d,\"ref_tok\":%d,\"after_tok\":%d,"
         "\"top1_match\":%s,\"baseline_repeat_cos\":%.8f,\"baseline_repeat_max_diff\":%.6f,"
-        "\"logit_cos\":%.8f,\"max_abs_diff\":%.6f,\"rollback_ms\":%.4f}\n",
+        "\"eff_gate\":%.6f,\"logit_cos\":%.8f,\"max_abs_diff\":%.6f,\"rollback_ms\":%.4f}\n",
         passed ? "true" : "false", np, n_adv,
         draft_residual_m, eff_draft_m,
         verifier_residual_m, eff_verifier_m_base, eff_verifier_m_after,
@@ -715,7 +736,7 @@ static void handle_check_kv_rollback(
         static_cast<unsigned long long>(exact_re_dispatches),
         prefill_s,
         static_cast<int>(base_tok), static_cast<int>(ref_tok), static_cast<int>(after_tok),
-        top1_match ? "true" : "false", base_cos, base_max_diff, cos_sim, max_diff, rm_ms);
+        top1_match ? "true" : "false", base_cos, base_max_diff, eff_gate, cos_sim, max_diff, rm_ms);
     std::fflush(stdout);
 }
 
