@@ -1,0 +1,38 @@
+# Architecture Track 1: Single NVIDIA DGX Spark / ThinkStation PGX (`1× GB10`, 128 GB UMA)
+
+> **Primary Active Focus of `KISNnoichigeki` (`V6.5.1`, `Swap = 0 B`, Pure MIT Patches Only — Zero Weights Redistributed)**
+
+This guide collects everything specific to running **552B `DeepSeek-V4.1-Flash-1017`** and **560B `LingSante-3.1-flash`** standalone on a **single 128 GB Unified Memory DGX Spark / ThinkStation PGX** (`117 GiB` usable UMA, `273 GB/s` LPDDR5X, `Swap = 0 B`).
+
+![KISNnoichigeki V6.5.1 Single Gen4 DGX Spark Comparison & Live Zero-Swap Shrink Proof](../KISNnoichigeki_V651_Single_Spark_Comparison.png)
+
+---
+
+## 1. Verified Single-Spark Performance Summary (`B = 1`, `Swap = 0 KiB`)
+
+| Mode (`1× Gen4 GB10`, 552B `DeepSeek-V4.1`, `Swap = 0 KiB`) | Avg Decode | Peak Decode | True E2E | Precision / Trade-off | Raw JSON & Full Report |
+|---|---:|---:|---:|---|---|
+| **🆕 `V6.5.1` Dynamic Elastic UMA + 2-Bit SD DSpark + Crossword `R689`** | **`25.86 tok/s`** | **`29.82 tok/s`** | **`23.97 tok/s`** | 1.59–2.0 BPW `H64-VQ` (`ev=0`), opt-in relaxed `top_k=5, margin=2.0` | [`v651_gb10_official6_dynamic_uma_dspark.json`](../../benchmarks/kisn-v6-kit/results/v651_gb10_official6_dynamic_uma_dspark.json) · [Report](../V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md) |
+| **🆕 `V6.5.1` Dynamic Elastic UMA + 2-Bit SD DSpark (100% Lossless)** | **`25.45 tok/s`** | **`28.33 tok/s`** | **`23.83 tok/s`** | 1.59–2.0 BPW `H64-VQ` (`ev=0`), strict lossless + live `+2.89 GiB` Shrink PASS (`20.11 tok/s`) | [`v651_gb10_official6_dynamic_uma_dspark.json`](../../benchmarks/kisn-v6-kit/results/v651_gb10_official6_dynamic_uma_dspark.json) · [Report](../V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md) |
+| **`V6.5.1` AR Baseline (Static 80 GiB, no drafter)** | `22.15 tok/s` | `23.13 tok/s` | `20.86 tok/s` | 1.59–2.0 BPW `H64-VQ` (`ev=0`, `0.1 MiB` NVMe/prompt) | [`v651_gb10_official6_dynamic_uma_dspark.json`](../../benchmarks/kisn-v6-kit/results/v651_gb10_official6_dynamic_uma_dspark.json) |
+| **`V6.1` Everyday Full-RAM Standalone (`n_ctx=4096`, Std-16)** | `22.12 tok/s` | `22.68 tok/s` | `16.44 tok/s` | `1.59 BPW` `H64-VQ`, `16/16` Standard-16 PASS | [`v6_gb10_fullram_22tps_std16.json`](../../benchmarks/kisn-v6-kit/results/v6_gb10_fullram_22tps_std16.json) · [V6.1 Report](../versions/V6_UNIVERSAL_SELF_DRAFTER_AND_INSTALL_KIT.md) |
+| **`V6.0.2` Real Filled-Context `61,230` tok (`n_ctx=65536`)** | `4.82–9.66 tok/s` | `9.66 tok/s` | — | `4/4` Needle-in-a-Haystack verbatim recall + `6/6` KV Rollback PASS | [`v6_gb10_kv_rollback_and_filled64k.json`](../../benchmarks/kisn-v6-kit/results/v6_gb10_kv_rollback_and_filled64k.json) |
+| **`V1` 4-Bit MXFP4 Local 8 KB NVMe (`R846a`, no H64-VQ)** | `14.59 tok/s` | `16.63 tok/s` | — | 4-bit MXFP4 SVD neuron-packed (`9/9` gold accuracy) | [GB10 Reproduction Guide](../REPRODUCTION_GB10.md) |
+| *Community Ref: STBLarge (Author-reported, 1× **Gen5** FE PM9E1)* | *`20.80 tok/s`* | *`29.80 tok/s`* | *—* | *Unmodified 4-bit MXFP4 streamed at `11.4 GiB/s` (higher exact fidelity)* | [Honest Comparison](../V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md#3-humble-apples-to-apples-comparison-vs-stblarge-stblabs) |
+
+---
+
+## 2. Core Single-Spark Patches & Guides
+
+- **Full `V6.5.1` Technical Report & Honest Content Audit**: [`docs/V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md`](../V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md)
+- **Zero-Swap Dynamic Elastic UMA Pool (Bonus — Opt-In OFF by Default)**:
+  - [`patches/gb10/kisn_v651_dynamic_elastic_pool.cuh`](../../patches/gb10/kisn_v651_dynamic_elastic_pool.cuh)
+  - [`patches/gb10/apply_dynamic_elastic_lru_v651.py`](../../patches/gb10/apply_dynamic_elastic_lru_v651.py)
+  - [`patches/gb10/test_dynamic_elastic_lru_v651.cpp`](../../patches/gb10/test_dynamic_elastic_lru_v651.cpp) *(Always run on your kernel before enabling `LLAMA_UNIT_GPU_H64_DYNAMIC_RAM=1`!)*
+- **Crossword Relaxed Acceptance (`R689`, Opt-In)**: [`patches/gb10/apply_crossword_relaxed_r689_v651.py`](../../patches/gb10/apply_crossword_relaxed_r689_v651.py)
+- **7.5-Min 2-Bit Self-Distillation Pipeline (Pure MIT Scripts)**: [`scripts/dspark_v651_2bit_self_distill.py`](../../scripts/dspark_v651_2bit_self_distill.py) · [`scripts/deepseek41_dspark_export_official_r830.py`](../../scripts/deepseek41_dspark_export_official_r830.py)
+- **Interactive 30-Second Install Kit**: [`benchmarks/kisn-v6-kit/README.md`](../../benchmarks/kisn-v6-kit/README.md)
+- **Standalone 1× Spark 4-Bit MXFP4 + Local Drafter (`V5`)**: [`docs/SINGLE_DGX_SPARK_DS41_V5_INSTALL.md`](../SINGLE_DGX_SPARK_DS41_V5_INSTALL.md)
+- **Medical 560B `LingSante-3.1-flash` on Single Spark**:
+  - [🩺 Beginner Install Guide (JA)](../LINGSANTE_BEGINNER_INSTALL_GUIDE.md)
+  - [🩺 560B Architecture & Technical Guide](../LINGSANTE_560B_MULTIMODAL_ARCHITECTURE_AND_INSTALL.md)
