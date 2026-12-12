@@ -1,5 +1,8 @@
 # KISNnoichigeki `V6.6` — 4-Bit Oracle Hidden Quantization-Boundary Bug Fixes & Single-Pass `6/6` Exact Target-Equivalence (`oracle hiddenによる量子境界バグフィックス`)
 
+> **100% Observed Target Parity / 実測ターゲット一致率 100%**
+> `6/6` verbatim AR–DSpark matches on **both 2-bit and 4-bit targets**, across cold and warm runs; `6/6` Hybrid `M=256` reproducibility; **zero bit differences** across all tested 40-layer (`40/40`) and 8-prompt (`8/8`) consistency checks (`Swap = 0 B`). *(Scoped strictly to observed target parity on tested benchmarks — not a claim of universal `"100% Lossless Guaranteed"` or `"100% Original Model Fidelity"`.)*
+>
 > **Pure MIT Patches, Self-Tests & Raw Audit Logs Only (Zero Redistributed Weights)**
 > Every fix in `V6.6` is a strict, non-heuristic implementation bug fix discovered via **4-bit Oracle Hidden and node-level quantization-boundary auditing** (`oracle hiddenによる量子境界バグフィックス`). No per-layer scaling hacks, no prompt-specific tuning, and no model weights are distributed.
 
@@ -20,7 +23,7 @@ Using node-by-node Oracle tensor hashing (`LLAMA_KISN_ORACLE_DUMP`) and isolated
 | **Track C: Pure 4-bit MXFP4 (`M=-1`, Unmodified 4-bit Experts, `EXACT_T1=1`)** | **`6/6`** *(was nondeterministic)* | **`6/6`** | **`P1=6/6, P2=6/6`** | `4.00` / `2.35 tok/s` *(see Note 1)* | `3.25` / `2.08 tok/s` | **`~88 °C` (Accurate!) / Pure Japanese (Fixed!)** | [`v66_gb10_trackBC_official6_parity.json`](../benchmarks/kisn-v6-kit/results/v66_gb10_trackBC_official6_parity.json) |
 
 > **Honest Disclosure Notes:**
-> 1. **Track A Speed Trade-off (`V6.5.1` `25.45` → `V6.6` `22.86 tok/s`, vs `V3` 6-pass `14.28 tok/s`)**: Enforcing single-pass `LLAMA_KISN_EXACT_T1_MATCH=1` (uniform `nwarps=4` `mmvq` + disabling `K->ne[1]`-dependent `stream-K` splits on `Q->ne[1]==1`) trades `~2.6 tok/s` (`-10.2%`) relative to non-deterministic `V6.5.1` to guarantee **`6/6` bit-exact `AR == DSpark` target equivalence**, while remaining **`+60.1%` faster** than naive 6-pass column slicing (`14.28 tok/s`). Setting `LLAMA_KISN_EXACT_T1_MATCH=0` restores legacy speed whenever exact target parity is not required.
+> 1. **Track A Speed Trade-off (`V6.5.1` `25.45` → `V6.6` `22.86 tok/s`, True E2E `21.08 → 21.14 tok/s` = `+0.3%`, vs `V3` 6-pass `14.28 tok/s`)**: Enforcing single-pass `LLAMA_KISN_EXACT_T1_MATCH=1` (uniform `nwarps=4` `mmvq` + disabling `K->ne[1]`-dependent `stream-K` splits on `Q->ne[1]==1`) trades `~2.6 tok/s` (`-10.2%`) relative to non-deterministic `V6.5.1` to guarantee **`100% Observed Target Parity` (`6/6`)**, while remaining **`+60.1%` faster** than naive 6-pass column slicing (`14.28 tok/s`). In True E2E wall time, exact-parity Track A DSpark (`21.14 tok/s`) is currently `+0.3%` over Track A AR (`21.08 tok/s`); recovering `V6.5.1` speed while preserving bit-exact determinism is our next optimization target. Setting `LLAMA_KISN_EXACT_T1_MATCH=0` restores legacy speed whenever exact target parity is not required.
 > 2. **Track C (`Pure 4-bit`) DSpark Speed (`2.35 tok/s` vs AR `4.00 tok/s`)**: We reused the 2-bit-distilled drafter (`dspark-v65-2bit.gguf`, `44.0%` acceptance against 4-bit), so verifying 6 tokens streamed `1.48 TiB` (`1,518 GiB`, `1,554,051 MiB`) vs `0.87 TiB` (`894 GiB`, `915,247 MiB`) of 18 MiB 4-bit experts over Gen4 NVMe. Track C DSpark is reported strictly as a **verbatim Pure 4-bit correctness proof (`AR == DSpark: 6/6`)**, not a Gen4 SSD speedup claim.
 > 3. **Target Equivalence vs. Quantization Fidelity**: We strictly separate **(a) Target Equivalence (`AR == DSpark` against the chosen precision track)** from **(b) 4-bit Reference Fidelity** (audited quantitatively across all 40 MoE layers and 8 prompts in Section 4).
 
@@ -54,6 +57,11 @@ Before full-model benchmarking, we verified Bug #4 in isolation on GB10 (`sm_121
 [CTRL] legacy FP32 atomicAdd asc vs rev: bits=4957/5120 max_abs=4.639e-03 (expected >0)
 GATE1_DET_I64_TEST: PASS
 ```
+
+### 3.1 Mathematical Rounding Bound & Anomaly Telemetry (`Q33.30`)
+Because `Q33.30` maps each unit contribution $a_i$ to $\operatorname{round}(2^{30} a_i) \in \mathbb{Z}/2^{64}\mathbb{Z}$ before associative integer summation,
+$$S = 2^{-30} \sum_{i=1}^{2304} \operatorname{round}(2^{30} a_i),$$
+assuming no clamping occurs, the theoretical worst-case absolute rounding error introduced strictly by the fixed-point conversion across $n_{\text{ff}} = 2304$ units is bounded by $2304 \times 2^{-31} \approx 1.073 \times 10^{-6}$ (excluding prior gate/up dot-product rounding and final `double -> float` cast; empirically measured `rel_L2 = 3.473e-07` vs. FP64). `apply_v66_oracle_parity_fixes.py` also includes zero-overhead device-side anomaly counters (`g_det_q30_anomalies[2]` exported via `kisn_h64vq_get_det_anomaly_counts`) to detect any `NaN`/`Inf` or clamp events when porting to other models with larger $n_{\text{ff}}$.
 
 ---
 
@@ -91,6 +99,8 @@ To verify zero overfitting and confirm cache-eviction invariance (runtime `[KISN
 | `holdout_gpu_cache` | **Unseen Holdout** | `0.0608` | `0.1097` | `4/4` → **`4/4`** | `4/4` → **`4/4`** | **`0 / 0 / 0 / 0`** |
 | **8-Prompt Aggregate (`32` steps)** | **All 8** | **`0.6029`** | **`0.2925` (`-51.5%`)** | **`23/32` (`71.9%`) → `28/32` (`87.5%`)** | **`30/32` (`93.8%`) → `31/32` (`96.9%`)** | **`0 / 0 / 0 / 0` (100% Bit-Exact!)** |
 
+*Per-prompt caveat*: While aggregate KL drops `-51.5%` (`0.6029 → 0.2925`) and `en_science` / `jp_logic` / `jp_arith` / `gsm8k_word` improve `3.5×–8.4×`, on 3 of the 8 prompts (`python_code`, `math_proof`, `holdout_gpu_cache`) Hybrid `M=256` shows slightly higher teacher-forced KL than `M=0` (though `Top-1` matches `4/4`, `3/4`, `4/4`). Selective top-M 4-bit correction improves aggregate fidelity substantially, not monotonically on every individual token.
+
 ---
 
 ## 5. Content Audit Across All 3 Precision Tracks (Causal Proof)
@@ -117,3 +127,15 @@ Inspecting the complete unedited decoded outputs archived in [`v66_gb10_trackA_o
   - [`benchmarks/kisn-v6-kit/results/v66_gb10_trackA_official6_parity.json`](../benchmarks/kisn-v6-kit/results/v66_gb10_trackA_official6_parity.json)
   - [`benchmarks/kisn-v6-kit/results/v66_gb10_trackBC_official6_parity.json`](../benchmarks/kisn-v6-kit/results/v66_gb10_trackBC_official6_parity.json)
   - [`benchmarks/kisn-v6-kit/results/v66_gb10_40L_4bit_oracle_audit.json`](../benchmarks/kisn-v6-kit/results/v66_gb10_40L_4bit_oracle_audit.json)
+
+---
+
+## 7. Known Limitations & Next Verification Steps
+
+In keeping with strict engineering transparency (and following independent external audit review):
+
+1. **Internal vs. Independent 4-Bit Reference**: Part 1 & Part 2 compare against KISN's own Pure 4-bit MXFP4 (`M=-1`) engine (verified against FP64 at the unit level in Gate 1), not a separate third-party reference engine (e.g., PyTorch/vLLM FP32/MXFP4).
+2. **Per-Layer `T=6` Batch Diversity**: Part 1 replicated the exact captured token 6× (`T=6`) to isolate batch-size invariance; testing heterogeneous `T=6` batches with distinct tokens/expert routes per slot is a planned follow-up.
+3. **Hybrid `M=256` Batch-Union Semantics**: `M=256` achieves `6/6` sequential (`P1 == P2`) determinism, whereas `T>1` speculative batches select a batch-union top-M mask by design (not per-token top-M).
+4. **Full Token ID Arrays in Raw JSONs**: Our official 6-prompt JSONs archive complete decoded strings, token counts (`n_gen`), and EOG flags (`hit_eog`); logging raw generated token ID arrays alongside text will be added in the next harness revision.
+5. **Long-Context Multi-Step KV Rollback & Exact-Mode Speed Recovery**: Multi-step checkpoint rollback for `llama-kv-cache-dsv4.cpp` (`4,508`-tok case) and recovering `V6.5.1` throughput (`25.45 tok/s`) without sacrificing `V6.6` `100% Observed Target Parity` (e.g., padding-invariant `pos_max` tile scheduling in FlashAttention) remain active next-release goals.

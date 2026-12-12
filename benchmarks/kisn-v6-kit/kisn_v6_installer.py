@@ -1105,20 +1105,35 @@ def emit_install_bundle(hw: HardwareProfile, prefs: InstallPreferences, plan: In
     uring_link = "-luring" if hw.toolchain.has_liburing else ""
     build_sh = f"""#!/usr/bin/env bash
 set -euo pipefail
-# KISNnoichigeki V6 — Deterministic Isolated Build Script
+# KISNnoichigeki V6.6 — Deterministic Isolated Build Script
 # Target: {plan.model_display_name} on {plan.sm_arch} (discrete={int(plan.discrete_gpu)})
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." 2>/dev/null && pwd || echo "$SCRIPT_DIR")"
 ENGINE_SRC="${{KISN_V6_SRC_DIR:-$SCRIPT_DIR/src}}"
+V66_PATCH_DIR="${{KISN_V66_PATCH_DIR:-$REPO_ROOT/patches/gb10}}"
 NVCC="{hw.toolchain.nvcc_path}"
 
-echo "=== [1/2] Building V6 Standalone Self-Test ({plan.sm_arch}) ==="
+if [ -n "${{LLAMA_SRC_DIR:-}}" ] && [ -f "$V66_PATCH_DIR/apply_v66_oracle_parity_fixes.py" ]; then
+  echo "=== [0/3] Applying V6.6 Oracle Parity & Quantization-Boundary Fixes ==="
+  python3 "$V66_PATCH_DIR/apply_v66_oracle_parity_fixes.py" --llama-src "$LLAMA_SRC_DIR"
+fi
+
+echo "=== [1/3] Building V6 Standalone Self-Test ({plan.sm_arch}) ==="
 "$NVCC" {nvcc_flag_str} -DKISN_H64VQ_V6_STANDALONE_TEST \\
   "$ENGINE_SRC/unit_gpu_v6_h64vq_lru.cu" -lpthread {uring_link} \\
   -o "$SCRIPT_DIR/test_v6_standalone"
 
-echo "=== [2/2] Done: $SCRIPT_DIR/test_v6_standalone ==="
-echo "Note: To link full kisn_v6_self_crossword against llama.cpp, pass LLAMA_BUILD_DIR."
+if [ -f "$V66_PATCH_DIR/test_v66_det_i64_superaccum.cu" ]; then
+  echo "=== [2/3] Building & Running V6.6 Gate 1 Q33.30 Superaccumulator Self-Test ({plan.sm_arch}) ==="
+  "$NVCC" {nvcc_flag_str} "$V66_PATCH_DIR/test_v66_det_i64_superaccum.cu" \\
+    -o "$SCRIPT_DIR/test_v66_det_i64_superaccum"
+  "$SCRIPT_DIR/test_v66_det_i64_superaccum"
+fi
+
+echo "=== [3/3] Done: $SCRIPT_DIR/test_v6_standalone ==="
+echo "Note: For full V6.6 exact target parity (100% Observed Target Parity), set LLAMA_KISN_EXACT_T1_MATCH=1"
+echo "      after applying patches/gb10/apply_v66_oracle_parity_fixes.py to your llama.cpp & unit_gpu sources."
 """
     write_executable(out_dir / "build_v6.sh", build_sh)
 

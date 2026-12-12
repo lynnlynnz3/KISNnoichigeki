@@ -10,7 +10,7 @@
 
 | Hardware / Architecture | Status | Headline Verified Result (`Swap = 0 B`) | Dedicated Guide |
 |---|---|---|---|
-| **🟢 Single DGX Spark / ThinkStation PGX (`1× GB10`, 128 GB UMA)** | **Primary Focus (`V6.6`)** | **`V6.6` 4-Bit Oracle Audit & `6/6` Exact Target Parity** (`Track A`: `22.86` avg / `26.21` pk `AR==DSpark 6/6`; `Track B M=256`: `P1==P2 6/6`, `en_science 85–88 °C`; `Track C Pure 4-bit`: `AR==DSpark 6/6`; `40/40` MoE layers `0` bit diffs) · `V6.5.1` non-det peak `25.86`/`29.82` + Live `+2.89 GiB` Shrink PASS | **[Single DGX Spark Guide](docs/architectures/SINGLE_DGX_SPARK.md)** · **[V6.6 Oracle Audit & Fix Report](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)** · [V6.5.1 Report](docs/V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md) |
+| **🟢 Single DGX Spark / ThinkStation PGX (`1× GB10`, 128 GB UMA)** | **Primary Focus (`V6.6`)** | **`100% Observed Target Parity`** (`6/6` verbatim AR–DSpark on both 2-bit & 4-bit targets, cold & warm; `6/6` Hybrid `M=256` determinism; `40/40` MoE layers & `8/8` prompts `0` bit diffs) · `V6.5.1` non-det peak `25.86`/`29.82` + Live `+2.89 GiB` Shrink PASS | **[Single DGX Spark Guide](docs/architectures/SINGLE_DGX_SPARK.md)** · **[V6.6 Oracle Audit & Fix Report](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)** · [V6.5.1 Report](docs/V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md) |
 | **🧪 Dual / Multi-DGX Spark (`2×+ GB10`, 200GbE QSFP)** | **`alpha code — untested on 2× Sparks`** | Same-Brain Twin Spark Testbed (`loopback 5/5 PASS`, zero 2-Spark speeds claimed — seeking community testers) + `200GbE RDMA Pool` & `streamd` RFCs | **[Dual DGX Spark Testbed & RFCs](docs/DUAL_DGX_SPARK_TWIN_TESTBED.md)** |
 | **🍎 Apple Silicon Mac (`64 GB+` UMA) & Mac + Spark 2-Box** | **Verified (`V5.1`–`V6.1`)** | **Standalone `64 GB` M1 Max Metal E2E**: `6.14` avg / `8.78` pk (`5/5 PASS`) · **2-Box Mac 4-bit 30B ↔ Spark 4-bit 552B**: **`35.4–40.4 tok/s`** (`4/4` HumanEval, `4/4` GSM8K; `15/16` relaxed / `16/16` strict v5.1) | **[Apple Silicon & 2-Box Guide](docs/architectures/APPLE_SILICON_AND_2BOX.md)** |
 | **🩺 Medical Multimodal (`LingSante-3.1-flash` 560B on 1× Spark)** | **Verified (`V6.1`)** | Step-by-step beginner install + 560B clinical architecture | **[かんたん導入ガイド（初心者向け）](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md)** · [Architecture](docs/LINGSANTE_560B_MULTIMODAL_ARCHITECTURE_AND_INSTALL.md) |
@@ -21,8 +21,10 @@
 ## 🟢 Primary Focus: Single Gen4 DGX Spark (`V6.6`, 552B `DeepSeek-V4.1`, `B = 1`, `Swap = 0 B`)
 
 > [!IMPORTANT]
-> **`V6.6` Release Highlights — 4-Bit Oracle Hidden Quantization-Boundary Bug Fixes (`oracle hiddenによる量子境界バグフィックス`):**
-> Following the `2026-12-12` external audit of `V6.5.1` (`2/6` verbatim `AR == DSpark` and Track B/C FP32 `atomicAdd` nondeterminism), `V6.6` fixed **4 non-heuristic implementation bugs** (`R841` Engram 2-way intra-batch collision, `mmvq/mmvf/cublas strideC`, `fattn-common.cuh` `pos=255|256` `stream-K` padding split, and `unit_gpu` OCP MX E8M0 + associative `Q33.30` 64-bit integer superaccumulator). Full technical report & 40-layer / 8-prompt anti-overfitting audit: **[`V6.6 Oracle Fix Report`](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)**.
+> **100% Observed Target Parity / 実測ターゲット一致率 100% (`V6.6` — `oracle hiddenによる量子境界バグフィックス`):**
+> - **English:** `6/6` verbatim AR–DSpark matches on **both 2-bit and 4-bit targets**, across cold and warm runs (`6/6` Hybrid `M=256` reproducibility). **Zero bit differences** in all tested 40-layer (`40/40`) and 8-prompt (`8/8`) consistency checks (`Swap = 0 B`). *(Scoped strictly to observed target parity on tested benchmarks — not a claim of universal `"100% Lossless Guaranteed"` or `"100% Original Model Fidelity"`.)*
+> - **日本語:** 2-bit・4-bit 両構成において、全 6 問で逐次推論（AR）と投機推論（DSpark）の生成文が完全一致（Cold/Warm 両条件で再現、Hybrid `M=256` も `6/6` 再現）。全 40 層・8 プロンプトの所定の数値等価性試験でもビット差ゼロ。
+> - Full 4-bug root-cause breakdown, mathematical error bound, and known limitations: **[`V6.6 Oracle Fix Report`](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)**.
 
 ### Official 6-Prompt Single Gen4 DGX Spark Benchmark (`V6.6` Exact Target Parity vs. `V6.5.1`, `max_tokens = 256`, Greedy `T = 0.0`, `Swap = 0 KiB`)
 
@@ -50,12 +52,18 @@
 
 ---
 
-### 30-Second Single-Spark Install Kit Quickstart (Inspect Script Before Running)
+### 30-Second Single-Spark Install Kit & `V6.6` Parity Quickstart (Inspect Script Before Running)
 
 ```bash
+# 1. Generate & inspect install bundle (now wires V6.6 patch & Gate 1 self-test when LLAMA_SRC_DIR is set)
 cd benchmarks/kisn-v6-kit
 python3 kisn_v6_installer.py --interactive --emit-bundle --install-dir ./my-kisn-v6
 cat ./my-kisn-v6/install_kisn_v6.sh && bash ./my-kisn-v6/install_kisn_v6.sh
+
+# 2. Apply V6.6 Oracle parity & quantization-boundary fixes directly to llama.cpp + unit_gpu sources
+python3 ../../patches/gb10/apply_v66_oracle_parity_fixes.py --self-test
+python3 ../../patches/gb10/apply_v66_oracle_parity_fixes.py --llama-src /path/to/llama.cpp --unit-gpu /path/to/unit_gpu.cu
+# Rebuild llama.cpp, then run with LLAMA_KISN_EXACT_T1_MATCH=1 for 100% Observed Target Parity.
 ```
 
 > *Note: 著者の環境では ThinkStation PGX に外部ファンを使用しています。その他の環境での高効率な GPU 運用の熱的影響は未検証のため、環境次第で `--quiet` オプションをご利用ください。*

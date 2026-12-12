@@ -586,11 +586,21 @@ static bool kisn_unit_gpu_det_accum_enabled() {
     return kEnabled;
 }
 
+// Device-side Q33.30 anomaly counters: [0] = non-finite (NaN/Inf), [1] = clamped (|v*2^30| > kDetFixedClampLimit).
+// Normal finite values within range take zero atomic operations.
+__device__ unsigned long long g_det_q30_anomalies[2] = {0ULL, 0ULL};
+
 __device__ __forceinline__ int64_t det_f64_to_q30(double v) {
-    if (!(v == v)) return 0LL;  // NaN guard
+    if (!isfinite(v)) {
+        atomicAdd(&g_det_q30_anomalies[0], 1ULL);
+        return 0LL;
+    }
     const double scaled = v * kDetFixedScale;
-    const double clamped = fmax(-kDetFixedClampLimit, fmin(kDetFixedClampLimit, scaled));
-    return static_cast<int64_t>(llrint(clamped));
+    if (scaled > kDetFixedClampLimit || scaled < -kDetFixedClampLimit) {
+        atomicAdd(&g_det_q30_anomalies[1], 1ULL);
+        return static_cast<int64_t>(llrint(fmax(-kDetFixedClampLimit, fmin(kDetFixedClampLimit, scaled))));
+    }
+    return static_cast<int64_t>(llrint(scaled));
 }
 
 __global__ void kernel_add_det_i64_to_f32(
@@ -1073,6 +1083,14 @@ __device__ __forceinline__ float e8m0_to_f32(uint8_t e) {
     old_reset_end = """    s.stat_exact_unit_stream_fallbacks.store(0, std::memory_order_relaxed);
 }"""
     new_reset_end = old_reset_end + """
+
+extern "C" void kisn_h64vq_get_det_anomaly_counts(uint64_t* out_nonfinite, uint64_t* out_clamped);
+extern "C" void kisn_h64vq_get_det_anomaly_counts(uint64_t* out_nonfinite, uint64_t* out_clamped) {
+    unsigned long long vals[2] = {0ULL, 0ULL};
+    cudaMemcpyFromSymbol(vals, kisn_v6::g_det_q30_anomalies, sizeof(vals));
+    if (out_nonfinite) *out_nonfinite = static_cast<uint64_t>(vals[0]);
+    if (out_clamped) *out_clamped = static_cast<uint64_t>(vals[1]);
+}
 
 extern "C" void kisn_h64vq_set_oracle_capture_cb(kisn_v6::kisn_oracle_capture_cb_t cb);
 extern "C" void kisn_h64vq_set_oracle_capture_cb(kisn_v6::kisn_oracle_capture_cb_t cb) {
