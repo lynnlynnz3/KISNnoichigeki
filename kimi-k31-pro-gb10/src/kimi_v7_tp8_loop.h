@@ -7,9 +7,9 @@
 //   - Python 側の 93 層 ctypes 往復・ページ可能 NumPy 配列による 276 回/ステップの
 //     同期ステージング DMA ストール・`T > 16` プリフィル時の Python ThreadPool
 //     フォールバックを排除する、独立 C++17 シングルループ・オーケストレータの C ABI を定義する。
-//   - `libkimi_v7_v100_spine_tp8.so` にも `libkimi_v7_moe.so` にもリンクせず、
+//   - `libkimi_v7_spine_tp8.so` にも `libkimi_v7_moe.so` にもリンクせず、
 //     CUDA ヘッダにも一切依存しない「関数ポインタテーブル方式 (`KimiTp8LoopSpineApi` /
-//     `KimiTp8LoopMoeApi`)」を採用する。これにより将来の Spine v3 (NVFP4) や 11xV100、
+//     `KimiTp8LoopMoeApi`)」を採用する。これにより将来の Spine v3 (NVFP4) や multi-GPU、
 //     さらにはローカル Mac CPU モックでもリコンパイルなしで同一 C++ 経路を実行できる。
 //   - 実行時 `dlsym(RTLD_DEFAULT, "cudaHostRegister")` により 256 B 整列 DMA バッファを
 //     自動ピン留め登録し、CUDA 未ロード環境 (CPU テスト等) では通常メモリへ安全フォールバックする。
@@ -18,7 +18,7 @@
 //     ゼロコールバック内蔵 Neural Scout コレクタを提供する。
 //
 // ここでは扱わないこと (Out of Scope):
-//   - CUDA カーネルの実装・コンパイル (`kimi_v7_v100_spine_tp8.cu` / `kimi_v7_moe_runtime.cu` が担当)。
+//   - CUDA カーネルの実装・コンパイル (`kimi_v7_spine_tp8.cu` / `kimi_v7_moe_runtime.cu` が担当)。
 //   - safetensors 読み込み・トークナイザ・LM Head 実行・HTTP サーバ。
 // ============================================================================
 
@@ -32,7 +32,7 @@ extern "C" {
 #endif
 
 // ---- モデル・バッファ・境界定数（単位付き） ----
-// Kimi-K3.1-Pro (2.78T) 固有のモデル寸法 (`kimi_v7_inference_proto.py` / `kimi_v7_v100_spine_tp8.h` と厳密整合)
+// Kimi-K3.1-Pro (2.78T) 固有のモデル寸法 (`kimi_v7_inference_proto.py` / `kimi_v7_spine_tp8.h` と厳密整合)
 static const int32_t  kTp8LoopNumLayersTotal       = 93;    // 全層数 L00..L92 [layers]
 static const int32_t  kTp8LoopNumExpertsTotal      = 896;   // 総エキスパート数 [experts]
 static const int32_t  kTp8LoopMaxExperts           = 896;   // 静的配列上限エキスパート数 [experts]
@@ -64,7 +64,7 @@ struct KimiTp8LoopTreeVerifyPlan {
     uint16_t ancestor_mask[16];
 };
 
-// ---- Spine (TP8) 関数ポインタテーブル (`kimi_v7_v100_spine_tp8.h` と厳密一致) ----
+// ---- Spine (TP8) 関数ポインタテーブル (`kimi_v7_spine_tp8.h` と厳密一致) ----
 // 所有権: `spine_handle` の所有権は呼び出し側 (Python `Tp8SpineBridge`) が保持し、本ライブラリは破棄しない。
 typedef int32_t (*KimiTp8BeginStepFn)(
     void* handle,

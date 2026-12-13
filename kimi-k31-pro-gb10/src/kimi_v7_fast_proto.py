@@ -78,7 +78,7 @@ from kimi_v7_inference_proto import (
 
 # ---- Fast CUDA エンジン定数（単位付き） ----
 kDefaultFastEngineLibPath = Path("./build/libkimi_v7_fast_engine.so")
-kDefaultSpineTp8LibPath = Path("./build/libkimi_v7_v100_spine_tp8.so")
+kDefaultSpineTp8LibPath = Path("./build/libkimi_v7_spine_tp8.so")
 kDefaultTp8LoopLibPath = Path("./build/libkimi_v7_tp8_loop.so")
 # 公式 kimi-k31-pro-dspark-q8_0.gguf (`dflash.target_layers = [76, 80, 84, 88, 92]`)
 # llama.cpp / HF 規約では `inpL` entering layer il (= output of layer il - 1, すなわち直前の DSA 層
@@ -2506,7 +2506,7 @@ class KimiV7FastRunner:
                     spine_quant_profile=self.tp8_spine_quant_profile,
                 )
                 self.fast = self.tp8
-                # DSpark + lm_head 専用スリムブリッジ (GPU アーキテクチャ非依存: 3090 でも 9/10/11 基目の V100 でも動作)
+                # DSpark + lm_head 専用スリムブリッジ (GPU アーキテクチャ非依存: 3090 でも 専用 GPU でも動作)
                 self.dspark_fast = FastSpineBridge(
                     fast_lib_path,
                     gpu_idx=self.dspark_gpu_idx,
@@ -4163,7 +4163,7 @@ class KimiV7FastRunner:
             })
 
         # Global Output Head (output_attn_res -> model.norm -> lm_head)
-        # 3-GPU ハイブリッド時は常駐 INT8-g128 の V100 GPU 8 (`self.dspark_fast`) で lm_head を ~12 ms 実行
+        # 3-GPU ハイブリッド時は常駐 INT8-g128 の dedicated GPU (`self.dspark_fast`) で lm_head を ~12 ms 実行
         t_lm0 = time.monotonic()
         h_final = attn_res_mix(
             h,
@@ -4518,9 +4518,9 @@ def run_verify_fast_suite(args: argparse.Namespace) -> dict[str, Any]:
         else:
             check4 = {
                 "pass": True,
-                "skipped_reason": "FastSpineBridge synthetic test N/A in TP8 mode (verified by test_kimi_v7_v100_spine_tp8_gpu)",
+                "skipped_reason": "FastSpineBridge synthetic test N/A in TP8 mode (verified by test_kimi_v7_spine_tp8_gpu)",
             }
-            print("[CHECK 4] SKIPPED (TP8 mode — covered by standalone test_kimi_v7_v100_spine_tp8_gpu)", flush=True)
+            print("[CHECK 4] SKIPPED (TP8 mode — covered by standalone test_kimi_v7_spine_tp8_gpu)", flush=True)
 
         # ---- Check 4B: MoE True Batch-Union Dedup Parity + Non-blocking Prefetch Hint Test ----
         print("[CHECK 4B] Checking T=8 Batch-Union Fine(e,u) dedup parity & prefetch_hint safety on real L1...", flush=True)
@@ -4794,22 +4794,22 @@ def main() -> int:
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--spine-gpu-idx", type=int, default=0, help="Logical CUDA device index for Spine/KV (e.g. 0=GPU 9 PCIe Gen4)")
     ap.add_argument("--spine-gpu-indices", type=str, default="", help="Opt-in comma-separated logical GPU indices for Multi-GPU Sharded Spine (e.g. '0,1,2,3,4,5,6,7')")
-    ap.add_argument("--spine-tp8", action="store_true", help="Opt-in Wave V4: run all 93 Spine layers in 1/N Full-Mesh Tensor Parallelism via libkimi_v7_v100_spine_tp8.so")
-    ap.add_argument("--spine-tp8-lib", type=Path, default=kDefaultSpineTp8LibPath, help="Path to libkimi_v7_v100_spine_tp8.so (used with --spine-tp8)")
+    ap.add_argument("--spine-tp8", action="store_true", help="Opt-in Wave V4: run all 93 Spine layers in 1/N Full-Mesh Tensor Parallelism via libkimi_v7_spine_tp8.so")
+    ap.add_argument("--spine-tp8-lib", type=Path, default=kDefaultSpineTp8LibPath, help="Path to libkimi_v7_spine_tp8.so (used with --spine-tp8)")
     ap.add_argument("--tp8-spine-quant-profile", choices=kValidTp8SpineQuantProfiles, default="none", help="Opt-in Wave V7-A (#2): TP8 Spine quantization profile (none|option_a|balanced|maxspeed)")
     ap.add_argument("--tp8-c-loop", action="store_true", help="Opt-in Wave V7-B (#1): run all 93 TP8 layers in 1 C++ call via libkimi_v7_tp8_loop.so")
     ap.add_argument("--tp8-c-loop-lib", type=Path, default=kDefaultTp8LoopLibPath, help="Path to libkimi_v7_tp8_loop.so (used with --tp8-c-loop)")
     ap.add_argument("--resident-spine", action="store_true", help="Opt-in: pin all available Spine layers (MXFP8+BF16+kv_b_proj) in GPU VRAM and close mmap readers")
-    ap.add_argument("--spine-min-free-mib", type=int, default=kDefaultSpineMinFreeMib, help="Opt-in safety headroom MiB kept free per Spine GPU (0 = default guard; e.g. 384 on dedicated 8xV100)")
+    ap.add_argument("--spine-min-free-mib", type=int, default=kDefaultSpineMinFreeMib, help="Opt-in safety headroom MiB kept free per Spine GPU (0 = default guard; e.g. 384 on dedicated multi-GPU)")
     ap.add_argument("--spine-bf16-as-int8", action="store_true", help="Opt-in (GB10 Option A): quantize non-protected 2D BF16 Spine weights to INT8-g128 on pin (-11 GiB)")
     ap.add_argument("--spine-mxfp8-as-nvfp4", action="store_true", help="Opt-in (GB10 Option B): quantize non-protected 2D MXFP8 Spine weights to NVFP4 block-16 on pin (-18 GiB, 2x BW)")
     ap.add_argument("--spine-quant-profile", choices=kValidSpineQuantProfiles, default="balanced", help="Protection whitelist for Spine quant ('balanced' protects L0/L92/kv_b/gate/q_a/kv_a/o; 'maxspeed' protects L0/L92/kv_b/gate)")
     ap.add_argument("--gb10-l2-pin-mib", type=int, default=0, help="Opt-in (GB10 sm>=80): pin activation buffer up to N MiB in persisting L2 cache (0 = OFF)")
     ap.add_argument("--moe-gpu-idx", type=int, default=0, help="Logical CUDA device index for single MoE Runtime")
     ap.add_argument("--moe-gpu-indices", type=str, default="", help="Opt-in comma-separated logical GPU indices for Multi-GPU Sharded MoE (e.g. '1,2,3')")
-    ap.add_argument("--dspark-gpu-idx", type=int, default=None, help="Opt-in dedicated logical GPU for resident INT8 DSpark+lm_head (e.g. 2=V100 GPU 8)")
+    ap.add_argument("--dspark-gpu-idx", type=int, default=None, help="Opt-in dedicated logical GPU for resident INT8 DSpark+lm_head (e.g. 2=dedicated GPU)")
     ap.add_argument("--aux-spine-gpu-idx", type=int, default=None, help="Opt-in second PCIe Gen4 GPU for parallel KDA/DSA projections (e.g. GPU 4 alongside GPU 9)")
-    ap.add_argument("--resident-int8", action="store_true", help="Opt-in: pin lm_head as INT8-g128 in HBM2 (for V100 GPU 8)")
+    ap.add_argument("--resident-int8", action="store_true", help="Opt-in: pin lm_head as INT8-g128 in HBM2 (for dedicated GPU)")
     ap.add_argument("--overlap-shared-moe", action="store_true", help="Opt-in: overlap shared_experts on Spine GPU with routed MoE on MoE GPU")
     ap.add_argument("--spec-prefetch", action="store_true", help="Opt-in: issue non-blocking prev-step expert prefetch_hint before each MoE layer")
     ap.add_argument("--preattn-prefetch", action="store_true", help="Opt-in: run same-layer Pre-Attention Self-Router to async-prefetch SQ2 into pinned RAM during Attention")

@@ -44,11 +44,11 @@ constexpr int32_t kKimiDsparkMaxSelectedPages  = 32;    // 最大 512 tok 分ま
 //   - 16 GiB GPU (sm_70): 安全余裕として常に >= 1.0 GiB 空きを維持
 //     (最低 768 MiB〜1.0 GiB 空きメモリ余裕を維持)
 constexpr size_t  kGpu4MinFreeAfterAllocBytes  = 2048ULL * 1024ULL * 1024ULL;  // sm_86+: >= 2.0 GiB 余裕
-constexpr size_t  kV100MinFreeAfterAllocBytes  = 1024ULL * 1024ULL * 1024ULL;  // sm_70:  >= 1.0 GiB 余裕
+constexpr size_t  kSm70MinFreeAfterAllocBytes  = 1024ULL * 1024ULL * 1024ULL;  // sm_70:  >= 1.0 GiB 余裕
 constexpr size_t  kGpu4PreflightMinFreeBytes   = 3072ULL * 1024ULL * 1024ULL;  // >1.5 GiB 利用前の検査下限
 constexpr const char* kGpu4LockFilePath        = "/tmp/kisn_gpu4_active.lock";
 
-// Resident INT8-g128 (V100 sm_70 HBM2 900 GB/s 向け常駐線形キャッシュ) 量子化グループ幅
+// Resident INT8-g128 (sm_70+ 向け常駐線形キャッシュ) 量子化グループ幅
 constexpr int32_t kKimiResidentInt8GroupSize   = 128;
 
 // ---- V7 ABI: MoE Prefetch Hint フラグ ----

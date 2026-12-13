@@ -16,7 +16,7 @@
     高マージン要求された未常駐知識エキスパートを非ブロッキング記録し、ターン末で補完ロードできる。
 
 ここでは扱わないこと (Out of Scope):
-  - CUDA カーネル実行 (`kimi_v7_moe_runtime.cu` / `kimi_v7_v100_spine_tp8.cu` が担当)。
+  - CUDA カーネル実行 (`kimi_v7_moe_runtime.cu` / `kimi_v7_spine_tp8.cu` が担当)。
   - HTTP サーバ・OpenAI プロトコル (`kimi_v7_server.py` が担当)。
 """
 

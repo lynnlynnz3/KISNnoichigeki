@@ -49,7 +49,7 @@
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
-// FP16 WMMA Tensor Core (`nvcuda::wmma`, sm_70+ V100 / sm_86 3090 / sm_121a GB10):
+// FP16 WMMA Tensor Core (`nvcuda::wmma`, sm_70+ / sm_86 3090 / sm_121a GB10):
 //   - 実 nvcc ビルド (`__CUDACC__`) および Gate-1 WMMA 型監査 (`-DKIMI_TEST_STUB_WMMA`) で有効化。
 //   - 旧スタブ検査 (`test_kimi_nozo_cpu.py`) 等では自動的に Wave V4 高速 SIMT 経路へフォールバック。
 #if defined(__CUDACC__) || defined(KIMI_TEST_STUB_WMMA)
@@ -177,21 +177,21 @@ constexpr int32_t  kMaxMultiGpuFanoutDevices   = 16;
 constexpr int32_t  kMultiGpuAccumTileElems     = 512;  // 512 * 8 B = 4 KiB (L1d 常駐 + 連続 SIMD 累算)
 constexpr int32_t  kMultiGpuAccumOmpMinElems   = 8192;
 // `m_active == 0` 専用ユニークエキスパート集約 SQ2-Only カーネル定数 (Wave V7.3):
-//   - `max_g <= 1` (`sm_major == 7`, V100): Wave V5 専用 `t1` SIMT (SMEM 4 KiB・260.8 GB/s @ V100) を保持
+//   - `max_g <= 1` (`sm_major == 7`): Wave V5 専用 `t1` SIMT (SMEM 4 KiB・260.8 GB/s @ sm_70) を保持
 //   - `max_g <= 1` (`sm_major != 7`, GB10 `sm_121a` / RTX 3090 `sm_86` 等):
 //     専用 0-SMEM・0-バリア・1 ニューロン/warp `t1_nosmem` SIMT (`tile<1>` のみ実体化・`maxrregcount=64` 強制スピル排除)
 //     -> GB10 `sm_121a` で `t1` のローカルメモリスピル劣化 (`4.364 ms`) を解消し Wave V4 実測水準 (`<= 0.429 ms / >= 173 GB/s`) へ回復
 //   - `max_g >= 2` (`sm_major >= 7`, WMMA 有効): FP16 WMMA 16x16x16 Tensor Core で `G=2..16` を重み 1 パスで一括演算
 //   - `max_g >= 2` (`sm_major < 7` / 非 WMMA ビルド): Wave V4 高速 SIMT フォールバック (SMEM 0 B Gate+Up + 128-neuron W2)
 constexpr int32_t  kSq2SimtGateUpNeuronsPerCta = 8;                                 // V4/V7.3 SIMT: 8 warps x 1 neuron (SMEM 0 B)
-constexpr int32_t  kSq2V100SmMajor             = 7;                                 // Volta (Tesla V100 `sm_70`) アーキテクチャ識別子
+constexpr int32_t  kSq2Sm70SmMajor             = 7;                                 // Volta (Volta `sm_70`) アーキテクチャ識別子
 constexpr int32_t  kSq2WmmaMinSmMajor          = 7;                                 // FP16 WMMA 16x16x16 最小アーキテクチャ (`sm_70+`)
 constexpr int32_t  kSq2SimtGateUpMaxTile       = 8;                                 // V4 SIMT: 8/4/2/1 タイル分割
 constexpr int32_t  kSq2T1GateUpNeuronsPerWarp  = 2;                                 // V5 t1: 1 warp = 2 ニューロン (x_rot 16x 再利用)
 constexpr int32_t  kSq2T1GateUpNeuronsPerCta   = 8 * kSq2T1GateUpNeuronsPerWarp;    // 16 (3072 / 16 = 192 exact)
 constexpr int32_t  kSq2W2TileNeurons           = 128;                               // 128 ニューロン = 128 x uint4 (2 KiB) 一括 LDG.128
 constexpr int32_t  kSq2W2SimtMaxTile           = 4;                                 // SIMT W2 タイル上限 (4/2/1・スピル 0)
-constexpr int32_t  kSq2W2Split4UniqueThreshold = 4;                                 // n_unique <= 4 時は 4 分割 (768/split) で V100 80 SM 飽和
+constexpr int32_t  kSq2W2Split4UniqueThreshold = 4;                                 // n_unique <= 4 時は 4 分割 (768/split) で sm_70 (80 SM) 飽和
 constexpr int32_t  kSq2W2Split2UniqueThreshold = 12;                                // n_unique < 12 時は 2 分割 (1536/split)
 constexpr int32_t  kSq2W2QuadNeuronSplits      = 4;
 constexpr int32_t  kSq2W2DualNeuronSplits      = 2;
@@ -756,13 +756,13 @@ __global__ void rt_reduce_y_splits_kernel(
 
 // ============================================================================
 // `m_active == 0` (Kimi-Nozo SQ2-Only) 専用ユニークエキスパート集約カーネル群 (Wave V6)
-// V100 (`sm_70`) / GB10 (`sm_121a`) 実機ベンチマークに基づく 3 経路最適ディスパッチ:
+// `sm_70` / GB10 (`sm_121a`) 実機ベンチマークに基づく 3 経路最適ディスパッチ:
 //   1. `max_group_size <= 1` (`T=1` 単一トークン decode):
-//      Wave V5 実測最速 `t1` SIMT 経路 (`0.285 ms / 260.8 GB/s @ V100`, SMEM 4 KiB・低レジスタ) を完全維持。
+//      Wave V5 実測最速 `t1` SIMT 経路 (`0.285 ms / 260.8 GB/s @ sm_70`, SMEM 4 KiB・低レジスタ) を完全維持。
 //   2. `max_group_size >= 2` (`T=2..16` 検証バッチ, `sm_70+` Tensor Core 搭載 GPU):
 //      **FP16 WMMA (`nvcuda::wmma::mma_sync`, `16x16x16`) Tensor Core** 経路を起動!
 //      - `G = 2..16` トークンを単一 `M = 16` WMMA タイルへ収容し、各ユニークエキスパートの 2-bit SQ2 重みを
-//        **1 回だけロード・復号**して V100 125 TFLOPS / GB10 Tensor Core で全トークン同時乗算する。
+//        **1 回だけロード・復号**して sm_70+ / GB10 Tensor Core で全トークン同時乗算する。
 //      - Gate+Up: 2 Hadamard blocks (`128` K-elems, 32 B/neuron = 正確 1 L2 セクタ) 単位で 4 スケール済み
 //        `__half` セントロイドを事前算出し (`__float2half` 呼出 16x 削減)、バンク競合ゼロ `STS.128` で
 //        `s_w1/s_w3` (`col_major`, 転置ゼロ) へ展開して FP32 累算。
@@ -795,13 +795,13 @@ __device__ __forceinline__ float4 decode_sq2_quad_reg(uint32_t m_bits, uint32_t 
 
 // `m_active == 0` 集約 SQ2-Only 4 経路アーキテクチャ適応ディスパッチ選択器 (Wave V7.3):
 //   - `max_group_size <= 1`:
-//       - `sm_major == 7` (V100): `kT1SmemV100` (実機 0.285 ms / 260.8 GB/s を完全維持)
+//       - `sm_major == 7` (sm_70): `kT1SmemSm70` (実機 0.285 ms / 260.8 GB/s を完全維持)
 //       - `sm_major != 7` (GB10 `sm_121a` / 3090 `sm_86` 等): `kT1NoSmemSimt` (0-SMEM・0-バリア・スピルゼロ)
 //   - `max_group_size >= 2`:
 //       - `has_wmma && sm_major >= 7`: `kWmmaFp16` (FP16 WMMA 16x16x16 Tensor Core)
 //       - それ以外: `kSimtMultiFallback`
 enum class Sq2GroupedDispatchPath : int32_t {
-    kT1SmemV100        = 0,
+    kT1SmemSm70        = 0,
     kT1NoSmemSimt      = 1,
     kWmmaFp16          = 2,
     kSimtMultiFallback = 3,
@@ -812,8 +812,8 @@ static inline Sq2GroupedDispatchPath select_sq2_grouped_dispatch_path(
     int32_t sm_major,
     bool has_wmma) {
     if (max_group_size <= 1) {
-        return (sm_major == kSq2V100SmMajor)
-                   ? Sq2GroupedDispatchPath::kT1SmemV100
+        return (sm_major == kSq2Sm70SmMajor)
+                   ? Sq2GroupedDispatchPath::kT1SmemSm70
                    : Sq2GroupedDispatchPath::kT1NoSmemSimt;
     }
     if (has_wmma && sm_major >= kSq2WmmaMinSmMajor) {
@@ -855,7 +855,7 @@ __global__ void rt_fwht64_input_grouped_kernel(
     }
 }
 
-// ---- Path A (`max_g == 1`): Wave V5 実測最速 `t1` Gate+Up (SMEM 4 KiB・260.8 GB/s @ V100) ----
+// ---- Path A (`max_g == 1`): Wave V5 実測最速 `t1` Gate+Up (SMEM 4 KiB・260.8 GB/s @ sm_70) ----
 template <int kElemBase, int kBaseBit>
 __device__ __forceinline__ void rt_sq2_gate_up_t1_sx_quad(
     uint32_t m1,
@@ -907,7 +907,7 @@ __device__ __forceinline__ void rt_sq2_gate_up_t1_half_neuron(
     sum_u = fmaf(dot3, sc3, sum_u);
 }
 
-// `max_g == 1` 専用 Gate+Up (16 neurons/CTA, SMEM 4 KiB・低レジスタ -> V100 260.8 GB/s 保持)
+// `max_g == 1` 専用 Gate+Up (16 neurons/CTA, SMEM 4 KiB・低レジスタ -> sm_70 SIMT 保持)
 __global__ KIMI_LAUNCH_BOUNDS(256, 4) void rt_sq2_grouped_gate_up_only_t1_kernel(
     const uint8_t* __restrict__ sq2_slots,
     const float4* __restrict__ x_rot_t,
@@ -1397,7 +1397,7 @@ __device__ __forceinline__ void rt_sq2_grouped_w2_dispatch(
 }
 
 // `max_g <= 1` 専用 W2 (SMEM 4.5 KiB・`KIMI_LAUNCH_BOUNDS(256, 3)` で `sm_121a` 含む全世代スピルゼロ保証、
-// 自然レジスタ数 ~44 regs のため V100 でも 4-5 CTA/SM の高占有率をそのまま維持)
+// 自然レジスタ数 ~44 regs のため sm_70 でも 4-5 CTA/SM の高占有率をそのまま維持)
 __global__ KIMI_LAUNCH_BOUNDS(256, 3) void rt_sq2_grouped_w2_fused_fwht_t1_kernel(
     const uint8_t* __restrict__ sq2_slots,
     const float* __restrict__ act_grouped,
@@ -1472,7 +1472,7 @@ __device__ __forceinline__ void unpack_sq2_8half(
     *dst = pk;
 }
 
-// FP16 WMMA Grouped SQ2 Gate+Up (`dim3(96, n_unique)`, 128 threads = 4 warps, SMEM 22.56 KiB -> 4 CTAs/SM @ V100):
+// FP16 WMMA Grouped SQ2 Gate+Up (`dim3(96, n_unique)`, 128 threads = 4 warps, SMEM 22.56 KiB -> 4 CTAs/SM @ sm_70):
 //   - warp 0,1 = Gate (W1) neurons [0..15, 16..31], warp 2,3 = Up (W3) neurons [0..15, 16..31]
 //   - `G <= 16` トークンを単一 `M=16` タイルで一括処理し、全 56 Hadamard blocks (28 iters x 2 blocks) を
 //     FP32 accumulator へ直接累算する (`cos >= 0.99999`, `repeat_bit_diffs == 0`)。
@@ -2758,7 +2758,7 @@ struct KimiV7MoeRuntime {
 
     // ---- Production NVFP4 6,048 B/neuron ユニットキャッシュ & ステージング領域 (オプトイン遅延確保) ----
     // 所有権: KimiV7MoeRuntime が所有し kimi_v7_moe_destroy で全解放。
-    // 既定未確保 (0 B 追加 VRAM) で既存 SQ2/Fine パスの V100/3090 VRAM ヘッドルームを一切圧迫しない。
+    // 既定未確保 (0 B 追加 VRAM) で既存 SQ2/Fine パスの discrete GPU VRAM ヘッドルームを一切圧迫しない。
     int32_t nvfp4_cache_cap = 0;
     uint32_t next_nvfp4_pack_id = 1u;
     uint32_t last_nvfp4_scales2_pack_id = 0u;
@@ -3687,15 +3687,15 @@ void* kimi_v7_moe_create_ex(
     const size_t sq2_cap = static_cast<size_t>(rt->max_slots) * kSq2ExpertStrideBytes;
     const size_t fine_cap = static_cast<size_t>(rt->max_fine_records) * kFineNeuronRecordBytes;
 
-    // GPU アーキテクチャ別の既定安全空き VRAM 下限 (sm_70 V100: >= 1.0 GiB, sm_86+: >= 2.0 GiB)
-    // 専用 8x V100 等で `min_free_mib > 0` が明示された場合は指定下限を採用する。
+    // GPU アーキテクチャ別の既定安全空き VRAM 下限 (sm_70: >= 1.0 GiB, sm_86+: >= 2.0 GiB)
+    // 複数専用 GPU 等で `min_free_mib > 0` が明示された場合は指定下限を採用する。
     cudaDeviceProp dev_prop{};
     size_t default_min_free_bytes = kGpu4MinFreeAfterAllocBytes;
     if (cudaGetDeviceProperties(&dev_prop, gpu_idx) == cudaSuccess) {
         rt->sm_major = dev_prop.major;
         rt->sm_minor = dev_prop.minor;
         if (dev_prop.major == 7) {
-            default_min_free_bytes = kV100MinFreeAfterAllocBytes;
+            default_min_free_bytes = kSm70MinFreeAfterAllocBytes;
         }
     }
     rt->min_free_after_alloc_bytes = (min_free_mib > 0)
@@ -3802,7 +3802,7 @@ int32_t kimi_v7_moe_set_min_free_mib(void* handle, int32_t min_free_mib) {
         rt->min_free_after_alloc_bytes = static_cast<size_t>(min_free_mib) * kBytesPerMiB;
     } else {
         rt->min_free_after_alloc_bytes =
-            (rt->sm_major == 7) ? kV100MinFreeAfterAllocBytes : kGpu4MinFreeAfterAllocBytes;
+            (rt->sm_major == 7) ? kSm70MinFreeAfterAllocBytes : kGpu4MinFreeAfterAllocBytes;
     }
     return 0;
 }
@@ -4557,7 +4557,7 @@ int32_t kimi_v7_moe_forward_layer(
             gm->pair_to_grouped_rank[i] = rank;
         }
 
-        // V100 80 SM を少数ユニーク時 (1〜4 個/GPU) でも完全飽和させる適応 4 / 2 / 1 ニューロン分割
+        // sm_70 (80 SM) を少数ユニーク時 (1〜4 個/GPU) でも完全飽和させる適応 4 / 2 / 1 ニューロン分割
         int32_t w2_nsplits = 1;
         if (n_uexp_i32 <= kSq2W2Split4UniqueThreshold &&
             n_active_pairs * kSq2W2QuadNeuronSplits <= max_grouped_y_rows) {
@@ -4573,7 +4573,7 @@ int32_t kimi_v7_moe_forward_layer(
         cudaMemcpyAsync(rt->d_fast_h2d, rt->h_fast_h2d, h2d_bytes, cudaMemcpyHostToDevice, rt->stream);
 
         // Wave V7.3 アーキテクチャ適応 4 経路ディスパッチ:
-        //   - `kT1SmemV100` (`max_group_size <= 1 && sm_major == 7`): V100 実測最速 `t1` (0.285 ms / 260.8 GB/s 保持)
+        //   - `kT1SmemSm70` (`max_group_size <= 1 && sm_major == 7`): sm_70 最速 `t1` (0.285 ms / 260.8 GB/s 保持)
         //   - `kT1NoSmemSimt` (`max_group_size <= 1 && sm_major != 7`): GB10 `sm_121a` / 3090 `sm_86` 向け
         //     0-SMEM・0-バリア・スピルゼロ `t1_nosmem` (GB10 `4.364 ms -> <= 0.43 ms` 解消!)
         //   - `kWmmaFp16` (`max_group_size >= 2 && sm_major >= 7`): FP16 WMMA 16x16x16 Tensor Core (1 パス重み読込)
@@ -4581,7 +4581,7 @@ int32_t kimi_v7_moe_forward_layer(
         const dim3 w2_grid(kHadamardBlocksPerVec, n_uexp_i32, w2_nsplits);
         const Sq2GroupedDispatchPath dispatch_path =
             select_sq2_grouped_dispatch_path(max_group_size, rt->sm_major, KIMI_HAS_WMMA != 0);
-        if (dispatch_path == Sq2GroupedDispatchPath::kT1SmemV100) {
+        if (dispatch_path == Sq2GroupedDispatchPath::kT1SmemSm70) {
             rt_fwht64_input_grouped_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
                 rt->d_fast_h2d->x_lat, reinterpret_cast<float4*>(rt->d_x_rot), n_tokens);
             const dim3 t1_gate_up_grid(kFfnNeurons / kSq2T1GateUpNeuronsPerCta, n_uexp_i32);

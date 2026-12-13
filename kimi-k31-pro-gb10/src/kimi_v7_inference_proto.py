@@ -581,7 +581,7 @@ kMoeRuntimeSlimMaxFineStaging = 16384           # 8〜10 GPU スリム Fine ス�
 kMoePoolTotalIoThreadsTarget = 24               # 複数 GPU 合計 OpenMP I/O スレッド目標 (NVMe キュー過飽和防止)
 kMoePoolMinThreadsPerGpu = 3                    # 8 GPU 時に 8x3=24 スレッドへ整合させる下限
 kMoeAutoSlimGpuThreshold = 6                    # >= 6 GPU 構成で既定スリムステージングを有効化する閾値
-kMoeAutoWeightMaxRatio = 4                      # 異種 GPU 自動重み付けの上限比率 (例: 16GB V100=1 vs 24GB 3090=2..3)
+kMoeAutoWeightMaxRatio = 4                      # 異種 GPU 自動重み付けの上限比率 (例: 16GB GPU=1 vs 24GB 3090=2..3)
 kKisnPrefetchSq2Only = 1 << 0
 kKisnPrefetchFine = 1 << 1
 kKisnPrefetchFadvise = 1 << 2
@@ -1616,7 +1616,7 @@ MoeRuntimeBridge = Gpu4MoeBridge
 
 
 class MultiGpuMoePool:
-    """複数 GPU (例: 8x V100 / 3x V100 / 3090+V100) へユニークエキスパートを決定論的剰余
+    """複数 GPU (例: 複数 GPU / 異種容量 GPU) へユニークエキスパートを決定論的剰余
     (`e % n_gpus`) で互いに素に分割し、並列 `pread` + VRAM Hot-Expert LRU キャッシュ +
     並列 PCIe DMA + 並列計算する MoE プール。
     数理的根拠: MoE 出力 `sum_s rw_s * FFN_{e_s}(x)` はエキスパート軸で厳密線形のため、
@@ -1686,7 +1686,7 @@ class MultiGpuMoePool:
             raise
 
         # 異種 GPU 重み付きシャーディング対応 (`None`=均等 `[1]*N`, 明示整数列, または `"auto"`=SQ2 VRAM 容量比例):
-        # 8x V100 (16GB) + 2x RTX 3090 (24GB) の 10 GPU 構成で 3090 側へ 2x〜3x のエキスパートを割り当て
+        # 異種容量 GPU 混在 (16GB + 24GB) の 10 GPU 構成で 3090 側へ 2x〜3x のエキスパートを割り当て
         # 全 GPU の VRAM キャッシュ収容率を最大化する。
         self._auto_weight_by_lru: bool = False
         self.weights: list[int] = [1] * len(self.bridges)

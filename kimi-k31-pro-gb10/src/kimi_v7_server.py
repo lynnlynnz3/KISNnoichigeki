@@ -3645,13 +3645,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--spine-tp8",
         action=argparse.BooleanOptionalAction,
         default=False,
-        help="Opt-in Wave V4: run all 93 Spine layers in 1/N Full-Mesh TP via libkimi_v7_v100_spine_tp8.so",
+        help="Opt-in Wave V4: run all 93 Spine layers in 1/N Full-Mesh TP via libkimi_v7_spine_tp8.so",
     )
     ap.add_argument(
         "--spine-tp8-lib",
         type=Path,
         default=kDefaultSpineTp8LibPath,
-        help="Path to libkimi_v7_v100_spine_tp8.so (used when --spine-tp8 is enabled)",
+        help="Path to libkimi_v7_spine_tp8.so (used when --spine-tp8 is enabled)",
     )
     ap.add_argument(
         "--tp8-spine-quant-profile",

@@ -6,7 +6,7 @@
 //   - Kimi-K3.1-Pro (2.78T) の全 Spine 演算（BF16 線形、MXFP8 block-32 E8M0 線形、
 //     INT8-g128 常駐線形、DSA NoPE 吸収 `kv_b_proj`、KDA 増分 Conv1d + Gated Delta Rule
 //     再帰、DSA 増分 FP16 圧縮 KV キャッシュ、Global LM Head チャンク計算）を単一または
-//     複数 GPU (例: 専用 8×V100-SXM2-16GB HBM2) 上で高速実行する。
+//     複数 GPU (例: 複数専用 GPU) 上で高速実行する。
 //   - オプトインの 100% VRAM 常駐 Spine モード (`kimi_v7_engine_create_ex` +
 //     `register_mxfp8` / `register_bf16` / `register_int8_g128_from_bf16`) により、
 //     全 93 層の Spine 重み (~65 GiB) を複数 GPU の HBM2/VRAM へ直接ピン留めし、
@@ -119,7 +119,7 @@ constexpr int32_t kWmmaTileK256           = 256; // 16 x WMMA-K = 16 x NVFP4-blo
 constexpr int32_t kWmmaSmemLdm256         = 264; // 256 + 8 padding (528 B = 33 x 16 B, バンク競合回避)
 constexpr int32_t kWmmaMxfp8TargetExp     = 132; // max_fp8(448) * 2^(132-127) = 14336 < FP16 max(65504)
 constexpr int32_t kWmmaMxfp8ShiftClamp    = 64;  // 127 +/- 64 は常時 FP32 正規数範囲
-constexpr int32_t kWmmaSplitKTargetCtas   = 384; // Split-K 目標 CTA 数 (V100 80 SM / GB10 48 SM 双方で高占有率確保)
+constexpr int32_t kWmmaSplitKTargetCtas   = 384; // Split-K 目標 CTA 数 (sm_70 (80 SM) / GB10 48 SM 双方で高占有率確保)
 constexpr int32_t kWmmaSplitKMax          = 8;
 constexpr int32_t kWmmaSplitKMinInDim     = 2048;
 constexpr int32_t kWmmaSplitKMaxGridN     = 256;
@@ -321,17 +321,17 @@ static size_t min_free_headroom_bytes_for_device(int32_t gpu_idx, int32_t* out_m
     if (cudaGetDeviceProperties(&prop, gpu_idx) == cudaSuccess) {
         if (out_major) *out_major = prop.major;
         if (out_minor) *out_minor = prop.minor;
-        if (prop.major == 7) return kV100MinFreeAfterAllocBytes;
+        if (prop.major == 7) return kSm70MinFreeAfterAllocBytes;
     }
     return kGpu4MinFreeAfterAllocBytes;
 }
 
 // ============================================================================
-// GPU Kernel 2B: Resident INT8-g128 Linear (V100 sm_70 HBM2 900 GB/s + sm_86 両対応)
+// GPU Kernel 2B: Resident INT8-g128 Linear (sm_70+ + sm_86 両対応)
 //   - 1 warp (32 lanes) = 1 出力行 r、1 lane = 4 要素 (`char4` + `float4`)。
 //   - 32 lanes * 4 elems = 128 要素がちょうど 1 量子化グループ (`kKimiResidentInt8GroupSize`)
 //     に一致するため、グループスケール `s_row[g]` は warp 全スレッドで単一ブロードキャスト参照。
-//   - BF16 ハードウェア命令を一切使わないため V100 (`sm_70`) で最高速・完全互換。
+//   - BF16 ハードウェア命令を一切使わないため `sm_70` で最高速・完全互換。
 // ============================================================================
 template <int kTileT>
 __global__ void kimi_int8_g128_linear_kernel(
@@ -694,7 +694,7 @@ void kimi_bf16_wmma_linear_kernel(
 //   - 512 B の `__shared__ half s_fp8_h[256]` + `half2 __hmul2` 展開により復号 ALU 連鎖を大幅削減し、
 //     動的 E8M0 指数シフト (`target=132`) により極小スケール (`s_e8m0=98..108`) でも cos>=0.999999 を維持。
 //   - `s_w` (17.4 KB) と `s_out` (4.0 KB) を POD `uint32_t` バッファで安全共有し SMEM を 22.3 KB/CTA
-//     に抑え、V100 96 KB SMEM へ 4 CTA/SM 同時常駐 + Split-K 高オキュパンシを達成する。
+//     に抑え、96 KB SMEM へ 4 CTA/SM 同時常駐 + Split-K 高オキュパンシを達成する。
 // ============================================================================
 __global__ __launch_bounds__(kWmmaCtaThreads, 4)
 void kimi_mxfp8_wmma_tile128_splitk_kernel(
@@ -2734,7 +2734,7 @@ __global__ void kimi_add_two_kernel(
 }
 
 // Wave V7.3 Track 1: GPU 融合 Cross-Layer `attn_res_mix` + `rms_norm` カーネル (単一 GPU 93 層常駐用)
-//   - Grid = n_tok, Block = 256 threads (`kimi_v7_v100_spine_tp8.cu::kernel_tp8_attn_res_mix_rms` と数式完全同一)。
+//   - Grid = n_tok, Block = 256 threads (`kimi_v7_spine_tp8.cu::kernel_tp8_attn_res_mix_rms` と数式完全同一)。
 //   - `n_resi <= 0`: `d_cur_out = rms_norm(d_prefix_sum, post_norm_w)` のみ実行。
 //   - `n_resi > 0`: `[d_resi_stack[0..n_resi-1], d_prefix_sum]` に対する softmax 残差合成直後に
 //     `rms_norm(..., post_norm_w)` を 1 カーネル内で完結し、ホスト往復と中間書出しをゼロ化する。
@@ -3090,13 +3090,13 @@ struct KimiV7FastEngine {
     bool has_kv_kda_states = true;               // DSA KV キャッシュ + ホスト KDA 69 層状態を所有するか
     bool use_wmma = true;                        // sm_70+ FP16 WMMA 16x16x16 Tensor Core 経路有効フラグ
     int32_t wmma_mode = kWmmaModeV2SplitK;       // 0=SIMT, 1=WMMA-v1(TileK64), 2=WMMA-v2(TileK128+SplitK)
-    int32_t sm_count = kDefaultGpuSmCount;       // デバイス SM 数 (Split-K 波数最適判定用, 例: GB10=48, V100=80)
+    int32_t sm_count = kDefaultGpuSmCount;       // デバイス SM 数 (Split-K 波数最適判定用, 例: GB10=48, sm_70=80)
 
     KimiV7FastEngine() {
         for (int i = 0; i < kNumKdaLayers; ++i) kda_pool_slot[i] = -1;
     }
 
-    // HBM2 常駐 INT8-g128 行列キャッシュ (V100 向け DSpark + lm_head / GB10 Option A Spine 用)
+    // HBM2 常駐 INT8-g128 行列キャッシュ (sm_70 向け DSpark + lm_head / GB10 Option A Spine 用)
     // 所有権: KimiV7FastEngine が所有し kimi_v7_engine_destroy で全 cudaFree。
     struct ResidentInt8Matrix {
         int32_t out_dim = 0;
@@ -3294,7 +3294,7 @@ static int32_t choose_wmma_split_k(
     const int32_t grid_n = (out_dim + kWmmaTileN64 - 1) / kWmmaTileN64;
     const int32_t sm_cnt = std::max(1, eng->sm_count);
     // SM 数に対して 4 波以上の CTA がある場合、または 2 波以上かつ K が中規模 (<6144) の場合は
-    // Split-K 部分和書込＋縮約カーネル起動コストの方が高くつくため sk=1 を選択する (V100 80 SM は従来通り 256 上限)。
+    // Split-K 部分和書込＋縮約カーネル起動コストの方が高くつくため sk=1 を選択する (sm_70 (80 SM) は従来通り 256 上限)。
     const int32_t no_split_grid = std::min(kWmmaSplitKMaxGridN, sm_cnt * kWmmaSplitKMinWavesNoSplit);
     if (grid_n >= no_split_grid) return 1;
     if (grid_n >= sm_cnt * 2 && in_dim < kWmmaSplitKMidWaveMinInDim) return 1;
@@ -3965,7 +3965,7 @@ void kimi_v7_engine_destroy(void* handle);
 //   - 複数 GPU 100% VRAM 常駐 Spine 構成向けに安全空き VRAM 下限・ストリーミングスロット・
 //     KV/KDA 状態バッファの確保有無を GPU ごとに制御する。
 //   - min_free_mib <= 0: 既定 VRAM safety headroom guard (sm_70: 1024 MiB, sm_86+: 2048 MiB)。
-//     専用 8×V100 では 256〜512 MiB 等を明示指定可能。
+//     複数専用 GPU では 256〜512 MiB 等を明示指定可能。
 //   - alloc_streaming_slots == 0: 純常駐 Spine GPU 向けに 68 MiB の h_pin / d_w_slot を省略。
 //   - alloc_kv_kda_states == 0: 二次 Spine GPU 向けに 132 MiB DSA KV + KDA 一時 VRAM +
 //     ~444–888 MiB ホスト KDA 状態を省略し、d_x_buf/d_y_buf も 16 MiB (4M floats) へ縮小する。
@@ -5286,7 +5286,7 @@ int32_t kimi_v7_engine_copy_aux_hidden_host(
 }
 
 // ============================================================================
-// V100 HBM2 常駐 INT8-g128 線形 API (オプトイン: DSpark / lm_head 常駐高速化用)
+// GPU 常駐 常駐 INT8-g128 線形 API (オプトイン: DSpark / lm_head 常駐高速化用)
 // ============================================================================
 int32_t kimi_v7_engine_get_device_info(
     void* handle,
@@ -5927,7 +5927,7 @@ int32_t kimi_v7_engine_get_resident_stats_ex(
 // GB10 (sm >= 80) オプトイン L2 永続化フック:
 //   - `sm >= 80` かつ `persistingL2CacheMaxSize > 0` の場合、`compute_stream` に対し
 //     活性バッファ (`d_x_buf`) を最大 `pin_mib` MiB まで L2 優先保持する。
-//   - `sm_70` (V100) や非対応／失敗時は副作用ゼロの安全 no-op (`0`) を返す。
+//   - `sm_70` や非対応／失敗時は副作用ゼロの安全 no-op (`0`) を返す。
 int32_t kimi_v7_engine_enable_gb10_l2_pin(void* handle, int32_t pin_mib) {
     if (!handle) return -1;
     auto* eng = static_cast<KimiV7FastEngine*>(handle);

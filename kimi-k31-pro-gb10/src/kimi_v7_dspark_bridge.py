@@ -457,7 +457,7 @@ def sparse_markov_select_topk(
 
 
 class OfficialDSparkDrafter:
-    """公式 `kimi-k31-pro-dspark` (`model.safetensors`) ドラフター（GPU 8 V100 HBM2 INT8-g128 常駐 / BF16 共有両対応）。"""
+    """公式 `kimi-k31-pro-dspark` (`model.safetensors`) ドラフター（専用 GPU 常駐 INT8-g128 常駐 / BF16 共有両対応）。"""
 
     def __init__(
         self,
@@ -529,7 +529,7 @@ class OfficialDSparkDrafter:
             )
             self.sparse_markov_load_ms = round((time.monotonic() - t_sm0) * 1000.0, 2)
 
-        # オプトイン: V100 GPU 8 HBM2 (900 GB/s) / GB10 へ DSpark 線形重みを INT8-g128 常駐登録
+        # オプトイン: 専用 GPU / GB10 へ DSpark 線形重みを INT8-g128 常駐登録
         self.resident_int8_registered = 0
         self.resident_int8_total_targets = 0
         self.resident_int8_load_ms = 0.0
@@ -1172,7 +1172,7 @@ def run_dspark_unit_verify(args: argparse.Namespace) -> dict[str, Any]:
         aux_ids = kOfficialDsparkAuxLayerIds if is_full_93 else tuple((verify_layers * 5)[:5])
         print(f"[DSPARK-VERIFY] Target layers={verify_layers} (full_93={is_full_93}), aux_ids={aux_ids}", flush=True)
 
-        # 3-GPU ハイブリッド対応: DSpark と lm_head は専用 V100 GPU 8 (`runner.dspark_fast`) へ常駐
+        # 3-GPU ハイブリッド対応: DSpark と lm_head は専用 dedicated GPU (`runner.dspark_fast`) へ常駐
         with OfficialDSparkDrafter(args.dspark_dir, runner.dspark_fast, resident_int8=args.resident_int8) as drafter:
             _maybe_activate_moe_lru(runner, args)
             dev_info = runner.dspark_fast.get_device_info()
@@ -1975,7 +1975,7 @@ def main() -> int:
     ap.add_argument("--moe-gpu-idx", type=int, default=0, help="Logical CUDA device index for single MoE Runtime")
     ap.add_argument("--moe-gpu-indices", type=str, default="", help="Opt-in comma-separated logical GPU indices for Multi-GPU Sharded MoE (e.g. '1,2,3')")
     ap.add_argument("--moe-gpu-weights", type=str, default="", help="Optional heterogeneous MoE shard weights matching --moe-gpu-indices (e.g. '1,1,1,1,1,1,1,1,2,2' or 'auto' by SQ2 VRAM cap)")
-    ap.add_argument("--moe-min-free-mib", type=int, default=0, help="Optional MoE GPU free VRAM safety floor in MiB (0 = default guard, e.g. 384 on dedicated 8xV100)")
+    ap.add_argument("--moe-min-free-mib", type=int, default=0, help="Optional MoE GPU free VRAM safety floor in MiB (0 = default guard, e.g. 384 on dedicated multi-GPU)")
     ap.add_argument("--moe-lru-sq2-slots", type=int, default=0, help="Opt-in per-GPU SQ2 VRAM LRU slots (0=off, -1=auto-fill remaining free VRAM)")
     ap.add_argument("--moe-lru-fine-neurons", type=int, default=0, help="Opt-in per-GPU Fine VRAM LRU neurons (0=off, -1=auto-fill remaining free VRAM)")
     ap.add_argument("--moe-batch-staging-slots", type=int, default=0, help="Per-GPU host pinned batch staging slots (0=auto: 32 for >=6 GPUs else 128)")
@@ -1986,9 +1986,9 @@ def main() -> int:
     ap.add_argument("--crossword-margin", type=float, default=0.0, help="Opt-in Crossword relaxed logit margin in nats (e.g. 1.5 or 2.5; 0.0=strict greedy)")
     ap.add_argument("--crossword-min-prob-ratio", type=float, default=0.0, help="Opt-in Crossword min exp(logit_cand - logit_top1) ratio (e.g. 0.15; 0.0=off)")
     ap.add_argument("--crossword-no-protect-digits", action="store_true", help="Disable Crossword digit/math/unit token protection (NOT recommended; default protects digits)")
-    ap.add_argument("--dspark-gpu-idx", type=int, default=None, help="Opt-in dedicated logical GPU for resident INT8 DSpark+lm_head (e.g. 2=V100 GPU 8)")
+    ap.add_argument("--dspark-gpu-idx", type=int, default=None, help="Opt-in dedicated logical GPU for resident INT8 DSpark+lm_head (e.g. 2=dedicated GPU)")
     ap.add_argument("--aux-spine-gpu-idx", type=int, default=None, help="Opt-in second PCIe Gen4 GPU for parallel KDA/DSA projections (e.g. GPU 4 alongside GPU 9)")
-    ap.add_argument("--resident-int8", action="store_true", help="Opt-in: pin DSpark + lm_head as INT8-g128 in V100 GPU 8 HBM2")
+    ap.add_argument("--resident-int8", action="store_true", help="Opt-in: pin DSpark + lm_head as INT8-g128 in dedicated GPU")
     ap.add_argument("--overlap-shared-moe", action="store_true", help="Opt-in: overlap shared_experts on Spine GPU with routed MoE on MoE GPU")
     ap.add_argument("--spec-prefetch", action="store_true", help="Opt-in: issue non-blocking prev-step expert prefetch_hint before each MoE layer")
     ap.add_argument("--preattn-prefetch", action="store_true", help="Opt-in: run same-layer Pre-Attention Self-Router to async-prefetch SQ2 into pinned RAM during Attention")

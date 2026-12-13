@@ -21,7 +21,7 @@
 //   - 合成ランダム重みおよび小規模 MoE 潜在表現 `y_lat` を用いた部品・経路等価性テストであり、
 //     実 Kimi-K3.1-Pro 93 層モデルでの生成品質やエンドツーエンド速度向上は別途実機検証する。
 //
-// ビルド例 (GB10 sm_121a / V100 sm_70 / RTX 3090 sm_86):
+// ビルド例 (GB10 sm_121a / sm_70 / RTX 3090 sm_86):
 //   nvcc -O3 -std=c++17 -arch=sm_121a -Xcompiler "-Wall -Wextra -Werror -fopenmp"
 //       test_kimi_v7_single_loop_gpu.cu -L/path/to/so -lkimi_v7_fast_engine
 //       -Xlinker -rpath,/path/to/so -o test_kimi_v7_single_loop_gpu

@@ -5,10 +5,10 @@
   - 独立 C++17 共有ライブラリ `libkimi_v7_tp8_loop.so` (`kimi_v7_tp8_loop.h`) の
     全 C ABI 構造体・関数を `ctypes` で厳密写像し、Python 側 (`Tp8SpineBridge` +
     `MultiGpuMoePool` / `Gpu4MoeBridge`) から 1 回の C 呼び出しで全 93 層を実行する。
-  - `libkimi_v7_v100_spine_tp8.so` や `libkimi_v7_moe.so` へのリンク依存を持たず、
+  - `libkimi_v7_spine_tp8.so` や `libkimi_v7_moe.so` へのリンク依存を持たず、
     既に Python がロード済みの `ctypes.CDLL` シンボルアドレスを `KimiTp8LoopSpineApi` /
     `KimiTp8LoopMoeApi` 関数ポインタテーブルへ渡す。これにより Spine v2 / v3 (NVFP4) /
-    11xV100 / CPU モックすべてにリコンパイルなしで透過対応する。
+    multi-GPU / CPU モックすべてにリコンパイルなしで透過対応する。
   - C++ 内蔵 Neural Scout コレクタ (`KimiTp8LoopScoutStats`) のゼロコールバック累積結果を
     既存の `kimi_v7_neural_scout.NeuralScoutCollector` へ透過統合するヘルパを提供する。
 
@@ -256,7 +256,7 @@ def extract_symbol_address(lib_or_fn: Any, symbol_name: str | None = None, *, re
 
 
 def build_spine_api_from_cdll(spine_lib: Any, spine_handle: int) -> KimiTp8LoopSpineApi:
-    """`libkimi_v7_v100_spine_tp8.so` (`ctypes.CDLL`) から `KimiTp8LoopSpineApi` テーブルを構築する。"""
+    """`libkimi_v7_spine_tp8.so` (`ctypes.CDLL`) から `KimiTp8LoopSpineApi` テーブルを構築する。"""
     if not spine_handle:
         raise ValueError("spine_handle must be non-null")
     return KimiTp8LoopSpineApi(
