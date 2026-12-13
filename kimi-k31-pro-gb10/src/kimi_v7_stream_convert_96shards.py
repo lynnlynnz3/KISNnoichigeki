@@ -17,7 +17,7 @@
   - `--dry-run` により、全 96 シャード実行時のディスク残量推移を事前検証できる。
 
 ここでは扱わないこと (Out of Scope):
-  - GB10 / M1 Max / Air-VL (:18402) / H64-VQ 配信 (:19896/:19897) への一切の干渉。
+  - 同一ホスト上で動作する他サービスや推論サーバへの干渉。
   - 推論実行 (`kimi_v7_spine_and_proto.py` / CUDA エンジンが担当)。
 """
 
@@ -339,7 +339,7 @@ def main() -> int:
     ap.add_argument("--include-vision", action="store_true")
     ap.add_argument("--only-shards", default="", help="Comma-separated shard indices (1..96), e.g. 94,1,2,3,4")
     ap.add_argument("--keep-raw-shards", default="2", help="Comma-separated shard indices (1..96) to never delete")
-    ap.add_argument("--threads", type=int, default=12, help="CPU OpenMP threads for converter (keeps cores free for Air-VL)")
+    ap.add_argument("--threads", type=int, default=12, help="CPU OpenMP threads for converter (leaves CPU cores free for OS/IO)")
     ap.add_argument("--dry-run", action="store_true", help="Print full 96-shard plan and disk headroom trajectory without downloading")
     args = ap.parse_args()
 

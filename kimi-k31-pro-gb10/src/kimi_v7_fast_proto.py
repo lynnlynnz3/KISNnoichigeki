@@ -114,7 +114,7 @@ kSpineQuantBalancedProtectedSubstrings: tuple[str, ...] = (
 kDefaultSpineMinFreeMib = 0  # 0 -> C++ 側既定ガード (sm_70: 1024 MiB, sm_86+: 2048 MiB)
 kBytesPerMib = 1024.0 * 1024.0
 kBytesPerGib = 1024.0 * 1024.0 * 1024.0
-# Kimi-Nozo (Neuron-Orchestrated Zero-Overflow) 既定・境界定数（オプトイン）
+# Kimi V7 (Neuron-Orchestrated Zero-Overflow) 既定・境界定数（オプトイン）
 kNozoMaxTopM = 512
 kNozoMaskedScoreFloor = np.float32(-1e30)
 
@@ -3428,6 +3428,21 @@ class KimiV7FastRunner:
             tree_plan is not None or bool(compute_logits_all_tokens)
         )
 
+    def _effective_cold_score_margin(
+        self,
+        tree_plan: KisnTreeVerifyPlan | None,
+        compute_logits_all_tokens: bool,
+    ) -> float:
+        """投機検証ステップ時のみ `cold_score_margin` を適用し、プリフィル時は 0.0 とする。
+
+        `cold_score_margin` (例: 0.65 sigma) はデコード中の冷ミス救済を極端な外れ値へ絞るための
+        閾値であり、プリフィルに掛けると `prefill_max_cold_experts` の予算を使い切る前に話題固有の
+        応答切替エキスパートが弾かれてオウム返しを誘発するため、プリフィルでは必ず `0.0` とする。
+        """
+        if tree_plan is not None or bool(compute_logits_all_tokens):
+            return float(self.nozo_cold_score_margin)
+        return 0.0
+
     def _forward_step_tp8_chunk(
         self,
         token_ids: list[int],
@@ -3443,6 +3458,9 @@ class KimiV7FastRunner:
         run_lm_head: bool,
         neural_scout_collector: Any | None = None,
         max_cold_override: int | None = None,
+        active_k_override: int | None = None,
+        spec_branch_pool_cap_override: int | None = None,
+        cache_bias_override: float | None = None,
     ) -> dict[str, Any]:
         """Wave V4 TP8 エンジンで 1 チャンク (`n_tok <= kMaxStepTokens=32`) または `tree_plan` を全層実行する。
 
@@ -3476,12 +3494,32 @@ class KimiV7FastRunner:
         eff_max_cold = (
             self.nozo_max_cold_experts_per_layer if max_cold_override is None else int(max_cold_override)
         )
-        eff_cold_anchor_only = self._effective_cold_anchor_only(tree_plan, compute_logits_all_tokens)
+        # Bug #2 修正: 呼び出し側が `max_cold_override=-1` (明示的コールド無制限) を指定した場合、
+        # `cold_anchor_only` / `cold_score_margin` が残留して投機枝 t>=1 を 0-Cold 化しないよう同時解除する。
+        explicit_unlimited_cold = max_cold_override is not None and int(max_cold_override) < 0
+        eff_cold_anchor_only = (
+            False
+            if explicit_unlimited_cold
+            else self._effective_cold_anchor_only(tree_plan, compute_logits_all_tokens)
+        )
+        eff_cold_score_margin = (
+            0.0
+            if explicit_unlimited_cold
+            else self._effective_cold_score_margin(tree_plan, compute_logits_all_tokens)
+        )
+        eff_k_active = (
+            self.nozo_active_experts
+            if active_k_override is None
+            else max(1, min(int(active_k_override), kActiveExpertsTopK))
+        )
+        eff_cache_bias = (
+            self.nozo_cache_bias if cache_bias_override is None else float(cache_bias_override)
+        )
         need_hot_bitmap = (
-            self.nozo_cache_bias > 0.0
+            eff_cache_bias > 0.0
             or eff_max_cold >= 0
             or eff_cold_anchor_only
-            or self.nozo_cold_score_margin > 0.0
+            or eff_cold_score_margin > 0.0
             or neural_scout_collector is not None
         ) and hasattr(self.moe, "get_layer_hot_bitmap")
         use_cold_cap = (self._forward_step_count > 0) if allow_cold_cap is None else bool(allow_cold_cap)
@@ -3509,12 +3547,12 @@ class KimiV7FastRunner:
 
             route_cfg = make_route_config(
                 n_experts=kNumExpertsTotal,
-                k_active=self.nozo_active_experts,
-                cache_bias=self.nozo_cache_bias,
+                k_active=eff_k_active,
+                cache_bias=eff_cache_bias,
                 max_cold_experts=eff_max_cold,
                 allow_cold_cap=use_cold_cap,
                 cold_anchor_only=eff_cold_anchor_only,
-                cold_score_margin=self.nozo_cold_score_margin,
+                cold_score_margin=eff_cold_score_margin,
                 m_active_override=(-1 if m_active_override is None else int(m_active_override)),
             )
             scout_buf = None
@@ -3530,20 +3568,39 @@ class KimiV7FastRunner:
             last_only = not compute_logits_all_tokens
             out_rows = (1 if last_only else n_tok) if run_lm_head else 0
             h_normed_view = self._tp8_h_normed_buf[:out_rows] if run_lm_head else None
-            _, c_step_stats = c_loop.run_step(
-                h_embed,
-                layers,
-                anchor_tok,
-                route_cfg,
-                tree_plan=tree_plan,
-                save_snapshot=save_snapshot,
-                export_dsa_layer=export_dsa_layer,
-                custom_aux_slots=(aux_map if custom_aux else None),
-                run_lm_head=run_lm_head,
-                last_token_only=last_only,
-                scout_buffer=scout_buf,
-                out_h_normed=h_normed_view,
-            )
+            # 状態依存ルーティング: ラウンド単位で `spec_branch_pool_cap` を O(1) 切替し終了後に原状復帰する
+            restore_pool_cap: tuple[int, list[int] | None] | None = None
+            if (
+                spec_branch_pool_cap_override is not None
+                and hasattr(c_loop, "set_spec_ffn_approx")
+            ):
+                prev_cap = int(getattr(c_loop, "_spec_branch_pool_cap", 0))
+                prev_skip = getattr(c_loop, "_spec_layer_skip_indices", None)
+                req_cap = max(0, int(spec_branch_pool_cap_override))
+                if req_cap != prev_cap:
+                    c_loop.set_spec_ffn_approx(branch_expert_pool_cap=req_cap, layer_skip_indices=prev_skip)
+                    restore_pool_cap = (prev_cap, prev_skip)
+            try:
+                _, c_step_stats = c_loop.run_step(
+                    h_embed,
+                    layers,
+                    anchor_tok,
+                    route_cfg,
+                    tree_plan=tree_plan,
+                    save_snapshot=save_snapshot,
+                    export_dsa_layer=export_dsa_layer,
+                    custom_aux_slots=(aux_map if custom_aux else None),
+                    run_lm_head=run_lm_head,
+                    last_token_only=last_only,
+                    scout_buffer=scout_buf,
+                    out_h_normed=h_normed_view,
+                )
+            finally:
+                if restore_pool_cap is not None:
+                    c_loop.set_spec_ffn_approx(
+                        branch_expert_pool_cap=restore_pool_cap[0],
+                        layer_skip_indices=restore_pool_cap[1],
+                    )
 
             if scout_buf is not None and neural_scout_collector is not None:
                 if hasattr(neural_scout_collector, "_layer_mass"):
@@ -3672,7 +3729,7 @@ class KimiV7FastRunner:
                     max_cold_experts=eff_max_cold,
                     allow_cold_cap=use_cold_cap,
                     cold_anchor_only=eff_cold_anchor_only,
-                    cold_score_margin=self.nozo_cold_score_margin,
+                    cold_score_margin=eff_cold_score_margin,
                 )
                 m_layer = (
                     int(m_active_override)
@@ -3752,6 +3809,9 @@ class KimiV7FastRunner:
         return_layer_outputs: bool = False,
         neural_scout_collector: Any | None = None,
         max_cold_override: int | None = None,
+        active_k_override: int | None = None,
+        spec_branch_pool_cap_override: int | None = None,
+        cache_bias_override: float | None = None,
     ) -> dict[str, Any]:
         """TP8 順伝播エントリ: `tree_plan` または 32 トークン超過の直接プリフィルを安全にチャンク処理する。"""
         if tree_plan is not None or len(token_ids) <= kMaxStepTokens:
@@ -3768,6 +3828,9 @@ class KimiV7FastRunner:
                 run_lm_head=True,
                 neural_scout_collector=neural_scout_collector,
                 max_cold_override=max_cold_override,
+                active_k_override=active_k_override,
+                spec_branch_pool_cap_override=spec_branch_pool_cap_override,
+                cache_bias_override=cache_bias_override,
             )
 
         t_all0 = time.monotonic()
@@ -3818,6 +3881,9 @@ class KimiV7FastRunner:
         return_layer_outputs: bool = False,
         neural_scout_collector: Any | None = None,
         max_cold_override: int | None = None,
+        active_k_override: int | None = None,
+        spec_branch_pool_cap_override: int | None = None,
+        cache_bias_override: float | None = None,
     ) -> dict[str, Any]:
         """増分キャッシュを用いて `token_ids` (`T>=1`) または `tree_plan` (オプトイン) を全指定層で順伝播する。"""
         c_loop = getattr(self, "_tp8_c_loop", None)
@@ -3844,6 +3910,9 @@ class KimiV7FastRunner:
                 return_layer_outputs=return_layer_outputs,
                 neural_scout_collector=neural_scout_collector,
                 max_cold_override=max_cold_override,
+                active_k_override=active_k_override,
+                spec_branch_pool_cap_override=spec_branch_pool_cap_override,
+                cache_bias_override=cache_bias_override,
             )
         t_step0 = time.monotonic()
         if tree_plan is not None:
@@ -3978,28 +4047,46 @@ class KimiV7FastRunner:
                 eff_max_cold = (
                     self.nozo_max_cold_experts_per_layer if max_cold_override is None else int(max_cold_override)
                 )
-                eff_cold_anchor_only = self._effective_cold_anchor_only(tree_plan, compute_logits_all_tokens)
+                explicit_unlimited_cold = max_cold_override is not None and int(max_cold_override) < 0
+                eff_cold_anchor_only = (
+                    False
+                    if explicit_unlimited_cold
+                    else self._effective_cold_anchor_only(tree_plan, compute_logits_all_tokens)
+                )
+                eff_cold_score_margin = (
+                    0.0
+                    if explicit_unlimited_cold
+                    else self._effective_cold_score_margin(tree_plan, compute_logits_all_tokens)
+                )
+                eff_k_active = (
+                    self.nozo_active_experts
+                    if active_k_override is None
+                    else max(1, min(int(active_k_override), kActiveExpertsTopK))
+                )
+                eff_cache_bias = (
+                    self.nozo_cache_bias if cache_bias_override is None else float(cache_bias_override)
+                )
                 need_hot_bitmap = (
-                    self.nozo_cache_bias > 0.0
+                    eff_cache_bias > 0.0
                     or eff_max_cold >= 0
                     or eff_cold_anchor_only
-                    or self.nozo_cold_score_margin > 0.0
+                    or eff_cold_score_margin > 0.0
                     or neural_scout_collector is not None
                 ) and hasattr(self.moe, "get_layer_hot_bitmap")
                 hot_mask = self.moe.get_layer_hot_bitmap(il) if need_hot_bitmap else None
                 if neural_scout_collector is not None:
-                    neural_scout_collector.observe_layer(il, r_probs, r_bias, hot_mask, self.nozo_active_experts)
+                    neural_scout_collector.observe_layer(il, r_probs, r_bias, hot_mask, eff_k_active)
                 use_cold_cap = (self._forward_step_count > 0) if allow_cold_cap is None else bool(allow_cold_cap)
                 exp_ids, route_w, nozo_route_stats = select_nozo_routed_experts(
                     r_probs=r_probs,
                     r_bias=r_bias,
-                    k_active=self.nozo_active_experts,
+                    k_active=eff_k_active,
                     hot_mask=hot_mask,
-                    cache_bias=self.nozo_cache_bias,
+                    cache_bias=eff_cache_bias,
                     max_cold_experts=eff_max_cold,
                     allow_cold_cap=use_cold_cap,
                     cold_anchor_only=eff_cold_anchor_only,
-                    cold_score_margin=self.nozo_cold_score_margin,
+                    cold_score_margin=eff_cold_score_margin,
                 )
 
                 # Kimi-Nozo 深度適応 `m_active` スケジュール (`m_active_override` 指定時は明示上書きを優先)

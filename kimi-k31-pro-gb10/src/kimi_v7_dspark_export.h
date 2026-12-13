@@ -5,8 +5,7 @@
 //   - Kimi-K3.1-Pro V7 本体エンジンと KISN-DSpark² / Zero-Copy Target-KV-Sharing
 //     ドラフター間で共有する read-only ゼロコピー受け渡し構造体
 //     (`KisnDsparkTargetExportView`) の ABI 契約を定義する。
-//   - 2026-12-12 に `scripts/kisn_dspark_v1/KIMI_V7_DSPARK_IF_REPLY.md` で
-//     合意した 4 要素（aux_hidden_states, L92 圧縮 KV, L92 Lightning Indexer
+//   - Target <-> DSpark 間の V7 エクスポート ABI 4 要素（aux_hidden_states, L92 圧縮 KV, L92 Lightning Indexer
 //     Top-K ページ ID + p+1 隣接補完, アンカー座標＋世代番号）を厳密保持する。
 //   - Shared GPU の複数インスタンス間協調用ロック
 //     (`/tmp/kisn_gpu4_active.lock`) と安全空き VRAM 検査を提供する。
@@ -41,9 +40,9 @@ constexpr int32_t kKimiDsparkDefaultBudgetTok  = 128;   // Top-8 pages x 16 tok 
 constexpr int32_t kKimiDsparkMaxSelectedPages  = 32;    // 最大 512 tok 分まで拡張可能
 
 // GPU 安全空き VRAM 定数（単位付き）
-//   - RTX 3090 (sm_86, GPU 4): Air-VL + 協調ジョブ保護のため常に >= 2.0 GiB 空きを維持
-//   - V100-SXM2-16GB (sm_70, GPU 8/7/0/3): Air-VL 画像 KV 増加余裕として常に >= 1.0 GiB 空きを維持
-//     (NEON_KIMI_V100_ALLOCATION_20261212.md: 最低 768 MiB〜1.0 GiB 余裕)
+//   - Discrete GPU (sm_86+): 協調ジョブ・OS 保護のため常に >= 2.0 GiB 空きを維持
+//   - 16 GiB GPU (sm_70): 安全余裕として常に >= 1.0 GiB 空きを維持
+//     (最低 768 MiB〜1.0 GiB 空きメモリ余裕を維持)
 constexpr size_t  kGpu4MinFreeAfterAllocBytes  = 2048ULL * 1024ULL * 1024ULL;  // sm_86+: >= 2.0 GiB 余裕
 constexpr size_t  kV100MinFreeAfterAllocBytes  = 1024ULL * 1024ULL * 1024ULL;  // sm_70:  >= 1.0 GiB 余裕
 constexpr size_t  kGpu4PreflightMinFreeBytes   = 3072ULL * 1024ULL * 1024ULL;  // >1.5 GiB 利用前の検査下限
@@ -52,12 +51,12 @@ constexpr const char* kGpu4LockFilePath        = "/tmp/kisn_gpu4_active.lock";
 // Resident INT8-g128 (V100 sm_70 HBM2 900 GB/s 向け常駐線形キャッシュ) 量子化グループ幅
 constexpr int32_t kKimiResidentInt8GroupSize   = 128;
 
-// ---- 2026-12-12 NEON_KIMI_NEXT_DECISION.md 合意 ABI: MoE Prefetch Hint フラグ ----
+// ---- V7 ABI: MoE Prefetch Hint フラグ ----
 constexpr uint32_t kKisnPrefetchSq2Only        = 1u << 0;  // 粗 2-bit (SQ2) プレーンのみ先読み
 constexpr uint32_t kKisnPrefetchFine           = 1u << 1;  // 精 +2-bit (Fine) プレーンも先読み
 constexpr uint32_t kKisnPrefetchFadvise        = 1u << 2;  // posix_fadvise(WILLNEED) 非同期 OS 先読み
 
-// ---- 2026-12-12 NEON_KIMI_NEXT_DECISION.md 合意 ABI: Adaptive Tree 検証・勝者コミット ----
+// ---- V7 ABI: Adaptive Tree 検証・勝者コミット ----
 // 既定 B=8、散文拡張 B=16 まで同一 ABI で対応する（厳密トポロジ順、node 0 は直近確定アンカー）。
 constexpr int32_t kKimiTreeMaxNodes            = 16;
 

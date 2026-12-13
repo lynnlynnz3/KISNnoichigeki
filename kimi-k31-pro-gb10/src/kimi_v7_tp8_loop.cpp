@@ -57,6 +57,7 @@ constexpr unsigned int kCudaHostRegisterDefault  = 0u;          // `cudaHostRegi
 constexpr unsigned int kCuMemHostRegisterPortable = 0x01u;      // `CU_MEMHOSTREGISTER_PORTABLE` / `cudaHostRegisterPortable` (全 GPU 共有ピン留め)
 constexpr size_t       kMinDmaPageAlignBytes     = 4096u;       // `cuMemHostRegister_v2` ページ整列最小境界 [bytes]
 constexpr int32_t      kOmpSigmoidMinTokens      = 8;           // OpenMP 並列化を開始する最小トークン数 [tokens]
+constexpr double       kTp8LoopSpecPoolDepthDecay = 0.15;       // [1/node] 共有プール選出時の浅い投機枝優先減衰率
 constexpr int32_t      kErrorInvalidArg          = -1;          // 引数不正エラーコード
 constexpr int32_t      kErrorCapacityOverflow    = -2;          // MoE バケット容量超過リトライ契機コード
 constexpr int32_t      kErrorLayerUnconfigured   = -3;          // 未登録層指定エラーコード
@@ -357,6 +358,10 @@ struct KimiTp8LoopContext {
     int32_t                 bg_loaded_exps = 0;
     int32_t                 bg_already_cached_exps = 0;
     double                  bg_worker_busy_ms = 0.0;
+
+    // ---- 投機ツリー検証向け FFN 近似・枝エキスパート共有プール設定 (既定は完全無効) ----
+    int32_t                 spec_branch_pool_cap = 0;
+    uint8_t                 spec_layer_skip_mask[kTp8LoopNumLayersTotal] = {};
 };
 
 // ---- 決定論的 Top-K 選出 (降順スコア・同値時は昇順 exp_id で決定論的) ----
@@ -817,6 +822,123 @@ static int32_t select_routed_experts_core(
     }
 
     return 0;
+}
+
+// 投機検証ツリー (`n_tok > 1`) の MoE ユニーク選出数を `pool_cap` 以下へ圧縮する。
+// 確定アンカー `t=0` の Top-K は 1 ビットも変更せず、投機枝 `t=1..n_tok-1` の選出候補だけを
+// 「アンカーの Top-K + 投機枝側の無バイアス確率質量上位 (pool_cap - k_use) 件」の共有プールへ限定する。
+static void compress_spec_branch_expert_pool(
+    const float* r_probs,
+    const float* sel_eff,
+    const uint8_t* hot_mask,
+    int32_t n_tok,
+    int32_t n_exp,
+    int32_t k_use,
+    int32_t pool_cap,
+    int32_t* exp_ids,
+    float* route_w,
+    int32_t* out_hot_selected,
+    int32_t* out_cold_selected,
+    int32_t* out_unique_selected) {
+    if (n_tok <= 1 || pool_cap < k_use) {
+        return;
+    }
+
+    uint8_t pool_mask[kTp8LoopMaxExperts] = {};
+    int32_t pool_size = 0;
+    // 1) 確定アンカー (t == 0) の Top-K は必ず無条件で共有プールへ登録
+    for (int32_t k = 0; k < k_use; ++k) {
+        const int32_t e = exp_ids[k];
+        if (e >= 0 && e < n_exp && pool_mask[e] == 0u) {
+            pool_mask[e] = 1u;
+            ++pool_size;
+        }
+    }
+
+    // 2) `pool_cap > k_use` の場合、投機枝 (t >= 1) で既に選ばれた候補から
+    //    浅い高採択ノード (t = 1..4) を優先した深さ減衰付き無バイアス確率質量の上位
+    //    `(pool_cap - pool_size)` 件を追加許可する (深い低確率枝による重要エキスパート押出しを防止)
+    const int32_t extra_slots = pool_cap - pool_size;
+    if (extra_slots > 0) {
+        double branch_mass[kTp8LoopMaxExperts] = {};
+        uint8_t branch_seen[kTp8LoopMaxExperts] = {};
+        int32_t cand_exps[kTp8LoopMaxStepTokens * kTp8LoopMaxActiveK];
+        int32_t n_cand = 0;
+        for (int32_t t = 1; t < n_tok; ++t) {
+            const float* p_row = r_probs + static_cast<size_t>(t) * static_cast<size_t>(n_exp);
+            const int32_t* id_row = exp_ids + t * k_use;
+            const double depth_w = 1.0 / (1.0 + kTp8LoopSpecPoolDepthDecay * static_cast<double>(t));
+            for (int32_t k = 0; k < k_use; ++k) {
+                const int32_t e = id_row[k];
+                if (e < 0 || e >= n_exp || pool_mask[e] != 0u) {
+                    continue;
+                }
+                branch_mass[e] += depth_w * static_cast<double>(p_row[e]);
+                if (branch_seen[e] == 0u) {
+                    branch_seen[e] = 1u;
+                    cand_exps[n_cand++] = e;
+                }
+            }
+        }
+        const int32_t pick_n = std::min<int32_t>(extra_slots, n_cand);
+        for (int32_t i = 0; i < pick_n; ++i) {
+            int32_t best_j = i;
+            for (int32_t j = i + 1; j < n_cand; ++j) {
+                const int32_t ej = cand_exps[j];
+                const int32_t eb = cand_exps[best_j];
+                if (branch_mass[ej] > branch_mass[eb] ||
+                    (branch_mass[ej] == branch_mass[eb] && ej < eb)) {
+                    best_j = j;
+                }
+            }
+            if (best_j != i) {
+                std::swap(cand_exps[i], cand_exps[best_j]);
+            }
+            pool_mask[cand_exps[i]] = 1u;
+            ++pool_size;
+        }
+    }
+
+    // 3) 投機枝 (t = 1..n_tok-1) を共有プール内へ再選出 + 無バイアス `r_probs` で重み再正規化
+    for (int32_t t = 1; t < n_tok; ++t) {
+        const float* eff_row = sel_eff + static_cast<size_t>(t) * static_cast<size_t>(n_exp);
+        const float* p_row = r_probs + static_cast<size_t>(t) * static_cast<size_t>(n_exp);
+        int32_t* id_row = exp_ids + t * k_use;
+        float* w_row = route_w + t * k_use;
+        pick_topk_row_masked_f32(eff_row, pool_mask, n_exp, k_use, id_row);
+        float sum_w = 0.0f;
+        for (int32_t k = 0; k < k_use; ++k) {
+            const float p = p_row[id_row[k]];
+            w_row[k] = p;
+            sum_w += p;
+        }
+        const float denom = sum_w + kTp8LoopRouteNormEps;
+        for (int32_t k = 0; k < k_use; ++k) {
+            w_row[k] /= denom;
+        }
+    }
+
+    // 4) 圧縮後の実ユニーク数・ホット/コールド統計を再集計
+    if (out_hot_selected != nullptr || out_cold_selected != nullptr || out_unique_selected != nullptr) {
+        uint8_t seen[kTp8LoopMaxExperts] = {};
+        int32_t n_uniq = 0;
+        int32_t n_hot = 0;
+        const bool has_hot = (hot_mask != nullptr);
+        const int32_t total_pairs = n_tok * k_use;
+        for (int32_t i = 0; i < total_pairs; ++i) {
+            const int32_t e = exp_ids[i];
+            if (e >= 0 && e < n_exp && seen[e] == 0u) {
+                seen[e] = 1u;
+                ++n_uniq;
+                if (has_hot && hot_mask[e] != 0u) {
+                    ++n_hot;
+                }
+            }
+        }
+        if (out_unique_selected != nullptr) *out_unique_selected = n_uniq;
+        if (out_hot_selected != nullptr) *out_hot_selected = n_hot;
+        if (out_cold_selected != nullptr) *out_cold_selected = n_uniq - n_hot;
+    }
 }
 
 // 1 サブバッチ (`cur_n <= 16`) の MoE 実行をマルチ GPU または単一 GPU ABI へディスパッチする
@@ -1695,6 +1817,28 @@ int32_t kimi_tp8_loop_scout_observe_layer(
     return 0;
 }
 
+int32_t kimi_tp8_loop_set_spec_ffn_approx(
+    void* handle,
+    int32_t branch_expert_pool_cap,
+    const uint8_t* layer_skip_mask_93) {
+    if (!handle || branch_expert_pool_cap < 0) {
+        return kErrorInvalidArg;
+    }
+    auto* ctx = static_cast<KimiTp8LoopContext*>(handle);
+    if (branch_expert_pool_cap > ctx->n_experts) {
+        branch_expert_pool_cap = ctx->n_experts;
+    }
+    ctx->spec_branch_pool_cap = branch_expert_pool_cap;
+    if (layer_skip_mask_93 != nullptr) {
+        for (int32_t il = 0; il < kTp8LoopNumLayersTotal; ++il) {
+            ctx->spec_layer_skip_mask[il] = (il >= 1 && layer_skip_mask_93[il] != 0u) ? 1u : 0u;
+        }
+    } else {
+        std::memset(ctx->spec_layer_skip_mask, 0, sizeof(ctx->spec_layer_skip_mask));
+    }
+    return 0;
+}
+
 int32_t kimi_tp8_loop_run_step(
     void* handle,
     const float* h_embed_host,
@@ -1866,6 +2010,23 @@ int32_t kimi_tp8_loop_run_step(
         st.moe_pre_ms += (now_ms() - t_pre0);
         if (rc != 0) return rc;
 
+        // 投機検証ツリーかつ層スキップ指定時は Routed MoE FFN を丸ごと省略し、
+        // Spine の `shared_experts` のみを加算 (`y_lat = 0` -> `rms_norm(0) = 0`)
+        if (tree_plan != nullptr && ctx->spec_layer_skip_mask[il] != 0u) {
+            const size_t y_bytes =
+                static_cast<size_t>(n_tok) * static_cast<size_t>(kTp8LoopLatentDim) * sizeof(float);
+            std::memset(pinned_y_lat, 0, y_bytes);
+            const double t_post0 = now_ms();
+            rc = ctx->spine_api.moe_post_step(
+                ctx->spine_api.spine_handle,
+                il,
+                pinned_y_lat,
+                /*add_cached_shared=*/1);
+            st.moe_post_ms += (now_ms() - t_post0);
+            if (rc != 0) return rc;
+            continue;
+        }
+
         // C++ ルータ + HotBitmap OR 合成 + オプション Neural Scout 観測 (< 5 us/layer)
         const double t_r0 = now_ms();
         const int32_t n_logit_elems = n_tok * n_exp;
@@ -1906,6 +2067,25 @@ int32_t kimi_tp8_loop_run_step(
             &layer_cold_sel,
             &layer_uniq_sel);
         if (rc != 0) return rc;
+
+        // オプトイン投機枝エキスパート共有プール圧縮 (アンカー t=0 は厳密維持・枝 t>=1 のみ共有プールへ収束)
+        if (tree_plan != nullptr && n_tok > 1 && ctx->spec_branch_pool_cap >= k_use) {
+            const float* eff_ptr =
+                (route_cfg->cache_bias > 0.0f && hot_ptr != nullptr) ? ctx->sel_eff_scratch : ctx->sel_scratch;
+            compress_spec_branch_expert_pool(
+                ctx->r_probs_scratch,
+                eff_ptr,
+                hot_ptr,
+                n_tok,
+                n_exp,
+                k_use,
+                ctx->spec_branch_pool_cap,
+                ctx->exp_ids_scratch,
+                ctx->route_w_scratch,
+                &layer_hot_sel,
+                &layer_cold_sel,
+                &layer_uniq_sel);
+        }
 
         if (scout_out != nullptr) {
             // `ctx->sel_scratch` は `select_routed_experts_core` が算出した無バイアス `r_probs + r_bias` を再利用

@@ -40,7 +40,7 @@ kScriptDir = Path(__file__).resolve().parent
 if str(kScriptDir) not in sys.path:
     sys.path.insert(0, str(kScriptDir))
 
-import kimi_nozo_server as nozo_srv  # noqa: E402
+import kimi_v7_server as nozo_srv  # noqa: E402
 import kimi_v7_dspark_bridge as dspark_bridge  # noqa: E402
 import kimi_v7_fast_proto as fast_proto  # noqa: E402
 import kimi_v7_inference_proto as infer_proto  # noqa: E402
@@ -415,7 +415,7 @@ class _MockServerEngine:
 def test_http_server_integration_and_avatar_and_cli() -> None:
     """Test 4: 実 `ThreadingHTTPServer` 結合テスト (`/health`, `/v1/models`, `/`, `/avatar`, CORS, SSE, thinking, stop)。"""
     args = nozo_srv.build_arg_parser().parse_args([])
-    assert args.host == "0.0.0.0" and args.port == 18450
+    assert args.host == "127.0.0.1" and args.port == 18450
     assert args.avatar_path is None
     assert args.nozo_active_experts == 8 and args.nozo_cache_bias == 0.25
     assert args.nozo_max_cold_experts == 1 and args.nozo_cold_anchor_only is True
@@ -477,7 +477,7 @@ def test_http_server_integration_and_avatar_and_cli() -> None:
 
         # 4B) GET /v1/models, GET /, OPTIONS CORS
         st, hdr, raw = _req("GET", "/v1/models")
-        assert st == 200 and json.loads(raw.decode("utf-8"))["data"][0]["id"] == "kimi-3.1-pro-nozo"
+        assert st == 200 and json.loads(raw.decode("utf-8"))["data"][0]["id"] == "kimi-k31-pro-v7"
         st, _, raw = _req("GET", "/")
         assert st == 200 and "/v1/chat/completions" in raw.decode("utf-8") and "/avatar" in raw.decode("utf-8")
         st_opt, hdr_opt, _ = _req("OPTIONS", "/v1/chat/completions")
@@ -487,7 +487,7 @@ def test_http_server_integration_and_avatar_and_cli() -> None:
         st, _, raw = _req(
             "POST",
             "/v1/chat/completions",
-            {"model": "kimi-3.1-pro-nozo", "messages": [{"role": "user", "content": "富士山の沸点は？"}], "stream": False},
+            {"model": "kimi-k31-pro-v7", "messages": [{"role": "user", "content": "富士山の沸点は？"}], "stream": False},
         )
         assert st == 200
         res_inst = json.loads(raw.decode("utf-8"))
@@ -500,7 +500,7 @@ def test_http_server_integration_and_avatar_and_cli() -> None:
             "POST",
             "/v1/chat/completions",
             {
-                "model": "kimi-3.1-pro-nozo",
+                "model": "kimi-k31-pro-v7",
                 "messages": [{"role": "user", "content": "富士山の沸点は？"}],
                 "stream": False,
                 "extra_body": {"enable_thinking": True},
@@ -516,7 +516,7 @@ def test_http_server_integration_and_avatar_and_cli() -> None:
             "POST",
             "/v1/chat/completions",
             {
-                "model": "kimi-3.1-pro-nozo",
+                "model": "kimi-k31-pro-v7",
                 "messages": [{"role": "user", "content": "思考ストリーミング"}],
                 "stream": True,
                 "extra_body": {"enable_thinking": True},
@@ -1152,7 +1152,7 @@ def test_wave_v7_integration_wiring() -> None:
         "--gb10-l2-pin-mib", "16",
         "--moe-dram-sq2-slots", "4096",
         "--scout-stats-path", "/tmp/scout_stats.json",
-        "--moe-rdma-host", "10.0.0.2",
+        "--moe-rdma-host", "198.51.100.2",
         "--moe-rdma-port", "19900",
         "--moe-rdma-dev", "mlx5_0",
         "--moe-rdma-gid", "1",
@@ -1166,7 +1166,7 @@ def test_wave_v7_integration_wiring() -> None:
     assert opt_args.gb10_l2_pin_mib == 16
     assert opt_args.moe_dram_sq2_slots == 4096
     assert opt_args.scout_stats_path == "/tmp/scout_stats.json"
-    assert opt_args.moe_rdma_host == "10.0.0.2"
+    assert opt_args.moe_rdma_host == "198.51.100.2"
     assert opt_args.moe_rdma_port == 19900
     assert opt_args.moe_rdma_dev == "mlx5_0"
     assert opt_args.moe_rdma_gid == 1
@@ -1417,7 +1417,7 @@ def test_wave_v7_integration_wiring() -> None:
                 return {"enabled": True, "cap_experts": 4096, "occupied_experts": 128, "hit_pct": 87.5}
 
             def get_rdma_stats(self) -> dict[str, Any]:
-                return {"connected": True, "host": "10.0.0.2", "port": 19900, "bytes_transferred": 1048576}
+                return {"connected": True, "host": "198.51.100.2", "port": 19900, "bytes_transferred": 1048576}
 
             def disconnect_rdma(self) -> None:
                 rdma_disconnected["count"] += 1
@@ -1498,7 +1498,7 @@ def test_wave_v73_prefix_cache_with_scout_and_prompt_lookup() -> None:
        `reset_cache` / `reset_kv` を一切呼ばず Phase-0 ゼロリセット先読み + 差分プリフィルで
        接頭辞キャッシュを 100% 保持すること。
     2) `--prompt-lookup` CLI 既定値/有効化 + `validate_tree_budget(2..16)` + `generate_stream` 統合 +
-       `/health` & `nozo_metrics` 出力 + `runner._tp8_c_loop.set_neural_link_csr` 防御同期。
+       `/health` & `v7_metrics` 出力 + `runner._tp8_c_loop.set_neural_link_csr` 防御同期。
     """
     from kimi_v7_neural_link_automaton import NeuralLinkAutomaton
     from kimi_v7_neural_scout import NeuralScoutConfig, StatisticalScoutPrior
@@ -1869,7 +1869,7 @@ def test_wave_v73_part_de_single_pass_prefill_and_typing_preload() -> None:
        厳密 1 パスのみ実行され、Phase-0 先読み + BG プリロード + 統計/リンク学習が完結すること。
     2) `--prefill-max-cold-experts` (既定 -1) が `allow_cold_cap=True, max_cold_override=N` として
        `runner.forward_step` へ正確伝播すること。
-    3) `POST /v1/nozo/preload` (`fast_phase0_only: true`) が 93 層ドライ GPU パスゼロ・KV/接頭辞
+    3) `POST /v1/v7/preload` (`fast_phase0_only: true`) が 93 層ドライ GPU パスゼロ・KV/接頭辞
        キャッシュ無破壊で Phase-0 先読みのみ完了すること + WebUI 入力中先読み UI/JS 検証。
     """
     from kimi_v7_neural_link_automaton import NeuralLinkAutomaton
@@ -2130,7 +2130,7 @@ def test_wave_v73_part_de_single_pass_prefill_and_typing_preload() -> None:
         assert stat_prior.total_updates >= 2
         assert link_auto.total_observations >= 2
 
-        # 4) Part E 検証: `POST /v1/nozo/preload` (`fast_phase0_only: true`) -> GPU パス 0 回・接頭辞キャッシュ無破壊!
+        # 4) Part E 検証: `POST /v1/v7/preload` (`fast_phase0_only: true`) -> GPU パス 0 回・接頭辞キャッシュ無破壊!
         cached_before = list(eng._cached_ctx_ids)
         assert len(cached_before) > 0
         stat_prior.record_observation([ord("C"), ord("U"), ord("D")], {1: [(91, 0.9)]})
@@ -2148,7 +2148,7 @@ def test_wave_v73_part_de_single_pass_prefill_and_typing_preload() -> None:
             try:
                 conn.request(
                     "POST",
-                    "/v1/nozo/preload",
+                    "/v1/v7/preload",
                     body=body_bytes,
                     headers={"Content-Type": "application/json"},
                 )
@@ -2180,7 +2180,7 @@ def test_wave_v73_part_de_single_pass_prefill_and_typing_preload() -> None:
 
     print(
         "[TEST 10] PASS (Wave V7.3 Part D+E: 1-Pass Fused Prefill + prefill_max_cold_experts + "
-        "POST /v1/nozo/preload fast_phase0_only + WebUI typing preload)",
+        "POST /v1/v7/preload fast_phase0_only + WebUI typing preload)",
         flush=True,
     )
 
@@ -2190,13 +2190,13 @@ def main() -> int:
         kScriptDir / "kimi_v7_fast_proto.py",
         kScriptDir / "kimi_v7_dspark_bridge.py",
         kScriptDir / "kimi_v7_prompt_lookup.py",
-        kScriptDir / "kimi_nozo_server.py",
+        kScriptDir / "kimi_v7_server.py",
         Path(__file__).resolve(),
     ):
         py_compile.compile(str(p), doraise=True)
     print(
         "[PY-COMPILE] PASS (kimi_v7_fast_proto, kimi_v7_dspark_bridge, kimi_v7_prompt_lookup, "
-        "kimi_nozo_server, test_kimi_nozo_server_cpu)",
+        "kimi_v7_server, test_kimi_v7_server_cpu)",
         flush=True,
     )
 

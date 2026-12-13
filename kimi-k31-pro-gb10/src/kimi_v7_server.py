@@ -136,8 +136,8 @@ kAllowedAvatarMimeTypes: dict[str, str] = {
 kMaxAvatarFileBytes = 8 * 1024 * 1024
 
 # ---- サーバ・推論スイートスポット既定値（単位付き） ----
-kDefaultModelId = "kimi-3.1-pro-nozo"
-kDefaultServerHost = "0.0.0.0"
+kDefaultModelId = "kimi-k31-pro-v7"
+kDefaultServerHost = "127.0.0.1"
 kDefaultServerPort = 18450
 kDefaultMaxTokens = 512
 kDefaultMaxCtxLen = 4096
@@ -896,10 +896,49 @@ class KimiNozoEngine:
         )
         self.total_prompt_lookup_hits: int = 0
         self.total_prompt_lookup_draft_tokens: int = 0
+        self.sam_drafter_enabled: bool = bool(getattr(args, "sam_drafter", False))
+        self.automaton_drafter_enabled: bool = bool(getattr(args, "automaton_drafter", False))
+        self.automaton_pure_enabled: bool = bool(getattr(args, "automaton_pure", False))
+        self.automaton_logit_guard_enabled: bool = bool(getattr(args, "automaton_logit_guard", False))
+        self.automaton_hippocampus_enabled: bool = bool(getattr(args, "automaton_hippocampus", False))
+        raw_auto_lib = str(getattr(args, "automaton_lib", "") or "").strip()
+        self.automaton_lib_path: Path | None = Path(raw_auto_lib).expanduser() if raw_auto_lib else None
+        raw_wfsa_path = str(getattr(args, "automaton_wfsa_path", "") or "").strip()
+        self.automaton_wfsa_path: Path | None = Path(raw_wfsa_path).expanduser() if raw_wfsa_path else None
+        self.automaton_policy_patterns: list[str] = [
+            str(p) for p in (getattr(args, "automaton_policy_pattern", None) or []) if str(p)
+        ]
+        self._product_automaton: Any | None = None
+        self._automaton_hippocampus_dirty: bool = False
+        self.spec_branch_pool_cap: int = max(0, int(getattr(args, "spec_branch_pool_cap", 0)))
+        self.dspark_sparse_markov_topk: int = max(0, int(getattr(args, "dspark_sparse_markov_topk", 0)))
+        self.state_adaptive_routing: bool = bool(getattr(args, "state_adaptive_routing", False))
+        self.prose_spec_branch_pool_cap: int = max(0, int(getattr(args, "prose_spec_branch_pool_cap", 0)))
+        self.prose_active_experts: int = max(0, int(getattr(args, "prose_active_experts", 0)))
+        self.code_active_experts: int = max(0, int(getattr(args, "code_active_experts", 0)))
+        self.code_cache_bias: float = float(getattr(args, "code_cache_bias", -1.0))
+        self.code_max_cold_experts: int = int(getattr(args, "code_max_cold_experts", -2))
+        self.utf8_dfa_guard_enabled: bool = bool(getattr(args, "utf8_dfa_guard", False))
+        self._utf8_dfa: Any | None = None
+        self.external_ar_url: str = str(getattr(args, "external_ar_url", "") or "").strip()
+        self.external_ar_max_branch_tokens: int = max(
+            1, int(getattr(args, "external_ar_max_branch_tokens", 11))
+        )
+        self._ext_ar_client: Any | None = None
+        self._ext_ar_executor: Any | None = None
+        if self.external_ar_url:
+            from concurrent.futures import ThreadPoolExecutor
+            from kimi_v7_external_ar_drafter import ExternalArDraftClient
+
+            self._ext_ar_client = ExternalArDraftClient(self.external_ar_url)
+            self._ext_ar_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kimi-ext-ar")
+        self._sam_session_memory_tokens: list[int] = []
         self.p_min = float(args.p_min)
         self.crossword_margin = float(args.crossword_margin)
         self.crossword_min_prob_ratio = float(args.crossword_min_prob_ratio)
+        self.crossword_code_margin = float(getattr(args, "crossword_code_margin", -1.0))
         self.crossword_protect_digits = not bool(args.crossword_no_protect_digits)
+        self.crossword_protect_first_n_gen = max(0, int(getattr(args, "crossword_protect_first_n_gen", 0)))
         self.avatar_bytes, self.avatar_mime = load_optional_avatar(getattr(args, "avatar_path", None))
         # Wave V6: Hot-Expert Snapshot Prewarm + Exact Multi-Turn Prefix Cache
         raw_snap = str(getattr(args, "hot_experts_snapshot", "") or "").strip()
@@ -995,6 +1034,50 @@ class KimiNozoEngine:
 
         print(f"[NOZO-SERVER] Loading tokenizer: {args.tok_model}", flush=True)
         self.tok = PureTiktokenBPE(args.tok_model)
+        if (
+            self.automaton_drafter_enabled or self.automaton_logit_guard_enabled
+        ) and hasattr(self.tok, "id_to_bytes"):
+            from kimi_v7_product_automaton_bridge import KimiProductAutomatonEngine
+
+            vocab_n = max(163840, max(self.tok.id_to_bytes.keys(), default=0) + 1)
+            prod_auto = KimiProductAutomatonEngine(
+                vocab_size=vocab_n,
+                lib_path=self.automaton_lib_path,
+            )
+            reg_ms = prod_auto.register_vocab_bytes(
+                self.tok.id_to_bytes,
+                special_ground_ids=kKimiProtectedStructuralTokenIds | kKimiInstantReplyEogTokenIds,
+            )
+            if self.automaton_wfsa_path is not None and self.automaton_wfsa_path.is_file():
+                prod_auto.load_wfsa(self.automaton_wfsa_path, merge=False)
+            if self.automaton_policy_patterns:
+                prod_auto.add_policy_patterns(self.automaton_policy_patterns)
+            wfsa_st = prod_auto.wfsa_stats()
+            self._product_automaton = prod_auto
+            print(
+                f"[NOZO-AUTOMATON] Ready ({prod_auto.lib_path.name}): vocab={vocab_n} ({reg_ms:.1f}ms) | "
+                f"wfsa_states={wfsa_st['num_states']} ({wfsa_st['estimated_ram_mib']:.1f} MiB) | "
+                f"drafter={'pure' if self.automaton_pure_enabled else ('hybrid' if self.automaton_drafter_enabled else 'off')} | "
+                f"logit_guard={'on' if self.automaton_logit_guard_enabled else 'off'} | "
+                f"hippocampus={'on' if self.automaton_hippocampus_enabled else 'off'} | "
+                f"policy_patterns={len(self.automaton_policy_patterns)}",
+                flush=True,
+            )
+        if self.utf8_dfa_guard_enabled and self._product_automaton is None and hasattr(self.tok, "id_to_bytes"):
+            from kimi_v7_automaton_drafter import Utf8ByteGuardAutomaton
+
+            t_dfa0 = time.monotonic()
+            vocab_n = max(163840, max(self.tok.id_to_bytes.keys(), default=0) + 1)
+            self._utf8_dfa = Utf8ByteGuardAutomaton(
+                self.tok.id_to_bytes,
+                vocab_size=vocab_n,
+                special_ground_ids=kKimiProtectedStructuralTokenIds | kKimiInstantReplyEogTokenIds,
+            )
+            print(
+                f"[NOZO-UTF8-DFA] Precomputed 8-state RFC-3629 UTF-8 guard for {vocab_n} tokens in "
+                f"{(time.monotonic() - t_dfa0) * 1000.0:.1f}ms",
+                flush=True,
+            )
 
         spine_gpus = _parse_int_list(args.spine_gpu_indices)
         moe_gpus = _parse_int_list(args.moe_gpu_indices)
@@ -1065,7 +1148,14 @@ class KimiNozoEngine:
                 args.dspark_dir,
                 self.runner.dspark_fast,
                 resident_int8=bool(args.resident_int8),
+                sparse_markov_topk=self.dspark_sparse_markov_topk,
             )
+            if self.dspark_sparse_markov_topk > 0:
+                print(
+                    f"[NOZO-DSPARK] Sparse Top-{self.dspark_sparse_markov_topk} CPU INT8 markov_w2 enabled "
+                    f"(loaded in {self.drafter.sparse_markov_load_ms:.1f}ms, 80 MiB GPU VRAM freed)",
+                    flush=True,
+                )
             # Spine + DSpark ピン留め完了後に残余空き VRAM 全体へ MoE LRU + 異種重みを自動展開
             self.moe_lru_init_summary = _maybe_activate_moe_lru(self.runner, args)
             # Wave V7-B (#1): 自動重み再配分後の最新 owner_lut / ハンドルを C++ 93 層ループへ必ず同期
@@ -1073,6 +1163,18 @@ class KimiNozoEngine:
                 self.runner.sync_tp8_c_loop_moe_pool()
             # Wave V7.3: C++ 93 層ループが層間ニューラルリンク CSR 受信 API を備えていれば起動時同期
             self._sync_neural_link_csr_to_c_loop_safe()
+            # Wave V7.4: オプトイン投機枝エキスパート共有プール圧縮設定を C++ 93 層ループへ適用
+            c_loop_init = getattr(self.runner, "_tp8_c_loop", None)
+            if (
+                c_loop_init is not None
+                and self.spec_branch_pool_cap > 0
+                and hasattr(c_loop_init, "set_spec_ffn_approx")
+            ):
+                c_loop_init.set_spec_ffn_approx(branch_expert_pool_cap=self.spec_branch_pool_cap)
+                print(
+                    f"[NOZO-FFN] Speculative branch expert pool cap enabled: pool_cap={self.spec_branch_pool_cap}",
+                    flush=True,
+                )
             # Wave V7-C: オプトイン Host DRAM SQ2 キャッシュ初期化
             if self.dram_sq2_slots_requested > 0:
                 init_dram_fn = getattr(self.runner.moe, "init_dram_sq2_cache", None)
@@ -1276,9 +1378,45 @@ class KimiNozoEngine:
             flush=True,
         )
 
+    def _save_automaton_hippocampus_safe(self) -> None:
+        """オンライン海馬学習で更新された Kimi-WFSA を `.kwfsa` へ原子保存する。"""
+        prod_auto = getattr(self, "_product_automaton", None)
+        wfsa_path = getattr(self, "automaton_wfsa_path", None)
+        if (
+            prod_auto is None
+            or wfsa_path is None
+            or not bool(getattr(self, "automaton_hippocampus_enabled", False))
+            or not bool(getattr(self, "_automaton_hippocampus_dirty", False))
+        ):
+            return
+        try:
+            prod_auto.save_wfsa_atomic(wfsa_path)
+            self._automaton_hippocampus_dirty = False
+        except OSError as exc:
+            print(f"[NOZO-AUTOMATON][WARN] Failed to save Hippocampus WFSA {wfsa_path}: {exc}", flush=True)
+
     def close(self) -> None:
         self.ready = False
         self._save_scout_stat_prior_safe()
+        self._save_automaton_hippocampus_safe()
+        if getattr(self, "_product_automaton", None) is not None:
+            try:
+                self._product_automaton.close()
+            except Exception:
+                pass
+            self._product_automaton = None
+        if getattr(self, "_ext_ar_client", None) is not None:
+            try:
+                self._ext_ar_client.close()
+            except Exception:
+                pass
+            self._ext_ar_client = None
+        if getattr(self, "_ext_ar_executor", None) is not None:
+            try:
+                self._ext_ar_executor.shutdown(wait=False)
+            except Exception:
+                pass
+            self._ext_ar_executor = None
         if hasattr(self, "drafter") and self.drafter is not None:
             self.drafter.close()
         if hasattr(self, "runner") and self.runner is not None:
@@ -1476,7 +1614,7 @@ class KimiNozoEngine:
         passes: int | None = None,
         fast_phase0_only: bool = False,
     ) -> dict[str, Any]:
-        """`POST /v1/nozo/preload` 用: 選択式チップや入力中ヒントから Neural Scout 先読みを実行する。
+        """`POST /v1/v7/preload` 用: 選択式チップや入力中ヒントから Neural Scout 先読みを実行する。
 
         責務:
           - `fast_phase0_only=True` (入力中タイピング先読み用):
@@ -1628,6 +1766,16 @@ class KimiNozoEngine:
 
         prompt_ids = encode_kimi_chat_messages(self.tok, messages, enable_thinking=thinking_mode)
         prompt_tokens = len(prompt_ids)
+        last_user_text = ""
+        for _msg in reversed(messages):
+            if str(_msg.get("role", "")).strip().lower() == "user":
+                _c = _msg.get("content", "")
+                if isinstance(_c, str):
+                    last_user_text = _c
+                    break
+        user_turn_tokens: list[int] = (
+            self.tok.encode(last_user_text, add_bos=False) if last_user_text else []
+        )
         if prompt_tokens >= self.max_ctx_len - 4:
             raise ValueError(
                 f"Prompt length ({prompt_tokens} tokens) exceeds max_ctx_len safety limit ({self.max_ctx_len - 4})"
@@ -1929,6 +2077,21 @@ class KimiNozoEngine:
 
                 init_logits = pre["logits"][0]
                 last_raw_logits = np.array(init_logits, dtype=np.float32, copy=True)
+                prod_auto = getattr(self, "_product_automaton", None)
+                use_auto_logit_guard = bool(
+                    prod_auto is not None and getattr(self, "automaton_logit_guard_enabled", False)
+                )
+                utf8_dfa = getattr(self, "_utf8_dfa", None) if bool(getattr(self, "utf8_dfa_guard_enabled", False)) else None
+                if use_auto_logit_guard:
+                    from kimi_v7_product_automaton_bridge import kAutoGuardPolicyDfaBit, kAutoGuardUtf8Bit
+
+                    init_logits = prod_auto.mask_single_logits_1d(
+                        init_logits,
+                        user_turn_tokens=user_turn_tokens,
+                        guard_flags=kAutoGuardUtf8Bit | kAutoGuardPolicyDfaBit,
+                    )
+                elif utf8_dfa is not None:
+                    init_logits = utf8_dfa.mask_logits_1d(init_logits, 0)
                 if temp > 0.0:
                     _, p_init = log_softmax_1d(init_logits / max(temp, 1e-6))
                     anchor_tok = int(rng.choice(len(p_init), p=p_init))
@@ -1990,6 +2153,21 @@ class KimiNozoEngine:
                                 burst_preload_experts(self.runner, drift_plan, skip_already_hot=True)
                         self._save_scout_stat_prior_safe()
                         self._save_hot_snapshot_safe()
+                        if (
+                            prod_auto is not None
+                            and bool(getattr(self, "automaton_hippocampus_enabled", False))
+                            and len(gen_ids) >= 4
+                        ):
+                            # 本番で Kimi が検証採択した確定応答のみを O(1) で WFSA (海馬) へオンライン追記
+                            prod_auto.observe_wfsa_tokens(list(gen_ids) + [-1], weight_increment=1)
+                            self._automaton_hippocampus_dirty = True
+                            mem = getattr(self, "_sam_session_memory_tokens", None)
+                            if isinstance(mem, list):
+                                mem.extend(gen_ids)
+                                mem.append(-1)
+                                if len(mem) > 4096:
+                                    del mem[:-4096]
+                            self._save_automaton_hippocampus_safe()
 
                 # 1) プリフィル直後の初回トークンが既に EOG だった場合は即終了
                 if anchor_tok in eog_stop_ids:
@@ -2026,30 +2204,129 @@ class KimiNozoEngine:
                         pl_min_draft = int(
                             getattr(self, "prompt_lookup_min_draft_tokens", kDefaultPromptLookupMinDraftTokens)
                         )
-                        tree_res = draft_with_prompt_lookup_or_dspark(
-                            context_token_ids=committed_ids + [anchor_tok],
-                            anchor_token_id=anchor_tok,
-                            pos0=n_ctx,
-                            drafter=self.drafter,
-                            global_reader=self.runner._global_reader,
-                            tree_budget=eff_budget,
-                            temperature=temp,
-                            prompt_lookup_enabled=pl_enabled,
-                            prompt_lookup_drafter=getattr(self, "prompt_lookup_drafter", None),
-                            min_draft_tokens=pl_min_draft,
-                            stop_token_ids=eog_stop_ids,
-                            use_adaptive_tree=True,
+                        sam_enabled = bool(getattr(self, "sam_drafter_enabled", False))
+                        auto_drafter_enabled = bool(
+                            prod_auto is not None and getattr(self, "automaton_drafter_enabled", False)
                         )
-                        if tree_res.get("source") == "prompt_lookup":
-                            n_pl_draft = max(0, len(tree_res["token_ids"]) - 1)
-                            req_prompt_lookup_hits += 1
-                            req_prompt_lookup_draft_tokens += n_pl_draft
-                            self.total_prompt_lookup_hits = int(getattr(self, "total_prompt_lookup_hits", 0)) + 1
-                            self.total_prompt_lookup_draft_tokens = (
-                                int(getattr(self, "total_prompt_lookup_draft_tokens", 0)) + n_pl_draft
+                        ext_client = getattr(self, "_ext_ar_client", None)
+                        if ext_client is not None and temp == 0.0:
+                            from kimi_v7_external_ar_drafter import (
+                                draft_dual_branch_external_ar_and_dspark,
+                                format_qwen_chat_prefix,
                             )
+
+                            qwen_pfx = format_qwen_chat_prefix(messages, disable_thinking=not thinking_mode)
+                            gen_so_far_text = self.tok.decode(gen_ids) if gen_ids else ""
+                            eog_hint = kKimiCloseTagTokenId if not thinking_mode else kKimiEndOfMsgTokenId
+                            tree_res = draft_dual_branch_external_ar_and_dspark(
+                                ext_client=ext_client,
+                                qwen_prompt_prefix=qwen_pfx,
+                                generated_text_before_anchor=gen_so_far_text,
+                                tok=self.tok,
+                                anchor_token_id=anchor_tok,
+                                pos0=n_ctx,
+                                drafter=self.drafter,
+                                global_reader=self.runner._global_reader,
+                                tree_budget=eff_budget,
+                                ext_max_branch_tokens=int(getattr(self, "external_ar_max_branch_tokens", 11)),
+                                eog_token_id=eog_hint,
+                                executor=getattr(self, "_ext_ar_executor", None),
+                            )
+                        elif auto_drafter_enabled:
+                            tree_res = prod_auto.draft_tree(
+                                context_token_ids=committed_ids + [anchor_tok],
+                                anchor_token_id=anchor_tok,
+                                pos0=n_ctx,
+                                generated_len=len(gen_ids),
+                                drafter=self.drafter,
+                                global_reader=self.runner._global_reader,
+                                tree_budget=eff_budget,
+                                temperature=temp,
+                                stop_token_ids=eog_stop_ids,
+                                session_memory_tokens=getattr(self, "_sam_session_memory_tokens", None),
+                                user_turn_tokens=user_turn_tokens,
+                                pure_automaton=bool(getattr(self, "automaton_pure_enabled", False)),
+                                sam_direct_min_draft_tokens=pl_min_draft,
+                            )
+                        elif sam_enabled:
+                            from kimi_v7_automaton_drafter import fuse_dspark_tree_with_automaton
+
+                            tree_res = fuse_dspark_tree_with_automaton(
+                                context_token_ids=committed_ids + [anchor_tok],
+                                anchor_token_id=anchor_tok,
+                                pos0=n_ctx,
+                                drafter=self.drafter,
+                                global_reader=self.runner._global_reader,
+                                tree_budget=eff_budget,
+                                temperature=temp,
+                                stop_token_ids=eog_stop_ids,
+                                session_memory_tokens=getattr(self, "_sam_session_memory_tokens", None),
+                                direct_min_draft_tokens=pl_min_draft,
+                            )
+                        else:
+                            tree_res = draft_with_prompt_lookup_or_dspark(
+                                context_token_ids=committed_ids + [anchor_tok],
+                                anchor_token_id=anchor_tok,
+                                pos0=n_ctx,
+                                drafter=self.drafter,
+                                global_reader=self.runner._global_reader,
+                                tree_budget=eff_budget,
+                                temperature=temp,
+                                prompt_lookup_enabled=pl_enabled,
+                                prompt_lookup_drafter=getattr(self, "prompt_lookup_drafter", None),
+                                min_draft_tokens=pl_min_draft,
+                                stop_token_ids=eog_stop_ids,
+                                use_adaptive_tree=True,
+                            )
+                        if tree_res.get("source") in (
+                            "prompt_lookup",
+                            "sam_direct",
+                            "dspark_sam_hybrid",
+                            "automaton_sam_direct",
+                            "automaton_pure",
+                            "automaton_dspark_hybrid",
+                        ):
+                            n_pl_draft = (
+                                int(tree_res.get("sam_extended_nodes", 0))
+                                if tree_res.get("source") in ("dspark_sam_hybrid", "automaton_dspark_hybrid")
+                                else max(0, len(tree_res["token_ids"]) - 1)
+                            )
+                            if n_pl_draft > 0:
+                                req_prompt_lookup_hits += 1
+                                req_prompt_lookup_draft_tokens += n_pl_draft
+                                self.total_prompt_lookup_hits = int(getattr(self, "total_prompt_lookup_hits", 0)) + 1
+                                self.total_prompt_lookup_draft_tokens = (
+                                    int(getattr(self, "total_prompt_lookup_draft_tokens", 0)) + n_pl_draft
+                                )
                         if drift_tracker is not None:
                             drift_tracker.begin_round()
+                        # 常時状態依存ルーティング:
+                        #   - CODE_SYNTAX ラウンド: pool_cap=0 + コード専用高精度 (例: k=12, bias=0.05, max_cold=2)
+                        #     で Python 専用エキスパートを RDMA 経由で LRU へ取り込み、構文・インデント崩れを根絶。
+                        #   - PROSE_BODY / CODE_PROSE ラウンド: 0-Cold + 深さ重み付きプール (pool_cap=16 等) で最高速維持。
+                        fwd_state_kwargs: dict[str, Any] = {}
+                        if getattr(self, "state_adaptive_routing", False) and prod_auto is not None:
+                            p_st = prod_auto.query_prefix_state(gen_ids, anchor_tok)
+                            if p_st.get("in_code_syntax", 0):
+                                fwd_state_kwargs["spec_branch_pool_cap_override"] = 0
+                                c_k = int(getattr(self, "code_active_experts", 0))
+                                fwd_state_kwargs["active_k_override"] = (
+                                    c_k if c_k > 0 else self.runner.nozo_active_experts
+                                )
+                                c_bias = float(getattr(self, "code_cache_bias", -1.0))
+                                if c_bias >= 0.0:
+                                    fwd_state_kwargs["cache_bias_override"] = c_bias
+                                c_cold = int(getattr(self, "code_max_cold_experts", -2))
+                                if c_cold >= -1:
+                                    fwd_state_kwargs["max_cold_override"] = c_cold
+                            else:
+                                fwd_state_kwargs["spec_branch_pool_cap_override"] = int(
+                                    getattr(self, "prose_spec_branch_pool_cap", 0)
+                                )
+                                p_k = int(getattr(self, "prose_active_experts", 0))
+                                fwd_state_kwargs["active_k_override"] = (
+                                    p_k if p_k > 0 else self.runner.nozo_active_experts
+                                )
                         ver = (
                             self.runner.forward_step(
                                 [],
@@ -2057,6 +2334,7 @@ class KimiNozoEngine:
                                 aux_layer_ids=kOfficialDsparkAuxLayerIds,
                                 tree_plan=tree_res["plan"],
                                 neural_scout_collector=drift_tracker,
+                                **fwd_state_kwargs,
                             )
                             if drift_tracker is not None
                             else self.runner.forward_step(
@@ -2064,6 +2342,7 @@ class KimiNozoEngine:
                                 self.avail_layers,
                                 aux_layer_ids=kOfficialDsparkAuxLayerIds,
                                 tree_plan=tree_res["plan"],
+                                **fwd_state_kwargs,
                             )
                         )
                         if drift_tracker is not None:
@@ -2076,6 +2355,22 @@ class KimiNozoEngine:
                             rep_pen,
                         )
                         if temp > 0.0:
+                            if use_auto_logit_guard:
+                                ver_logits, _ = prod_auto.mask_tree_logits(
+                                    ver_logits,
+                                    tree_res["token_ids"],
+                                    tree_res["parent_idx"],
+                                    generated_prefix_tokens=gen_ids,
+                                    user_turn_tokens=user_turn_tokens,
+                                )
+                            elif utf8_dfa is not None:
+                                base_utf8_st = utf8_dfa.compute_sequence_state(gen_ids)
+                                ver_logits = utf8_dfa.mask_tree_logits_2d(
+                                    ver_logits,
+                                    tree_res["token_ids"],
+                                    tree_res["parent_idx"],
+                                    base_state=base_utf8_st,
+                                )
                             winner_nodes, bonus_tok = verify_tree_specinfer_stochastic(
                                 tree_res["token_ids"],
                                 tree_res["parent_idx"],
@@ -2085,24 +2380,64 @@ class KimiNozoEngine:
                                 rng=rng,
                             )
                         else:
-                            # Prompt Lookup はユーザ入力文の n-gram をそのままドラフトするため、
-                            # Crossword 緩和採択 (`margin > 0` または `min_prob_ratio > 0`) を適用すると
-                            # 質問文のオウム返しを誤採択しうる。
-                            # Prompt Lookup 由来ドラフトは必ず `margin=0.0` かつ `min_prob_ratio=0.0` の
-                            # 完全厳密 Top-1 で検証し、一致区間のみ高速採択・分岐点では必ずモデル本来の Top-1 へ切り替える。
-                            is_prompt_lookup_draft = (tree_res.get("source") == "prompt_lookup")
+                            # SAM / Prompt Lookup / WFSA 由来の文字列コピー枝は、Crossword が 1 文字ずらし
+                            # (例: 簡->簒) を許容すると Anti-Echo DFA の連続一致カウンタがリセットされ
+                            # オウム返し・短文反復を誘発することが GB10 実測で判明した。
+                            # したがって直接 SAM ドラフトと SAM/WFSA 延長ノード (`node_strict_mask`) は常に
+                            # 厳密 Top-1 で保護しつつ、DFlash2 ニューラルドラフト側へ 5 状態 Crossword
+                            # (PROSE_BODY + CODE_PROSE 緩和、CODE_SYNTAX + FACT_LOCK 100% Strict) を常時適用する。
+                            is_prompt_lookup_draft = tree_res.get("source") in (
+                                "prompt_lookup",
+                                "sam_direct",
+                                "automaton_sam_direct",
+                                "automaton_pure",
+                            )
                             eff_cw_margin = 0.0 if is_prompt_lookup_draft else self.crossword_margin
                             eff_cw_min_prob_ratio = 0.0 if is_prompt_lookup_draft else self.crossword_min_prob_ratio
-                            winner_nodes, bonus_tok = verify_tree_greedy(
-                                tree_res["token_ids"],
-                                tree_res["parent_idx"],
-                                ver_logits,
-                                crossword_margin=eff_cw_margin,
-                                crossword_min_prob_ratio=eff_cw_min_prob_ratio,
-                                tok=self.tok,
-                                eog_ids=crossword_protect_ids,
-                                protect_digits=self.crossword_protect_digits,
-                            )
+                            if use_auto_logit_guard:
+                                raw_code_m = float(getattr(self, "crossword_code_margin", -1.0))
+                                eff_code_margin = (
+                                    eff_cw_margin if raw_code_m < 0.0 else (0.0 if is_prompt_lookup_draft else raw_code_m)
+                                )
+                                eff_code_prob = eff_cw_min_prob_ratio if eff_code_margin > 0.0 else 0.0
+                                winner_nodes, bonus_tok, _ = prod_auto.guard_and_verify_tree(
+                                    ver_logits,
+                                    tree_res["token_ids"],
+                                    tree_res["parent_idx"],
+                                    node_strict_mask=tree_res.get("node_strict_mask"),
+                                    generated_prefix_tokens=gen_ids,
+                                    user_turn_tokens=user_turn_tokens,
+                                    eog_token_ids=crossword_protect_ids | eog_stop_ids,
+                                    prose_margin=eff_cw_margin,
+                                    prose_min_prob_ratio=eff_cw_min_prob_ratio,
+                                    code_margin=eff_code_margin,
+                                    code_min_prob_ratio=eff_code_prob,
+                                    protect_first_n_gen_tokens=int(getattr(self, "crossword_protect_first_n_gen", 0)),
+                                    protect_digits_and_units=self.crossword_protect_digits,
+                                    in_place=True,
+                                )
+                            else:
+                                if utf8_dfa is not None:
+                                    base_utf8_st = utf8_dfa.compute_sequence_state(gen_ids)
+                                    ver_logits = utf8_dfa.mask_tree_logits_2d(
+                                        ver_logits,
+                                        tree_res["token_ids"],
+                                        tree_res["parent_idx"],
+                                        base_state=base_utf8_st,
+                                    )
+                                winner_nodes, bonus_tok = verify_tree_greedy(
+                                    tree_res["token_ids"],
+                                    tree_res["parent_idx"],
+                                    ver_logits,
+                                    crossword_margin=eff_cw_margin,
+                                    crossword_min_prob_ratio=eff_cw_min_prob_ratio,
+                                    tok=self.tok,
+                                    eog_ids=crossword_protect_ids | eog_stop_ids,
+                                    protect_digits=self.crossword_protect_digits,
+                                    node_strict_mask=tree_res.get("node_strict_mask"),
+                                    crossword_protect_first_n_gen=int(getattr(self, "crossword_protect_first_n_gen", 0)),
+                                    gen_tokens_so_far=len(gen_ids),
+                                )
                         committed = [int(tree_res["token_ids"][w]) for w in winner_nodes]
                         n_commit = len(committed)
                         self.runner.commit_tree_path(winner_nodes, new_anchor_token_id=committed[-1])
@@ -2277,7 +2612,7 @@ kWebUiHtml = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Kimi 3.1 Pro Nozo Local Chat</title>
+<title>KISNnoichigeki V7 — Kimi-K3.1-Pro (2.78T)</title>
 <style>
   :root {
     --bg: #0f111a;
@@ -2370,7 +2705,7 @@ kWebUiHtml = r"""<!DOCTYPE html>
 <header>
   <div class="brand">
     <span class="avatar-badge" id="headerAvatar">K</span>
-    <span>Kimi 3.1 Pro Nozo</span>
+    <span>KISNnoichigeki V7 · Kimi-K3.1-Pro</span>
     <span class="pill" id="healthBadge">接続確認中...</span>
     <span class="pill preload-pill" id="preloadStatusPill"></span>
   </div>
@@ -2421,7 +2756,7 @@ kWebUiHtml = r"""<!DOCTYPE html>
     <div style="font-size:11px;color:var(--muted);line-height:1.5;">
       OpenAI 互換 API:<br />
       <code>POST /v1/chat/completions</code><br />
-      <code>POST /v1/nozo/preload</code><br />
+      <code>POST /v1/v7/preload</code><br />
       <code>GET /v1/models</code> / <code>GET /health</code>
     </div>
   </aside>
@@ -2609,7 +2944,7 @@ function appendBubble(role, text) {
   }
   const rEl = document.createElement("div");
   rEl.className = "role";
-  rEl.textContent = role === "user" ? "USER" : "KIMI 3.1 PRO NOZO";
+  rEl.textContent = role === "user" ? "USER" : "KISNNOICHIGEKI V7";
   roleRow.appendChild(rEl);
 
   const thinkEl = document.createElement("div");
@@ -2655,7 +2990,7 @@ async function triggerTopicPreload(topicHint) {
   preloadStatusPill.classList.remove("done");
   preloadStatusPill.textContent = "🧠 知識を先読み中...";
   try {
-    const res = await fetch("/v1/nozo/preload", {
+    const res = await fetch("/v1/v7/preload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: ctrl.signal,
@@ -2749,7 +3084,7 @@ async function triggerTypingPreload(text) {
   const ctrl = new AbortController();
   typingPreloadController = ctrl;
   try {
-    const res = await fetch("/v1/nozo/preload", {
+    const res = await fetch("/v1/v7/preload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: ctrl.signal,
@@ -2828,7 +3163,7 @@ async function sendMessage() {
       headers: { "Content-Type": "application/json" },
       signal: activeController.signal,
       body: JSON.stringify({
-        model: "kimi-3.1-pro-nozo",
+        model: "kimi-k31-pro-v7",
         messages,
         stream: true,
         max_tokens: parseInt(maxTokensEl.value || "512", 10),
@@ -2872,8 +3207,8 @@ async function sendMessage() {
             assistantBubble.bodyEl.textContent = accText;
             chatLogEl.scrollTop = chatLogEl.scrollHeight;
           }
-          if (ev.nozo_metrics) {
-            lastMetrics = ev.nozo_metrics;
+          if (ev.v7_metrics) {
+            lastMetrics = ev.v7_metrics;
             statTps.textContent = Number(lastMetrics.tok_per_s || 0).toFixed(2);
             statLru.textContent = Number(lastMetrics.round_lru_sq2_hit_pct || 0).toFixed(1);
             statTau.textContent = Number(lastMetrics.tau || 0).toFixed(2);
@@ -3012,7 +3347,7 @@ class KimiNozoRequestHandler(BaseHTTPRequestHandler):
                             "id": model_id,
                             "object": "model",
                             "created": created_ts,
-                            "owned_by": "kimi-nozo-local",
+                            "owned_by": "kimi-v7-local",
                             "max_model_len": int(getattr(engine, "max_ctx_len", kDefaultMaxCtxLen)),
                         }
                     ],
@@ -3082,7 +3417,7 @@ class KimiNozoRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
-        if path == "/v1/nozo/preload":
+        if path == "/v1/v7/preload":
             self._handle_nozo_preload()
             return
         if path != "/v1/chat/completions":
@@ -3156,7 +3491,7 @@ class KimiNozoRequestHandler(BaseHTTPRequestHandler):
                         "completion_tokens": comp_toks,
                         "total_tokens": prompt_toks + comp_toks,
                     },
-                    "nozo_metrics": last_ev.get("metrics", {}),
+                    "v7_metrics": last_ev.get("metrics", {}),
                 }
                 self._send_json(HTTPStatus.OK, payload)
             except ValueError as exc:
@@ -3219,7 +3554,7 @@ class KimiNozoRequestHandler(BaseHTTPRequestHandler):
                         "created": created_ts,
                         "model": model_id,
                         "choices": [{"index": 0, "delta": {"reasoning_content": reasoning_text}, "finish_reason": None}],
-                        "nozo_metrics": metrics,
+                        "v7_metrics": metrics,
                     }
                     _write_sse_line(json.dumps(r_chunk, ensure_ascii=False))
 
@@ -3230,7 +3565,7 @@ class KimiNozoRequestHandler(BaseHTTPRequestHandler):
                         "created": created_ts,
                         "model": model_id,
                         "choices": [{"index": 0, "delta": {"content": delta_text}, "finish_reason": None}],
-                        "nozo_metrics": metrics,
+                        "v7_metrics": metrics,
                     }
                     _write_sse_line(json.dumps(chunk, ensure_ascii=False))
 
@@ -3248,7 +3583,7 @@ class KimiNozoRequestHandler(BaseHTTPRequestHandler):
                             "completion_tokens": comp_toks,
                             "total_tokens": prompt_toks + comp_toks,
                         },
-                        "nozo_metrics": metrics,
+                        "v7_metrics": metrics,
                     }
                     _write_sse_line(json.dumps(end_chunk, ensure_ascii=False))
                     break
@@ -3284,7 +3619,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description="Kimi 3.1 Pro Nozo Patch — OpenAI-Compatible Local Server & Web Chat UI"
     )
-    ap.add_argument("--host", default=kDefaultServerHost, help="Bind host (default: 0.0.0.0)")
+    ap.add_argument("--host", default=kDefaultServerHost, help="Bind host (default: 127.0.0.1; set 0.0.0.0 explicitly for LAN)")
     ap.add_argument("--port", type=int, default=kDefaultServerPort, help="Bind port (default: 18450)")
     ap.add_argument("--model-id", default=kDefaultModelId, help="Public OpenAI model id")
     ap.add_argument(
@@ -3388,15 +3723,27 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--moe-evict-pagecache", action=argparse.BooleanOptionalAction, default=False)
 
     # Kimi-Nozo Anchor-Only Score-Gated Cold 救済 + Crossword + Adaptive Tree スイートスポット
-    ap.add_argument("--nozo-active-experts", type=int, default=kDefaultNozoActiveExperts)
-    ap.add_argument("--nozo-cache-bias", type=float, default=kDefaultNozoCacheBias)
-    ap.add_argument("--nozo-max-cold-experts", type=int, default=kDefaultNozoMaxColdExperts)
-    ap.add_argument("--nozo-cold-anchor-only", action=argparse.BooleanOptionalAction, default=True)
-    ap.add_argument("--nozo-cold-score-margin", type=float, default=kDefaultNozoColdScoreMargin)
-    ap.add_argument("--nozo-layer-m-schedule", type=str, default=kDefaultNozoLayerMSchedule)
+    ap.add_argument("--v7-active-experts", "--nozo-active-experts", dest="nozo_active_experts", type=int, default=kDefaultNozoActiveExperts)
+    ap.add_argument("--v7-cache-bias", "--nozo-cache-bias", dest="nozo_cache_bias", type=float, default=kDefaultNozoCacheBias)
+    ap.add_argument("--v7-max-cold-experts", "--nozo-max-cold-experts", dest="nozo_max_cold_experts", type=int, default=kDefaultNozoMaxColdExperts)
+    ap.add_argument("--v7-cold-anchor-only", "--nozo-cold-anchor-only", dest="nozo_cold_anchor_only", action=argparse.BooleanOptionalAction, default=True)
+    ap.add_argument("--v7-cold-score-margin", "--nozo-cold-score-margin", dest="nozo_cold_score_margin", type=float, default=kDefaultNozoColdScoreMargin)
+    ap.add_argument("--v7-layer-m-schedule", "--nozo-layer-m-schedule", dest="nozo_layer_m_schedule", type=str, default=kDefaultNozoLayerMSchedule)
     ap.add_argument("--crossword-margin", type=float, default=kDefaultCrosswordMargin)
     ap.add_argument("--crossword-min-prob-ratio", type=float, default=kDefaultCrosswordMinProbRatio)
+    ap.add_argument(
+        "--crossword-code-margin",
+        type=float,
+        default=-1.0,
+        help="Opt-in Wave V7.5: separate Crossword logit margin inside ``` code fences (-1.0 = inherit --crossword-margin, 0.0 = strict code)",
+    )
     ap.add_argument("--crossword-no-protect-digits", action="store_true")
+    ap.add_argument(
+        "--crossword-protect-first-n-gen",
+        type=int,
+        default=0,
+        help="Opt-in Wave V7.5: keep first N generated tokens 100%% Strict Top-1 under Crossword (prevents token-0 monologue drift)",
+    )
     ap.add_argument("--adaptive-tree", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument(
         "--tree-budget",
@@ -3415,6 +3762,121 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=int,
         default=kDefaultPromptLookupMinDraftTokens,
         help=f"Min matched continuation tokens to trigger Prompt Lookup over DSpark (default: {kDefaultPromptLookupMinDraftTokens})",
+    )
+    ap.add_argument(
+        "--sam-drafter",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Opt-in Wave V7.4: Online Suffix Automaton (SAM) + DSpark hybrid leaf-extension drafter",
+    )
+    ap.add_argument(
+        "--automaton-drafter",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Opt-in Wave V7.5: C++ Product Automaton Drafter (Static/Hippocampus Kimi-WFSA + Dynamic SAM + DSpark guided fusion, 0 GPU VRAM)",
+    )
+    ap.add_argument(
+        "--automaton-pure",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Opt-in Wave V7.5: pure CPU Product Automaton mode without DSpark GPU calls (requires --automaton-drafter)",
+    )
+    ap.add_argument(
+        "--automaton-lib",
+        type=str,
+        default="",
+        help="Optional explicit path to libkimi_v7_automaton_drafter.so/.dylib",
+    )
+    ap.add_argument(
+        "--automaton-wfsa-path",
+        type=str,
+        default="",
+        help="Opt-in Wave V7.5: path to precompiled Kimi-distilled Static WFSA binary (.kwfsa)",
+    )
+    ap.add_argument(
+        "--automaton-hippocampus",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Opt-in Wave V7.5: online Hippocampus continual learning (O(1) insert verified Kimi outputs into WFSA)",
+    )
+    ap.add_argument(
+        "--automaton-logit-guard",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Opt-in Wave V7.5: apply C++ Product Guard Automaton (UTF-8 x Anti-Echo x Cycle-Breaker x Syntax-PDA x Policy-DFA) to Kimi verify logits",
+    )
+    ap.add_argument(
+        "--automaton-policy-pattern",
+        type=str,
+        action="append",
+        default=[],
+        help="Opt-in Wave V7.5: forbidden UTF-8/byte phrase for Aho-Corasick Policy DFA (repeatable)",
+    )
+    ap.add_argument(
+        "--spec-branch-pool-cap",
+        type=int,
+        default=0,
+        help="Opt-in Wave V7.4: cap unique routed MoE experts across speculative tree branches (0=off, 8=anchor pool, 12=anchor+4)",
+    )
+    ap.add_argument(
+        "--dspark-sparse-markov-topk",
+        type=int,
+        default=0,
+        help="Opt-in Wave V7.6: CPU INT8 sparse Top-K markov_w2 projection in draft_adaptive_tree (0=legacy full 163840 GPU, 256=recommended fast)",
+    )
+    ap.add_argument(
+        "--state-adaptive-routing",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Opt-in Wave V7.6: switch MoE routing per round by Automaton state (CODE_SYNTAX -> pool_cap=0 & full k; PROSE/CODE_PROSE -> prose pool/k)",
+    )
+    ap.add_argument(
+        "--prose-spec-branch-pool-cap",
+        type=int,
+        default=0,
+        help="Opt-in Wave V7.6: depth-weighted speculative branch pool cap used during PROSE/CODE_PROSE rounds when --state-adaptive-routing is on",
+    )
+    ap.add_argument(
+        "--prose-active-experts",
+        type=int,
+        default=0,
+        help="Opt-in Wave V7.6: active MoE experts k used during PROSE/CODE_PROSE rounds when --state-adaptive-routing is on (0=same as --nozo-active-experts)",
+    )
+    ap.add_argument(
+        "--code-active-experts",
+        type=int,
+        default=0,
+        help="Opt-in Wave V7.6: active MoE experts k used during CODE_SYNTAX rounds when --state-adaptive-routing is on (0=same as --nozo-active-experts)",
+    )
+    ap.add_argument(
+        "--code-cache-bias",
+        type=float,
+        default=-1.0,
+        help="Opt-in Wave V7.6: hot-cache routing bias used during CODE_SYNTAX rounds (-1.0=inherit --nozo-cache-bias)",
+    )
+    ap.add_argument(
+        "--code-max-cold-experts",
+        type=int,
+        default=-2,
+        help="Opt-in Wave V7.6: max cold experts/layer during CODE_SYNTAX rounds (-2=inherit --nozo-max-cold-experts, -1=unlimited, >=0=cap)",
+    )
+    ap.add_argument(
+        "--utf8-dfa-guard",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Opt-in Wave V7.4: 8-state RFC-3629 UTF-8 byte DFA logit guard (0%% U+FFFD mojibake guarantee)",
+    )
+    ap.add_argument(
+        "--external-ar-url",
+        type=str,
+        default="",
+        help="Opt-in Wave V7.4: local co-resident llama-server URL (e.g. http://127.0.0.1:18451 for Qwen4-35B-A3B+DFlash2) for dual-branch cross-vocab drafting",
+    )
+    ap.add_argument(
+        "--external-ar-max-branch-tokens",
+        type=int,
+        default=11,
+        help="Max Kimi tokens allocated to external AR branch inside T<=16 dual-branch tree (default: 11)",
     )
     ap.add_argument("--p-min", type=float, default=0.0)
     ap.add_argument("--repetition-penalty", type=float, default=kDefaultRepetitionPenalty)

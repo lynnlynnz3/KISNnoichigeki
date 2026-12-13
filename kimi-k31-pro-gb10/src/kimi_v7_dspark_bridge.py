@@ -16,7 +16,7 @@
     `kv_generation_id` 整合検証フックを内蔵する。
 
 ここでは扱わないこと (Out of Scope):
-  - Phase 2 学習済み Target-KV-Sharing アダプタ重みの学習 (`scripts/kisn_dspark_v1/` 側が担当)。
+  - Phase 2 学習済み Target-KV-Sharing アダプタ重みの学習 （別学習モジュールが担当）。
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ import math
 import shlex
 import subprocess
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -76,11 +77,15 @@ kDsparkRopeTheta = 10000.0
 kDsparkSlidingWindow = 2048
 # DSpark 事前確保連続 KV バッファの初期容量 (トークン数、超過時は自動倍増)
 kDsparkKvInitialCapacity = 2048
-# NEON_KIMI_NEXT_DECISION.md Section 3C 実証済み Adaptive Tree Best-First 展開定数
+# V7 Adaptive Tree Best-First ABI 実証済み Adaptive Tree Best-First 展開定数
 kAdaptiveTreeDefaultBudget = 8
 kAdaptiveTreeDepth1TopK = 6
 kAdaptiveTreeChildTopK = 3
 kAdaptiveTreeDefaultMarkovAlpha = 1.0
+kSparseMarkovRowChunkSize = 8192       # 起動時 INT8 行量子化のチャンク行数 [rows] (一時 RAM <= 16 MiB)
+kSparseMarkovInt8Max = 127.0           # 対称 INT8 最大絶対値
+kSparseMarkovScaleFloor = 1e-8         # ゼロ行の除算防止スケール下限
+kSparseMarkovRootTopKExport = 64       # C++ 直積オートマトン融合へ渡すルート確率上位件数 [tokens]
 # Kimi-K3.1 公式 EOG トークン集合 (`config.json` eos_token_id=163586 `<|end_of_msg|>` + `tokenizer_config.json` 163585 `[EOS]`)
 kAltEosTokenId = 163585
 kDefaultEogTokenIds = frozenset({kAltEosTokenId, kEosTokenId})
@@ -90,8 +95,8 @@ kDefaultEogTokenIds = frozenset({kAltEosTokenId, kEosTokenId})
 kPrefillChunkMaxTokens = 32
 # MoE ホストピン留めステージング既定値: >= 6 GPU 時は自動で 32 スロット (284 MiB/GPU)、未満は 128 スロット
 kDefaultMoeBatchStagingSlots = 128
-# Kimi-Nozo Crossword 数値・単位・数式保護文字集合 (事実数値 `86°C` / `3,776` 等は必ず厳密 Target argmax を強制)
-kCrosswordProtectedChars = frozenset("0123456789.%°+-=/*¥$€£")
+# Kimi-Nozo Crossword 数値・単位・数式保護文字集合 (事実数値 `86°C` / `86℃` / `3,776` 等は必ず厳密 Target argmax を強制)
+kCrosswordProtectedChars = frozenset("0123456789.%°℃℉+-=/*¥$€£")
 kDefaultNozoActiveExperts = 16
 
 
@@ -199,15 +204,20 @@ def verify_tree_greedy(
     tok: Any = None,
     eog_ids: set[int] | frozenset[int] = kDefaultEogTokenIds,
     protect_digits: bool = True,
+    node_strict_mask: Sequence[bool] | None = None,
+    crossword_protect_first_n_gen: int = 0,
+    gen_tokens_so_far: int = 0,
     stats_out: dict[str, int] | None = None,
 ) -> tuple[list[int], int]:
-    """厳密貪欲ツリー検証 + オプトイン Digit-Protected Crossword 緩和検証。
+    """厳密貪欲ツリー検証 + オプトイン Digit/UTF8-Protected Crossword 緩和検証。
 
     契約:
       - `crossword_margin <= 0.0` かつ `crossword_min_prob_ratio <= 0.0` 時は完全厳密貪欲検証。
-      - Crossword 有効時は、保護対象外 (非 EOG かつ非数値/単位/数式トークン) の `top1_id` に対し
-        指定 logit マージン内かつ確率比下限以上の候補枝も採択可能とし、最長採択経路 (同長時は厳密一致数優先 ->
-        累積 logit 差最小優先) を選出する。数値トークン (`86°C`, `3,776` 等) は常に厳密 Target argmax 保護。
+      - Crossword 有効時は、保護対象外 (非 EOG・非不完全 UTF-8 断片・非数値/単位/数式トークン) の
+        `top1_id` および `cand` に対し、指定 logit マージン内かつ確率比下限以上の候補枝も採択可能とし、
+        最長採択経路 (同長時は厳密一致数優先 -> 累積 logit 差最小優先) を選出する。
+      - `node_strict_mask[ch] == True` のノード (Prompt Lookup / Suffix Automaton 由来延長枝など) は
+        Crossword 有効時でも必ず厳密 Top-1 一致のみ採択し、オウム返し誤採択を完全阻止する。
     """
     n_nodes = len(token_ids)
     children: list[list[int]] = [[] for _ in range(n_nodes)]
@@ -240,6 +250,17 @@ def verify_tree_greedy(
         is_crossword_protected_token(top1_ids[u], tok=tok, eog_ids=eog_ids, protect_digits=protect_digits)
         for u in range(n_nodes)
     ]
+    cand_protected = [
+        is_crossword_protected_token(int(token_ids[u]), tok=tok, eog_ids=eog_ids, protect_digits=protect_digits)
+        for u in range(n_nodes)
+    ]
+    strict_flags = [
+        bool(node_strict_mask[u]) if (node_strict_mask is not None and u < len(node_strict_mask)) else False
+        for u in range(n_nodes)
+    ]
+    # 応答冒頭 N トークンを厳密保護 (言語切替や独り言モードへの暴走を防止しつつ、中盤以降の会話言い回しを緩和)
+    protect_prefix_limit = max(0, int(crossword_protect_first_n_gen))
+    base_gen_len = max(0, int(gen_tokens_so_far))
 
     # DFS で最長採択経路を厳密探索 (n_nodes <= 16 のため O(1) 時間で完了)
     best_path: list[int] = [0]
@@ -257,7 +278,7 @@ def verify_tree_greedy(
 
         t1 = top1_ids[cur]
         t1_l = top1_logits[cur]
-        is_prot = top1_protected[cur]
+        is_prot = top1_protected[cur] or ((base_gen_len + len(path)) <= protect_prefix_limit)
         for ch in children[cur]:
             cand = int(token_ids[ch])
             if cand == t1:
@@ -265,7 +286,7 @@ def verify_tree_greedy(
                 _dfs(ch, path, strict_cnt + 1, tot_gap)
                 path.pop()
                 continue
-            if is_prot or cand in eog_ids:
+            if is_prot or cand_protected[ch] or strict_flags[ch] or cand in eog_ids:
                 continue
             cand_l = float(target_logits[cur, cand])
             gap = t1_l - cand_l
@@ -349,6 +370,92 @@ def apply_neox_rope(x: np.ndarray, positions: np.ndarray, theta: float = kDspark
     return np.concatenate([out0, out1], axis=-1).astype(np.float32)
 
 
+def quantize_f32_rows_int8(mat_f32: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """2 次元 FP32 行列 `[R, D]` を行単位対称 INT8 (`int8[R, D]`, `float32[R]`) へ量子化する。"""
+    arr = np.asarray(mat_f32, dtype=np.float32)
+    abs_max = np.max(np.abs(arr), axis=1)
+    scales = np.maximum(abs_max / kSparseMarkovInt8Max, kSparseMarkovScaleFloor).astype(np.float32)
+    q_i8 = np.clip(np.rint(arr / scales[:, None]), -kSparseMarkovInt8Max, kSparseMarkovInt8Max).astype(np.int8)
+    return q_i8, scales
+
+
+def quantize_reader_weight_rows_int8(
+    reader: Any,
+    tensor_key: str,
+    chunk_rows: int = kSparseMarkovRowChunkSize,
+) -> tuple[np.ndarray, np.ndarray]:
+    """`SafetensorsShardReader` 上の巨大重み (`markov_w2` `[163840, 512]`) を省メモリで CPU INT8 常駐化する。
+
+    一時 FP32 バッファを `chunk_rows` 行分 (`<= 16 MiB`) に抑えつつ、163,840 行の BF16 mmap を
+    ベクトル化一括変換して `~80.6 MiB` の CPU INT8 行列＋スケールへ収める (GPU VRAM 0 B)。
+    """
+    meta = reader.header[tensor_key]
+    n_rows, dim = int(meta["shape"][0]), int(meta["shape"][1])
+    dtype_str = str(meta["dtype"])
+    beg, _ = meta["data_offsets"]
+    q_all = np.empty((n_rows, dim), dtype=np.int8)
+    s_all = np.empty((n_rows,), dtype=np.float32)
+
+    if dtype_str == "BF16" and hasattr(reader, "_mm") and hasattr(reader, "data_base"):
+        row_bytes = dim * 2
+        for r0 in range(0, n_rows, chunk_rows):
+            cnt = min(chunk_rows, n_rows - r0)
+            u16 = np.frombuffer(
+                reader._mm,
+                dtype=np.uint16,
+                count=cnt * dim,
+                offset=reader.data_base + beg + r0 * row_bytes,
+            )
+            blk = (u16.astype(np.uint32) << 16).view(np.float32).reshape(cnt, dim)
+            q_blk, s_blk = quantize_f32_rows_int8(blk)
+            q_all[r0 : r0 + cnt] = q_blk
+            s_all[r0 : r0 + cnt] = s_blk
+        return q_all, s_all
+
+    full_f32 = reader.read_f32(tensor_key).reshape(n_rows, dim)
+    for r0 in range(0, n_rows, chunk_rows):
+        cnt = min(chunk_rows, n_rows - r0)
+        q_blk, s_blk = quantize_f32_rows_int8(full_f32[r0 : r0 + cnt])
+        q_all[r0 : r0 + cnt] = q_blk
+        s_all[r0 : r0 + cnt] = s_blk
+    return q_all, s_all
+
+
+def sparse_markov_select_topk(
+    base_row_f32: np.ndarray,
+    w1_vec_f32: np.ndarray,
+    w2_i8: np.ndarray,
+    w2_scale: np.ndarray,
+    *,
+    top_k: int,
+    markov_alpha: float,
+    inv_temp: float,
+    cached_candidates: tuple[np.ndarray, np.ndarray] | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray]]:
+    """`base_logits[depth]` の上位 `top_k` 行のみに CPU INT8 `markov_w2` を適用し log-softmax を返す。
+
+    `163,840 -> 256` 行 (`640x` 削減) へ絞ることで、毎ラウンド最大 15 回走っていた
+    `80 MiB` GPU GEMV と `163,840` 要素 CPU `np.exp` を `< 0.1 ms` に圧縮する。
+    """
+    vocab_n = int(base_row_f32.shape[0])
+    eff_k = max(1, min(int(top_k), vocab_n))
+    if cached_candidates is None:
+        if eff_k < vocab_n:
+            cand_ids = np.argpartition(base_row_f32, -eff_k)[-eff_k:].astype(np.int32, copy=False)
+        else:
+            cand_ids = np.arange(vocab_n, dtype=np.int32)
+        base_sub = np.ascontiguousarray(base_row_f32[cand_ids], dtype=np.float32)
+        cached_candidates = (cand_ids, base_sub)
+    else:
+        cand_ids, base_sub = cached_candidates
+
+    # [eff_k, 512] int8 -> float32 @ [512] -> [eff_k] (GPU 呼出 0 回・約 0.02 ms)
+    bias_sub = (w2_i8[cand_ids].astype(np.float32) @ w1_vec_f32) * w2_scale[cand_ids]
+    logits_sub = (base_sub + float(markov_alpha) * bias_sub) * float(inv_temp)
+    logp_sub, prob_sub = log_softmax_1d(logits_sub)
+    return cand_ids, logp_sub, prob_sub, cached_candidates
+
+
 class OfficialDSparkDrafter:
     """公式 `kimi-k31-pro-dspark` (`model.safetensors`) ドラフター（GPU 8 V100 HBM2 INT8-g128 常駐 / BF16 共有両対応）。"""
 
@@ -357,6 +464,7 @@ class OfficialDSparkDrafter:
         dspark_dir: Path,
         fast_bridge: FastSpineBridge,
         resident_int8: bool = False,
+        sparse_markov_topk: int = 0,
     ) -> None:
         self.dspark_dir = dspark_dir
         self.fast = fast_bridge
@@ -408,13 +516,28 @@ class OfficialDSparkDrafter:
             self.reader.read_f32(f"layers.{il}.post_attention_layernorm.weight") for il in range(self.n_layers)
         ]
 
-        # オプトイン: V100 GPU 8 HBM2 (900 GB/s) へ全 DSpark 線形重みを INT8-g128 常駐登録
+        # オプトイン: Sparse Top-K CPU INT8 `markov_w2` (80 MiB CPU RAM / 0 B GPU VRAM)
+        # 有効時は GPU 側の `markov_head.markov_w2` 常駐登録 (80 MiB VRAM) もスキップして SQ2 枠を拡充する。
+        self.sparse_markov_topk: int = max(0, int(sparse_markov_topk))
+        self._sparse_markov_w2_i8: np.ndarray | None = None
+        self._sparse_markov_w2_scale: np.ndarray | None = None
+        self.sparse_markov_load_ms: float = 0.0
+        if self.sparse_markov_topk > 0 and "markov_head.markov_w2.weight" in self.reader.header:
+            t_sm0 = time.monotonic()
+            self._sparse_markov_w2_i8, self._sparse_markov_w2_scale = quantize_reader_weight_rows_int8(
+                self.reader, "markov_head.markov_w2.weight"
+            )
+            self.sparse_markov_load_ms = round((time.monotonic() - t_sm0) * 1000.0, 2)
+
+        # オプトイン: V100 GPU 8 HBM2 (900 GB/s) / GB10 へ DSpark 線形重みを INT8-g128 常駐登録
         self.resident_int8_registered = 0
         self.resident_int8_total_targets = 0
         self.resident_int8_load_ms = 0.0
         if resident_int8:
             t_reg0 = time.monotonic()
-            prefixes = ["fc", "markov_head.markov_w2"]
+            prefixes = ["fc"]
+            if self._sparse_markov_w2_i8 is None:
+                prefixes.append("markov_head.markov_w2")
             for il in range(self.n_layers):
                 prefixes.extend([
                     f"layers.{il}.self_attn.q_proj",
@@ -663,7 +786,7 @@ class OfficialDSparkDrafter:
         markov_alpha: float = kAdaptiveTreeDefaultMarkovAlpha,
         temperature: float = 0.0,
     ) -> dict[str, Any]:
-        """NEON_KIMI_NEXT_DECISION.md Section 3C 準拠の 1-pass Best-First Adaptive Markov Tree 構築。
+        """V7 Adaptive Tree Best-First ABI 準拠の 1-pass Best-First Adaptive Markov Tree 構築。
 
         設計理由 (`tree_budget=16` & 2-Block 非採用の根拠):
           - 追加 Transformer 順伝播ゼロ (1-pass `block_size=7`) のまま、高確信領域は深く
@@ -676,23 +799,14 @@ class OfficialDSparkDrafter:
         """
         t0 = time.monotonic()
         budget = max(2, min(int(tree_budget), kKimiTreeMaxNodes))
+        t_bb0 = time.monotonic()
         t_embd, base_logits, n_ctx = self._run_backbone_base_logits(
             anchor_token_id, pos0, global_reader, causal_in_block=False
         )
+        backbone_ms = (time.monotonic() - t_bb0) * 1000.0
         i_beg = 0 if self.sample_from_anchor else 1
         max_depth = self.block_size - i_beg
         inv_temp = (1.0 / max(float(temperature), 1e-5)) if temperature > 0.0 else 1.0
-
-        markov_cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
-
-        def get_markov(tok_id: int) -> tuple[np.ndarray, np.ndarray]:
-            cached = markov_cache.get(tok_id)
-            if cached is not None:
-                return cached
-            w1 = self.reader.read_bf16_rows_f32("markov_head.markov_w1.weight", [int(tok_id)])
-            bias = self.fast.linear_f32(w1, self.reader, "markov_head.markov_w2")[0]
-            markov_cache[tok_id] = (w1[0], bias)
-            return w1[0], bias
 
         def _select_top_k_indices(logp: np.ndarray, width: int) -> np.ndarray:
             vocab_n = int(logp.shape[0])
@@ -708,46 +822,153 @@ class OfficialDSparkDrafter:
         depths: list[int] = [0]
         cum_scores: list[float] = [0.0]
         node_draft_probs: dict[int, np.ndarray] = {}
+        root_top_ids: np.ndarray | None = None
+        root_top_probs: np.ndarray | None = None
+        markov_calls = 0
+        t_mk0 = time.monotonic()
 
-        # 深さ 1 (i_beg) の上位 K1 個を優先度キュー (max-heap -> 負の累積 log P) へ投入
-        w1_root, bias_root = get_markov(int(anchor_token_id))
-        logits_d1 = (base_logits[i_beg] + float(markov_alpha) * bias_root) * inv_temp
-        logp_d1, prob_d1 = log_softmax_1d(logits_d1)
-        node_draft_probs[0] = prob_d1
-        feat0 = np.concatenate([t_embd[i_beg], w1_root], axis=0)
-        root_conf = float(sigmoid(np.array([float(np.dot(self.conf_proj_w[0], feat0) + self.conf_proj_b[0])], dtype=np.float32))[0])
+        sparse_topk = int(getattr(self, "sparse_markov_topk", 0))
+        sparse_w2_i8 = getattr(self, "_sparse_markov_w2_i8", None)
+        sparse_w2_scale = getattr(self, "_sparse_markov_w2_scale", None)
+        use_sparse_markov = (
+            sparse_topk > 0
+            and sparse_w2_i8 is not None
+            and sparse_w2_scale is not None
+            and float(temperature) == 0.0
+        )
 
-        # Max-heap item: (-cum_score, tie_breaker, depth, parent_node_idx, tok_id)
-        heap: list[tuple[float, int, int, int, int]] = []
-        seq_id = 0
-        top_k1 = _select_top_k_indices(logp_d1, k1_width)
-        for tid in top_k1.tolist():
-            seq_id += 1
-            heapq.heappush(heap, (-float(logp_d1[tid]), seq_id, 1, 0, int(tid)))
+        if use_sparse_markov:
+            assert sparse_w2_i8 is not None
+            assert sparse_w2_scale is not None
+            w1_cache: dict[int, np.ndarray] = {}
+            depth_cand_cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
-        while len(token_ids) < budget and heap:
-            neg_sc, _, dep, par, tid = heapq.heappop(heap)
-            sc = -neg_sc
-            nid = len(token_ids)
-            token_ids.append(tid)
-            parent_idx.append(par)
-            depths.append(dep)
-            cum_scores.append(sc)
+            def get_w1(tok_id: int) -> np.ndarray:
+                cached = w1_cache.get(tok_id)
+                if cached is not None:
+                    return cached
+                w1 = self.reader.read_bf16_rows_f32("markov_head.markov_w1.weight", [int(tok_id)])[0]
+                w1_cache[tok_id] = w1
+                return w1
 
-            # 深さ dep+1 の候補を展開 (追加 Transformer 順伝播は不要、base_logits[i_beg + dep] を再利用)
-            if dep < max_depth and len(token_ids) < budget:
-                _, bias_u = get_markov(tid)
-                logits_next = (base_logits[i_beg + dep] + float(markov_alpha) * bias_u) * inv_temp
-                logp_next, prob_next = log_softmax_1d(logits_next)
-                node_draft_probs[nid] = prob_next
-                top_k2 = _select_top_k_indices(logp_next, k2_width)
-                for child_tok in top_k2.tolist():
-                    seq_id += 1
-                    heapq.heappush(heap, (-(sc + float(logp_next[child_tok])), seq_id, dep + 1, nid, int(child_tok)))
+            # 深さ 1 (i_beg) の上位 K1 件を Sparse Top-K CPU INT8 Markov で抽出
+            w1_root = get_w1(int(anchor_token_id))
+            markov_calls += 1
+            c_ids_d1, logp_d1, prob_d1, cached_d1 = sparse_markov_select_topk(
+                base_logits[i_beg],
+                w1_root,
+                sparse_w2_i8,
+                sparse_w2_scale,
+                top_k=sparse_topk,
+                markov_alpha=float(markov_alpha),
+                inv_temp=inv_temp,
+                cached_candidates=depth_cand_cache.get(i_beg),
+            )
+            depth_cand_cache[i_beg] = cached_d1
+            export_k = min(kSparseMarkovRootTopKExport, int(logp_d1.shape[0]))
+            export_ord = _select_top_k_indices(logp_d1, export_k)
+            root_top_ids = np.ascontiguousarray(c_ids_d1[export_ord], dtype=np.int32)
+            root_top_probs = np.ascontiguousarray(prob_d1[export_ord], dtype=np.float32)
 
+            feat0 = np.concatenate([t_embd[i_beg], w1_root], axis=0)
+            root_conf = float(
+                sigmoid(np.array([float(np.dot(self.conf_proj_w[0], feat0) + self.conf_proj_b[0])], dtype=np.float32))[0]
+            )
+
+            heap: list[tuple[float, int, int, int, int]] = []
+            seq_id = 0
+            top_k1_local = export_ord[: max(1, min(int(k1_width), int(export_ord.shape[0])))]
+            for loc_i in top_k1_local.tolist():
+                seq_id += 1
+                heapq.heappush(heap, (-float(logp_d1[loc_i]), seq_id, 1, 0, int(c_ids_d1[loc_i])))
+
+            while len(token_ids) < budget and heap:
+                neg_sc, _, dep, par, tid = heapq.heappop(heap)
+                sc = -neg_sc
+                nid = len(token_ids)
+                token_ids.append(tid)
+                parent_idx.append(par)
+                depths.append(dep)
+                cum_scores.append(sc)
+
+                if dep < max_depth and len(token_ids) < budget:
+                    d_slot = i_beg + dep
+                    w1_u = get_w1(tid)
+                    markov_calls += 1
+                    c_ids_u, logp_u, _, cached_u = sparse_markov_select_topk(
+                        base_logits[d_slot],
+                        w1_u,
+                        sparse_w2_i8,
+                        sparse_w2_scale,
+                        top_k=sparse_topk,
+                        markov_alpha=float(markov_alpha),
+                        inv_temp=inv_temp,
+                        cached_candidates=depth_cand_cache.get(d_slot),
+                    )
+                    depth_cand_cache[d_slot] = cached_u
+                    top_k2_local = _select_top_k_indices(logp_u, k2_width)
+                    for loc_j in top_k2_local.tolist():
+                        seq_id += 1
+                        heapq.heappush(
+                            heap,
+                            (-(sc + float(logp_u[loc_j])), seq_id, dep + 1, nid, int(c_ids_u[loc_j])),
+                        )
+        else:
+            markov_cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+
+            def get_markov(tok_id: int) -> tuple[np.ndarray, np.ndarray]:
+                nonlocal markov_calls
+                cached = markov_cache.get(tok_id)
+                if cached is not None:
+                    return cached
+                markov_calls += 1
+                w1 = self.reader.read_bf16_rows_f32("markov_head.markov_w1.weight", [int(tok_id)])
+                bias = self.fast.linear_f32(w1, self.reader, "markov_head.markov_w2")[0]
+                markov_cache[tok_id] = (w1[0], bias)
+                return w1[0], bias
+
+            # 深さ 1 (i_beg) の上位 K1 個を優先度キュー (max-heap -> 負の累積 log P) へ投入
+            w1_root, bias_root = get_markov(int(anchor_token_id))
+            logits_d1 = (base_logits[i_beg] + float(markov_alpha) * bias_root) * inv_temp
+            logp_d1, prob_d1 = log_softmax_1d(logits_d1)
+            node_draft_probs[0] = prob_d1
+            feat0 = np.concatenate([t_embd[i_beg], w1_root], axis=0)
+            root_conf = float(
+                sigmoid(np.array([float(np.dot(self.conf_proj_w[0], feat0) + self.conf_proj_b[0])], dtype=np.float32))[0]
+            )
+
+            # Max-heap item: (-cum_score, tie_breaker, depth, parent_node_idx, tok_id)
+            heap = []
+            seq_id = 0
+            top_k1 = _select_top_k_indices(logp_d1, k1_width)
+            for tid in top_k1.tolist():
+                seq_id += 1
+                heapq.heappush(heap, (-float(logp_d1[tid]), seq_id, 1, 0, int(tid)))
+
+            while len(token_ids) < budget and heap:
+                neg_sc, _, dep, par, tid = heapq.heappop(heap)
+                sc = -neg_sc
+                nid = len(token_ids)
+                token_ids.append(tid)
+                parent_idx.append(par)
+                depths.append(dep)
+                cum_scores.append(sc)
+
+                # 深さ dep+1 の候補を展開 (追加 Transformer 順伝播は不要、base_logits[i_beg + dep] を再利用)
+                if dep < max_depth and len(token_ids) < budget:
+                    _, bias_u = get_markov(tid)
+                    logits_next = (base_logits[i_beg + dep] + float(markov_alpha) * bias_u) * inv_temp
+                    logp_next, prob_next = log_softmax_1d(logits_next)
+                    node_draft_probs[nid] = prob_next
+                    top_k2 = _select_top_k_indices(logp_next, k2_width)
+                    for child_tok in top_k2.tolist():
+                        seq_id += 1
+                        heapq.heappush(heap, (-(sc + float(logp_next[child_tok])), seq_id, dep + 1, nid, int(child_tok)))
+
+        markov_ms = (time.monotonic() - t_mk0) * 1000.0
         plan = build_tree_verify_plan(token_ids, parent_idx)
         depth1_width = sum(1 for d in depths if d == 1)
-        return {
+        out_dict: dict[str, Any] = {
             "plan": plan,
             "token_ids": token_ids,
             "parent_idx": parent_idx,
@@ -759,8 +980,15 @@ class OfficialDSparkDrafter:
             "node_draft_probs": node_draft_probs,
             "source": "dspark_adaptive_tree",
             "n_ctx_attended": n_ctx,
+            "backbone_ms": round(backbone_ms, 2),
+            "markov_ms": round(markov_ms, 2),
+            "markov_calls": int(markov_calls),
             "draft_ms": round((time.monotonic() - t0) * 1000.0, 2),
         }
+        if root_top_ids is not None and root_top_probs is not None:
+            out_dict["root_top_ids"] = root_top_ids
+            out_dict["root_top_probs"] = root_top_probs
+        return out_dict
 
 
 def _parse_moe_gpu_indices(raw: str) -> list[int] | None:
@@ -1081,7 +1309,7 @@ def run_dspark_unit_verify(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def run_adaptive_tree_verify(args: argparse.Namespace) -> dict[str, Any]:
-    """NEON_KIMI_NEXT_DECISION.md Section 3B/3C 必須セルフテスト:
+    """V7 Adaptive Tree ABI 必須セルフテスト:
       1. 任意分岐ツリー (B=8, 深さ 3) 全 8 ノードの 1-pass 出力 vs 各葉までの逐次 AR 厳密一致 (cos>=0.999999, top1 100%)
       2. 非連続勝者経路 [0, 1, 4, 7] の commit_tree_path 圧縮 + kv_generation_id 単調増加 + 次トークン逐次一致
       3. 公式 DSpark 1-pass Best-First Adaptive Tree (B=8 / B=16) 生成 -> Target 検証 -> コミット E2E"""
@@ -1212,7 +1440,7 @@ def run_adaptive_tree_verify(args: argparse.Namespace) -> dict[str, Any]:
             win_aux = np.stack([runner.fast.copy_aux_hidden_host(k) for k in range(len(win_nodes))], axis=0)
             drafter.inject_target_aux_hidden(win_aux, pos_start=n_pre)
 
-        # NEON_KIMI_NEXT_DECISION.md Section 3B 契約:
+        # V7 Adaptive Tree Verify ABI 契約:
         #   - Test 1A (M=0): 状態伝播自体の厳密一致 (cos >= 0.999999, max <= 1e-5)
         #   - Test 1B (M=256): フル Hybrid MoE で cos >= 0.99999 かつ全 8 ノード top1 100% 一致
         test1b_pass = (min_node_h_cos >= 0.99999) and (min_node_l_cos >= 0.99999) and all_top1_exact
@@ -1338,7 +1566,7 @@ def _run_content_review(
     n_answer_tokens: int,
     min_review_tokens: int,
 ) -> tuple[bool, str, float, float]:
-    """AGENTS.md (2026-11-16) 準拠のオプトイン内容レビュー停止フック。
+    """V7 content-review protocol 準拠のオプトイン内容レビュー停止フック。
 
     戻り値: `(accepted, reviewer_basis, auto_review_seconds, human_review_seconds)`
     - 数値収束 (`tau` 等) や文字列一致とは独立した内容妥当性の停止根拠を記録する。
@@ -1401,7 +1629,7 @@ def _run_content_review(
 def run_speculative_generate(args: argparse.Namespace) -> dict[str, Any]:
     """全 93 層変換完了後の本番 Kimi-K3.1 V7 + 公式 DSpark (`block_size=7`) 投機生成ループ。
 
-    AGENTS.md (2026-11-16) 契約:
+    V7 content-review protocol 契約:
       - 全完了ラウンドの完全デコード回答（未変化ラウンド含む）を順番通り省略せず表示・保存する。
       - 生トークン ID・EOG 境界・post-EOG 診断トークン（回答本文から分離）を厳密記録する。
       - 数値収束診断と内容レビュー停止根拠 (`stop_reason` / `reviewer_basis`) を分離記録する。
@@ -1772,7 +2000,7 @@ def main() -> int:
     ap.add_argument("--temperature", type=float, default=0.0, help="0.0=strict greedy, >0.0=100%% lossless SpecInfer stochastic")
     ap.add_argument("--seed", type=int, default=42, help="RNG seed for stochastic sampling")
     ap.add_argument("--extra-eog-ids", type=str, default="", help="Optional comma-separated extra EOG token IDs (in addition to kEosTokenId)")
-    ap.add_argument("--content-review-mode", choices=["none", "interactive", "command"], default="none", help="Opt-in content-review stopping hook (AGENTS.md 2026-11-16)")
+    ap.add_argument("--content-review-mode", choices=["none", "interactive", "command"], default="none", help="Opt-in content-review stopping hook (V7 content-review protocol)")
     ap.add_argument("--content-review-cmd", type=str, default="", help="Command for --content-review-mode command (JSON stdin -> {accept, basis} stdout)")
     ap.add_argument("--min-review-tokens", type=int, default=8, help="Minimum answer tokens before invoking content-review hook")
     ap.add_argument("--max-new-tokens", type=int, default=64)

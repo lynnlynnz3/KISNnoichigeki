@@ -25,7 +25,7 @@ KISNnoichigeki V7.3 — Zero-Cost Prompt Lookup Hybrid Drafter (`T=16` Linear Ch
 
 ここでは扱わないこと (Out of Scope):
   - DSpark バックボーンの GPU 推論 (`kimi_v7_dspark_bridge.py` が担当)。
-  - サーバ HTTP 配信・接頭辞 KV キャッシュ管理 (`kimi_nozo_server.py` が担当)。
+  - サーバ HTTP 配信・接頭辞 KV キャッシュ管理 (`kimi_v7_server.py` が担当)。
   - `publish/KISNnoichigeki/` 向け公開コード。
 """
 

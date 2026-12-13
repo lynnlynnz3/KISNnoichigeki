@@ -1,8 +1,10 @@
-# KISNnoichigeki (`v6.6.1`)
+# KISNnoichigeki (`V7` / `v6.6.1`)
 
-**Open-source MIT patches and inference architectures for running 500B+ frontier sparse MoE models (`DeepSeek-V4.1` 552B, `LingSante-3.1-flash` 560B) on Unified Memory workstations (`Swap = 0 B`, pure code — zero redistributed model weights).**
+**Open-source MIT patches and inference architectures for running frontier sparse MoE models — `Kimi-K3.1-Pro` (2.78T, `V7`) and `DeepSeek-V4.1` (552B, `V6.6.1`) / `LingSante-3.1-flash` (560B) — on Single-Node Unified Memory workstations (`Swap = 0 B`, pure code — zero redistributed model weights).**
 
-*単一 **NVIDIA DGX Spark / ThinkStation PGX（128 GB GB10、`Swap = 0 B`）** を中心に、552B / 560B 級フロンティア MoE モデルを実用速度で動かす完全 MIT パッチ＆推論キットです。ハードウェア構成ごとにドキュメントを分離しています。*
+*単一 **NVIDIA DGX Spark / ThinkStation PGX（128 GB GB10、`Swap = 0 B`）** を中心に、2.78T（`V7`: Kimi-K3.1-Pro）および 552B / 560B 級フロンティア MoE モデルを実用速度で動かす完全 MIT 推論キット＆パッチ集です。*
+
+> **🆕 `V7` Release (`kimi-k31-pro-gb10/`, Single 128 GB `GB10` + Remote NVMe Backing):** *Nothing new, scientifically — no new model architecture; an experiment in inference systems engineering.* Runs all 93 layers of **2.78T `Kimi-K3.1-Pro`** on a single `GB10` (`41.66 GiB` `balanced` Spine + `5,217` 2-bit SQ2 Hot Experts = `45.17 GiB` + Sparse Top-256 CPU INT8 Markov + C++ Product Automaton + State-Adaptive MoE Routing + 100GbE RoCEv2 cold backing; **`Swap = 0 B` snapshot**, original `v1` checks **`10/10` Dev / `4/5` Held-Out**, stricter post-hoc `v2` checks **`9/10` Dev / `3/5` Held-Out** [supporting-explanation factual errors disclosed], Prose `8.25` arith / `7.11` agg / `11.81` peak `tok/s`, All-10 Decode `5.77` agg, Prefill-inclusive E2E `2.14 tok/s`; multi-GPU `8× V100` edition will be added later) → **[`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md)**.
 
 ---
 
@@ -14,7 +16,7 @@
 | **🧪 Dual / Multi-DGX Spark (`2×+ GB10`, 200GbE QSFP)** | **`alpha code — untested on 2× Sparks`** | Same-Brain Twin Spark Testbed (`loopback 5/5 PASS`, zero 2-Spark speeds claimed — seeking community testers) + `200GbE RDMA Pool` & `streamd` RFCs | **[Dual DGX Spark Testbed & RFCs](docs/DUAL_DGX_SPARK_TWIN_TESTBED.md)** |
 | **🍎 Apple Silicon Mac (`64 GB+` UMA) & Mac + Spark 2-Box** | **Verified (`V5.1`–`V6.1`)** | **Standalone `64 GB` M1 Max Metal E2E**: `6.14` avg / `8.78` pk (`5/5 PASS`) · **2-Box Mac 4-bit 30B ↔ Spark 4-bit 552B**: **`35.4–40.4 tok/s`** (`4/4` HumanEval, `4/4` GSM8K; `15/16` relaxed / `16/16` strict v5.1) | **[Apple Silicon & 2-Box Guide](docs/architectures/APPLE_SILICON_AND_2BOX.md)** |
 | **🩺 Medical Multimodal (`LingSante-3.1-flash` 560B on 1× Spark)** | **Verified (`V6.1`)** | Step-by-step beginner install + 560B clinical architecture | **[かんたん導入ガイド（初心者向け）](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md)** · [Architecture](docs/LINGSANTE_560B_MULTIMODAL_ARCHITECTURE_AND_INSTALL.md) |
-| **🧪 Single DGX Spark (`1× GB10`) — `Kimi-K3.1-Pro` (2.78T)** | **Separate Page (`MIT`)** | *Nothing new, scientifically.* `balanced` Spine (`41.7 GiB`) + 2-bit SQ2 `M=0` + Strict Top-1 (`Swap = 0 B`, RoCEv2 cold-miss backing; raw JSONs + known defects disclosed) | **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)** |
+| **🆕 Single DGX Spark (`1× GB10`) + Remote NVMe — `Kimi-K3.1-Pro` (2.78T)** | **Verified (`V7`, MIT code)** | *Nothing new, scientifically — inference systems experiment.* `balanced` Spine (`41.66 GiB`) + `5,217` 2-bit SQ2 (`45.17 GiB`) + Sparse Top-256 Markov + C++ Product Automaton + State-Adaptive Routing + RoCEv2 cold backing (**`10/10` Dev checks**, **`4/5` Held-Out checks**, Prose `8.25` arith / `7.11` agg / `11.81` peak `tok/s`, E2E `2.14 tok/s`, host `Swap = 0 B` snapshot; V100 edition coming later) | **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)** |
 | **📦 Discrete Multi-GPU PC / PC SSD Streaming & 2.78T RoCEv2** | **Specialized Archive (`V1`–`V5`)** | Legacy/specialized tracks (`2× RTX 3090`, `9× V100` DP, 2.78T `Kimi-K3.1-Pro` 100GbE RoCEv2) — separated cleanly from DGX Spark docs | **[Discrete PC & 2.78T Archive](docs/architectures/DISCRETE_PC_AND_2.78T_ROCE_ARCHIVE.md)** |
 
 ---
@@ -29,6 +31,17 @@
 > - **Exp #3a (KV-Cache & DSV4 Multi-Step Rollback `128..32,768` + Bug #5 Fix):** Fixed `src/llama-kv-cache-dsv4.cpp` multi-step rollback snapshot plane shift (`prev_plane = rollback + (d - n_seq_tokens)`) → **`9/9 PASS` (`0` pre-boundary & `0` post-rollback bit diffs across `127|128` through `32767|32768`)** ([JSON](benchmarks/kisn-v6-kit/results/v661_gb10_exp2_exp3_certified.json)).
 > - **Exp #3b (Heterogeneous 6-Input All-6-Position 40-Layer MoE Audit):** **`40/40` layers (`7,372,800` floats/track), `0` bit diffs** on BOTH Track A & Track C.
 > - **Exp #4 (Formal Proof & Scope):** 5-condition inductive proof of greedy AR equivalence for Track A & Track C (`T = 0.0`, `EXACT_T1=1`). Track B (`Hybrid M=256` batch-union), Crossword `R689` Relaxed, `T > 0`, and 2-bit-vs-4-bit quantization fidelity remain explicitly outside the Lossless Greedy claim: **[`V6.6.1 Certification Report`](docs/V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md)** · **[`V6.6 Oracle Fix Report`](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md)**.
+
+### Lossless Claim Scope Matrix (`V6.6.1` DeepSeek-V4.1 vs. `V7` Kimi-K3.1-Pro)
+
+| Mode / Release | Lossless Greedy Claim? | Scope & Technical Boundary |
+|---|:---:|---|
+| **`V6.6.1` Track A** (`H64-VQ M=0 Strict`, `T=0.0`, `EXACT_T1=1`) | **✅ Yes** *(vs. 2-bit target)* | Verified `100/100` (`32,386` tok `0/0/0`), `92/92` adv, `9/9` KV, `40/40` het; does **not** claim lossless quantization vs. 4-bit/FP16 |
+| **`V6.6.1` Track B** (`Hybrid M=256` shared batch-union Top-M) | **❌ No** | Sequential `P1==P2: 6/6`, but batch-union Top-M depends on sibling tokens in `T > 1` batch |
+| **`V6.6.1` Track C** (`Pure MXFP4 Strict`, `T=0.0`, `EXACT_T1=1`) | **✅ Yes** *(vs. 4-bit target)* | Verified `10/10` (`1,573` tok `0/0/0`), `46/46` adv, `40/40` het |
+| **`V6.6.1` Crossword `R689` Relaxed** (`top_k=5, margin=2.0`) | **❌ No** | Intentionally relaxes Top-1 acceptance; excluded by definition |
+| **`V6.6.1` Stochastic Sampling (`Temperature > 0`)** | **❌ No** | Requires separate distribution-preserving rejection-sampling verification |
+| **`V7` Kimi-K3.1-Pro (2.78T, Single GB10)** | **❌ No** *(approximate)* | Uses 2-bit SQ2, State-Adaptive Routing, `cache_bias`, and State-Dependent Crossword (`AR vs Tree: 7/24`, `first_diff=3`) |
 
 ### Official 6-Prompt Single Gen4 DGX Spark Benchmark (`V6.6` Exact Target Parity vs. `V6.5.1`, `max_tokens = 256`, Greedy `T = 0.0`, `Swap = 0 KiB`)
 
@@ -105,4 +118,4 @@ python3 ../../patches/gb10/apply_v66_oracle_parity_fixes.py --llama-src /path/to
 
 ## License
 
-MIT License — see [`LICENSE`](LICENSE). Pure code, patches, and scripts only; no model weights are distributed.
+MIT License — see [`LICENSE`](LICENSE). Original source code, patches, and scripts only; no model weights are distributed. Users must obtain any third-party model and drafter weights separately and comply with their respective licenses (such as the NVIDIA Open Model Agreement and the Kimi-K3.1-Pro License for `Kimi-K3.1-Pro` V7).

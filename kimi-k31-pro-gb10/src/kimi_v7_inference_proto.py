@@ -1023,7 +1023,7 @@ class Gpu4MoeBridge:
         neuron_ids: np.ndarray | None = None,
         flags: int = kKisnPrefetchSq2Only | kKisnPrefetchFadvise,
     ) -> int:
-        """NEON_KIMI_NEXT_DECISION.md 3A 互換の完全非ブロッキング OS 先読み通知。"""
+        """V7 MoE Prefetch ABI 互換の完全非ブロッキング OS 先読み通知。"""
         e_arr = np.ascontiguousarray(expert_ids, dtype=np.int32).reshape(-1)
         if e_arr.size == 0:
             return 0

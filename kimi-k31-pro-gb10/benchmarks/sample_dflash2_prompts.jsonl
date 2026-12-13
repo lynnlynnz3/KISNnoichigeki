@@ -1,0 +1,16 @@
+{"text": "Explain how CPU L1 and L2 caches reduce memory latency in 2 concise sentences."}
+{"text": "What is the difference between a process and a thread in an operating system? Answer briefly."}
+{"text": "A notebook costs $4 and a pen costs $2. If you buy 3 notebooks and 5 pens, what is the total cost? Show brief calculation."}
+{"text": "Write a Python function `dedupe_sorted(items: list[int]) -> list[int]` that removes duplicates from a sorted list. Output only valid Python code."}
+{"text": "Write a Python function `safe_divide(a: float, b: float, default: float = 0.0) -> float` with type annotations. Output only valid Python code."}
+{"text": "Implement a Python helper `invert_mapping(pairs: dict[str, int]) -> dict[int, list[str]]` that groups keys by value. Return code only."}
+{"text": "Summarize why HTTPS uses both asymmetric and symmetric cryptography in 2 sentences."}
+{"text": "What is the time complexity of inserting an element into a balanced binary search tree? Answer in one sentence."}
+{"text": "光合成とは何か、中学生にもわかるように1〜2文で簡潔に説明してください。"}
+{"text": "1冊180円のノートを4冊買い、会計で100円引きクーポンを使ったときの支払額を途中式つきで求めてください。"}
+{"text": "すべての猫は哺乳類です。すべての哺乳類は動物です。タマは猫です。タマは動物ですか？簡潔に答えてください。"}
+{"text": "TCPとUDPの主な違いを2文以内で簡潔に説明してください。"}
+{"text": "日本の四季の特徴を1〜2文で簡潔にまとめてください。"}
+{"text": "ハッシュテーブルの検索が平均O(1)になる理由を2文以内で説明してください。"}
+{"text": "Write a Python function `count_words(text: str) -> dict[str, int]` that returns lowercase word frequencies. Output only valid Python code."}
+{"text": "Write a Python function `clamp(value: float, low: float, high: float) -> float` with type annotations. Output only valid Python code."}

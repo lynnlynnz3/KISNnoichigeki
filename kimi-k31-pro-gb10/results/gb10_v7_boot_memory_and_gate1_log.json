@@ -1,0 +1,159 @@
+{
+  "artifact": "gb10_v7_boot_memory_and_gate1_log",
+  "hardware": {
+    "device": "NVIDIA GB10",
+    "compute_capability": "sm_121a (SM 12.1)",
+    "sms": 48,
+    "l2_cache_mib": 24.0,
+    "persisting_l2_max_mib": 18.0,
+    "l2_pin_configured_mib": 16,
+    "integrated_uma": true,
+    "linux_mem_total_gib": 117.51
+  },
+  "live_93l_boot_memory_breakdown": {
+    "spine_quant_profile": "balanced",
+    "layers_pinned": "93/93 (L00..L92)",
+    "spine_pin_wall_s": 151.3,
+    "spine_footprint_gib": {
+      "mxfp8": 6.3,
+      "nvfp4_b16": 18.93,
+      "bf16": 7.96,
+      "int8_g128": 8.47,
+      "total": 41.66
+    },
+    "spine_tensor_counts": {
+      "mxfp8": 78,
+      "nvfp4_b16": 681,
+      "bf16": 199,
+      "int8_g128": 365,
+      "f32_2d": 0,
+      "small_f32_host": 1252,
+      "open_layer_readers_after_pin": 0
+    },
+    "free_after_spine_pin_gib": 54.57,
+    "single_c_loop_overhead_mib": {
+      "pinned_dma": 2.7,
+      "gpu_norms": 15.34,
+      "gpu_state": 14.55
+    },
+    "drafter_sparse_markov": {
+      "topk": 256,
+      "load_ms": 233.8,
+      "gpu_vram_freed_mib": 80.0
+    },
+    "moe_lru_live_server": {
+      "sq2_cap_experts": 5211,
+      "sq2_cap_gib": 45.11,
+      "fine_cap_neurons": 0,
+      "min_free_mib": 6144,
+      "prewarm_experts": 4380,
+      "prewarm_wall_s": 9.69,
+      "note": "Winner offline 10Q audit achieved sq2_cap=5,217 experts (5217 * 9,295,872 / 2^30 = 45.17 GiB) under the same 6,144 MiB headroom floor."
+    },
+    "automaton_wfsa_live_server": {
+      "vocab_size": 163840,
+      "vocab_register_ms": 25.6,
+      "wfsa_states": 2416679,
+      "wfsa_estimated_ram_mib": 225.2,
+      "drafter_mode": "hybrid",
+      "logit_guard": "on",
+      "hippocampus": "on",
+      "policy_patterns_loaded": 0,
+      "note": "Static .kwfsa and policy patterns are optional CLI inputs; run_gb10_server.sh leaves both unset unless WFSA_PATH / --automaton-policy-pattern are supplied."
+    },
+    "rdma_backing": {
+      "connected": true,
+      "dev": "rocep1s0f1",
+      "gid": 3,
+      "staging_mib": 256,
+      "tcp_only": false
+    },
+    "server_ready_wall_s": 172.49,
+    "swap_snapshot_bytes": 0,
+    "sanitized_boot_lines": [
+      "[V7-AUTOMATON] Ready (libkimi_v7_automaton_drafter.so): vocab=163840 (25.6ms) | wfsa_states=2416679 (225.2 MiB) | drafter=hybrid | logit_guard=on | hippocampus=on | policy_patterns=0",
+      "[SPINE-PIN] GPU 0 (sm_121) L00..L92 (93L): MXFP8=6.30 GiB + NVFP4=18.93 GiB + BF16=7.96 GiB + INT8=8.47 GiB (total=41.66 GiB) | free=54.57/117.51 GiB",
+      "[SPINE-PIN] Completed 93/93 layers in 151.3s (MXFP8=78, NVFP4=681, BF16=199, INT8=365, F32_2D=0, small_F32=1252, open_layer_readers=0)",
+      "[KDA-FUSED] Enabled local GPU-resident KDA across 1 GPUs: 69/69 KDA layers 1-call fused (peer_sync_gpus=0)",
+      "[DSA-FUSED] Enabled fused pre/post projections for 24/24 DSA layers (local_gpu_kv=24/24, peer_sync_gpus=0)",
+      "[MOE-SPINE-FUSED] Enabled 1-call Pre/Post-MoE + 0-PCIe Cached-Cur Shared MLP on 92 layers (gpu_routed_norm=92)",
+      "[SINGLE-C-LOOP] Activated C++ single-loop orchestrator (single-GPU): layers=93/93, moe_gpus=1, pinned_dma=5/5 (2.7 MiB), gpu_norms=15.34 MiB, gpu_state=14.55 MiB",
+      "[V7-DSPARK] Sparse Top-256 CPU INT8 markov_w2 enabled (loaded in 233.8ms, 80 MiB GPU VRAM freed)",
+      "[MOE-LRU] Ready across 1 GPU(s) (weights=[1]): sq2_cap=5211 experts (45.11 GiB), fine_cap=0 neurons (0.00 GiB), min_free_mib=6144",
+      "[V7-RDMA] Connected to <storage-host-ip>:19890 (dev=rocep1s0f1, gid=3, staging=256 MiB, tcp_only=False)",
+      "[V7-PREWARM] Loaded 4380 experts across 92 layers in 9.69s (cap_per_layer=48, sq2_cap=5211)",
+      "[V7-SERVER] READY in 172.49s | model=kimi-k31-pro-v7 | pinned_layers=93/93 | sq2_cap=5211 experts | prewarm=4380 exp (9.69s) | prefix_cache=on | neural_scout=off | prompt_lookup=off | tree_budget=16 | avatar=none"
+    ]
+  },
+  "gate1_gpu_self_tests_gb10": {
+    "test_kimi_v7_gb10_spine_quant_gpu": {
+      "command": "./build/test_kimi_v7_gb10_spine_quant_gpu --self-test",
+      "status": "PASS",
+      "stdout_lines": [
+        "Device 0: NVIDIA GB10 (SM 12.1, 48 SMs, L2=24.00 MiB, persistingL2Max=18.00 MiB, integrated=1)",
+        "=== [GATE 1] Real-Size Kimi Spine Matrix [6144, 7168] (ZeroCopy=0, L2Pin=16 MiB) ===",
+        "  [FOOTPRINT] BF16 84.00 MiB -> INT8-g128 43.34 MiB (1.94x) | MXFP8 43.31 MiB -> NVFP4-b16 23.65 MiB (1.83x)",
+        "  [Gate1-OptA INT8-g128 WMMA] vs_BF16(cos=0.999992) vs_QuantFP64(cos=0.99999996 max=6.178e-04) T1==T8(0 bits) -> PASS",
+        "  [Gate1-OptB NVFP4-b16 WMMA] vs_MXFP8(cos=0.995558) TinyE8M0_98..108(cos=0.995768, vs_q=0.99999998) T1==T8(0 bits) -> PASS",
+        "[GATE 1 ALL PASS (INT8-g128 + NVFP4-b16 + TinyE8M0 + Determinism)]"
+      ]
+    },
+    "test_kimi_v7_single_loop_gpu": {
+      "command": "./build/test_kimi_v7_single_loop_gpu 0",
+      "status": "5/5 PASS",
+      "stdout_lines": [
+        "[TEST 0] PASS | static_assert 10/10 KimiTp8LoopSpineApi typedefs + TreeVerifyPlan(228B) OK | GPU 0: NVIDIA GB10 (sm_121)",
+        "[TEST 1] PASS | Lazy VRAM invariant verified (before use: state=0 B, norm=0 B)",
+        "[PASS TEST 2 prefill T=8] finalize_all(cos=0.99999629 max=3.10e-02) finalize_last(cos=0.99999991 max=1.77e-03) aux_L92(cos=0.99999740)",
+        "[TEST 2] PASS | Lazy state=14.55 MiB, norms(9L+out)=1.56 MiB, DSpark export ctx=8 pages=1 gen=10",
+        "[PASS TEST 3A verify T=4] finalize_all(cos=0.99999997 max=1.58e-03) finalize_last(cos=0.99999996 max=1.58e-03) aux_L92(cos=0.99999926)",
+        "[PASS TEST 3A post-rollback T=1] finalize_all(cos=1.00000000 max=5.01e-06) finalize_last(cos=1.00000000 max=5.01e-06) aux_L92(cos=0.99999981)",
+        "[PASS TEST 3B tree 6-node] finalize_all(cos=0.99999975 max=7.87e-03) finalize_last(cos=1.00000000 max=1.51e-05) aux_L92(cos=0.99999981)",
+        "[PASS TEST 3B post-commit T=2] finalize_all(cos=0.99999962 max=4.98e-03) finalize_last(cos=0.99999991 max=1.79e-03) aux_L92(cos=0.99999986)",
+        "[TEST 4] PASS | Determinism bit_diffs=0 | final_norm-only cos=1.00000000 max=2.15e-06",
+        "[ALL PASS] Wave V7.3 Track 1 Single-GPU C++ 93-Layer Loop Spine ABI Gate-1 GPU Suite (5/5)!"
+      ]
+    },
+    "host_free_snapshot_after_gate1": {
+      "mem_total": "117Gi",
+      "mem_used": "112Gi",
+      "mem_available": "5.3Gi",
+      "swap_used": "0B"
+    }
+  },
+  "provenance_hashes": {
+    "note": "SHA256 digests and corpus summaries recorded directly from the GB10 benchmark host for the static WFSA and self-distilled DFlash2 (b=16) drafter used in the audited 93-layer V7 runs. Binary weights and third-party datasets are not redistributed.",
+    "static_wfsa": {
+      "filename": "kimi_v75_distilled_static.kwfsa",
+      "sha256": "e021ea81369d8bf808b1a978c12677298c94195edb8ddd24b91983310f8454b5",
+      "states": 2416679,
+      "estimated_ram_mib": 225.2
+    },
+    "dflash2_self_distillation": {
+      "block_size": 16,
+      "trace_manifest_sha256": "e642132dfcc033eab7b5fdedf5f6ac152c0731d2bc66fbd2ba2f0f92c92604c6",
+      "total_traces": 39,
+      "total_gen_tokens": 3054,
+      "trace_collection_elapsed_s": 1510.39,
+      "config_json_sha256": "bc8917c05f649950839d26b28953b93cd9fb6d407f22a0aa89079c5ed6cb3c38",
+      "train_log_jsonl_sha256": "7d494dacb0d7ffd269198ca61efcd3f8e25757d4c3ddc06932c933bf691fc045",
+      "train_steps": 450,
+      "train_elapsed_s": 129.0,
+      "heldout_eval_tau_strict_b16_start": 2.18,
+      "heldout_eval_tau_strict_b16_end": 2.523,
+      "heldout_eval_tau_cw25_b16_start": 2.562,
+      "heldout_eval_tau_cw25_b16_end": 3.047,
+      "source_prompt_corpora": {
+        "dolly_ja_json_sha256": "f4f814b77074a864ed15859b354470b10b8d970647165dc4e2ed08a6ff139417",
+        "en_prompts_jsonl_sha256": "3ae9211b4ee5e826109ba2a2c02fb26db5dbde3edef49873616b40431e4d5e26"
+      },
+      "overlap_audit_39_traces_vs_15_eval": {
+        "traces_checked": 39,
+        "eval_prompts_checked": 15,
+        "pairs_checked": 585,
+        "exact_substring_matches": 0,
+        "max_char_8gram_jaccard": 0.0064
+      }
+    }
+  }
+}

@@ -1,10 +1,23 @@
-# Kimi-K3.1-Pro (2.78T) on a Single NVIDIA DGX Spark (`GB10`)
+# KISNnoichigeki V7 — Kimi-K3.1-Pro (2.78T) Inference on One 128 GB DGX Spark with Remote NVMe Backing
 
-**Nothing new, scientifically.**
+**Nothing new, scientifically — no new model architecture; an experiment in inference systems engineering.**
 
-Standard systems engineering only: mixed-precision quantization (`NVFP4` / `INT8` / 2-bit Hadamard `SQ2`), coalesced `WMMA` kernels tuned for `sm_121a` (`273 GB/s` LPDDR5X), scan-resistant LRU caching with a per-layer starvation floor, strict Top-1 speculative tree verification (`DSpark` + Prompt Lookup), and optional `100GbE` RoCEv2 cold-miss streaming.
+We combine established inference techniques to explore how far a single 128 GB unified-memory accelerator (`NVIDIA GB10`) can be pushed when running all 93 layers of a 2.78-trillion-parameter MoE model backed by remote NVMe storage: mixed-precision Spine quantization (`NVFP4-b16` / `INT8-g128` with sensitive projections protected), 2-bit Hadamard `SQ2` MoE caching (`5,217` hot experts), coalesced `sm_121a` `WMMA` kernels, sparse Top-256 CPU `INT8` Markov drafting (`~10 ms/R`, freeing `80 MiB` GPU VRAM), a single-pass C++ product automaton (`UTF-8 DFA × Anti-Echo × Cycle-Breaker × Syntax-PDA` + optional `Policy-DFA` / `WFSA` / `SAM`) driving **State-Dependent Selection & State-Adaptive MoE Routing**, and `100GbE` RoCEv2 cold-miss streaming.
 
-Pure code and scripts under the MIT License — **zero model weights are distributed**.
+The original KISNnoichigeki source code is released under the **MIT License**. **No model weights are distributed.** Users must obtain the required model and drafter weights separately and comply with their respective licenses, including the **NVIDIA Open Model Agreement** (`nvidia/Kimi-K3.1-Pro-NVFP4`) and the **Kimi-K3.1-Pro License**, as applicable.  
+*(Multi-GPU `8× V100` edition will be added in a follow-up update; this release covers the single-`GB10` runtime only.)*
+
+![KISNnoichigeki V7 Single 128 GB GB10 with Remote NVMe Backing Pipeline](docs/kimi_v7_gb10_pipeline_poster.jpg)
+
+```mermaid
+flowchart LR
+    S1["1. Speculative Draft<br/>5L DFlash2 (b=16) / DSpark (b=7)<br/>Sparse Top-256 CPU INT8 Markov (~10 ms)<br/>Optional Static WFSA + SAM (0.045 ms)<br/>T=16 Tree -> 1 WMMA Tile"]
+    S2["2. 2.78T Kimi Verify (93L)<br/>Balanced Spine: 41.66 GiB<br/>Hot MoE LRU: 5,217 SQ2 (45.17 GiB)<br/>Remote NVMe Backing (100GbE RoCEv2)<br/>PROSE k=8/pool=16 | CODE k=12/cold=2/pool=0"]
+    S3["3. Guard & Crossword (1.84 ms)<br/>UTF-8 DFA, Anti-Echo, Cycle-Breaker,<br/>Syntax-PDA (+ optional Policy-DFA)<br/>PROSE & Comments Relaxed (2.0/0.12)<br/>FACT_LOCK & CODE_SYNTAX Strict (0.0)"]
+    S4["4. Commit & Stream Output<br/>KDA/DSA KV Commit & Rollback<br/>Optional Online Session Memory<br/>U+FFFD=0 | Swap=0 B Snapshot<br/>10/10 Dev Checks | 4/5 Held-Out"]
+
+    S1 -->|"T=16 Tree"| S2 -->|"Logits [16 x 163k]"| S3 -->|"Selected Path"| S4
+```
 
 ---
 
@@ -12,42 +25,65 @@ Pure code and scripts under the MIT License — **zero model weights are distrib
 
 | Item | Verified Configuration |
 |---|---|
-| **Compute Node** | Single **NVIDIA DGX Spark** (`1× GB10`, `sm_121a`, 48 SMs, 24 MiB L2, 128 GB Unified Memory / `117.5 GiB` Linux, `273 GB/s` theoretical LPDDR5X) |
-| **Swap Policy** | **`Swap = 0 B` strictly enforced** via `16 GiB` OS headroom (`--spine-min-free-mib 16384 --moe-min-free-mib 16384`) |
-| **Resident Footprint** | `41.7 GiB` `balanced` Spine (93 layers) + `35.1 GiB` SQ2 Hot LRU (`4,051` experts ≈ `44/layer`, `12/layer` starvation floor) = `102 GiB` total RSS (`15 GiB` available, `Swap = 0 B`) |
-| **Storage Backing (Important Distinction)** | **Local NVMe / USB-SSD** cold-read throughput is measured directly on the GB10 ([`results/gb10_local_ssd_bench.json`](results/gb10_local_ssd_bench.json)). **Full 93-layer live benchmarks** ([`results/gb10_93l_capped_prefill_live_bench.json`](results/gb10_93l_capped_prefill_live_bench.json), [`results/gb10_93l_unlimited_prefill_live_bench.json`](results/gb10_93l_unlimited_prefill_live_bench.json)) stream cold MoE misses over **100GbE RoCEv2 RDMA** from a remote NVMe storage host because the full 2.78T converted store exceeds free capacity on the Spark's internal drive. Local Gen4 NVMe cold-miss latency will be bounded by its `3.11 GiB/s` 8-thread random read rate. |
+| **Compute Node** | Single **NVIDIA DGX Spark** (`1× GB10`, `sm_121a`, 48 SMs, 24 MiB L2 / `16 MiB` L2 pin, 128 GB Unified Memory / `117.51 GiB` Linux, `273 GB/s` theoretical LPDDR5X) |
+| **Swap & Telemetry Snapshots** | Host Linux swap disabled; `free -h` snapshot verified **`Swap = 0 B`** (`112 GiB` used including OS pagecache, `5.0–5.3 GiB` available). Note: `run_gb10_server.sh` does not programmatically disable OS swap; zero swap relies on host OS configuration + `--*-min-free-mib 6144` headroom guards. Single-point telemetry snapshot on live server: `54 °C`, `42.5 W` (instantaneous snapshot, not mean inference power). |
+| **Resident Footprint (`balanced`)** | **`41.66 GiB`** 93-layer Spine (`MXFP8 6.30 GiB [78]` + `NVFP4-b16 18.93 GiB [681]` + `BF16 7.96 GiB [199]` + `INT8-g128 8.47 GiB [365]`, logged verbatim in [`results/gb10_v7_boot_memory_and_gate1_log.json`](results/gb10_v7_boot_memory_and_gate1_log.json)) + **`45.17 GiB`** SQ2 Hot LRU in Winner 10Q audit (`5,217 × 9,295,872 / 2^30 = 45.1659 GiB`, `56.7/layer`; live `:18450` server allocated `5,211` slots = `45.11 GiB`) + Drafter/KV/Runtime. |
+| **Storage Backing (Important Distinction)** | **Local NVMe / USB-SSD** cold-read throughput is measured directly on the GB10 ([`results/gb10_local_ssd_bench.json`](results/gb10_local_ssd_bench.json)). **Full 93-layer live benchmarks** stream cold MoE weights over **100GbE RoCEv2 RDMA** from a separate NVMe storage host because the full 2.78T converted store exceeds free capacity on the Spark's internal drive (live `/health` prior to held-out requests showed `184` RDMA batches / `40.72 GB` = `37.92 GiB` transferred during initial load & prewarm). Local Gen4 NVMe cold-miss latency will be bounded by its `3.11 GiB/s` 8-thread random read rate. |
 
 ---
 
 ## 2. Explicit Disclosure of Every Approximation (Lossy vs. Exact)
 
-Do **not** interpret outputs from this setup as bitwise or quality-identical to full-precision `BF16`/`FP8` Kimi-K3.1-Pro. Every shortcut is listed explicitly below:
+Do **not** interpret outputs from this setup as lossless, greedy-AR-equivalent, or quality-identical to full-precision `BF16`/`FP8` Kimi-K3.1-Pro. Every lossy approximation active in V7 is disclosed below:
 
-### Lossy Approximations Active in the 93-Layer Runs
-1. **Spine Quantization (`--spine-quant-profile balanced`, `41.7 GiB`)**:
-   - KDA projections (`q/k/v/g/o`) and shared experts: `NVFP4-b16` (4-bit FP4 with FP8 block-16 scales).
-   - DSA projections (`g_proj`, `o_proj`, `q_b_proj`) and MoE `routed_down`/`routed_up`: `INT8-g128`.
-   - Protected in higher precision (`BF16`/`FP32`/`MXFP8`): `Layer 0`, `Layer 92`, `kv_b_proj`, router `gate`, `q_a`/`kv_a`, norms, and DSA indexer.
-2. **MoE Weight Compression (`--nozo-layer-m-schedule all:0`)**:
-   - Routed experts (`92 layers × 896 experts`) are quantized to **2-bit Hadamard SQ2** (`8.86 MiB/expert`, `0` 4-bit fine residual channels).
-3. **Active Expert Pruning (`--nozo-active-experts 8`)**:
-   - Evaluates Top-8 routed experts per token instead of the model's native Top-16, re-normalized using unbiased router probabilities.
-4. **Cache-Aware Routing & Cold-Miss Caps**:
-   - **Decode**: Soft hot-expert tie-breaker (`cache_bias = 0.20 σ`), `max_cold_experts = 1`, `cold_score_margin = 0.65 σ`, and `cold_anchor_only = true` (only node `t = 0` may pull a cold expert; speculative branches `t > 0` evaluate hot experts only).
-   - **Prefill**: `cold_anchor_only = false` (all prompt tokens eligible). Both **Capped Prefill** (`prefill_max_cold_experts = 12` per 32-token chunk, `0.65 σ` margin) and **Unlimited Prefill** (`prefill_max_cold_experts = -1`) are reported side-by-side below.
+### Lossy Approximations Active in the V7 93-Layer Runs
+1. **Spine Quantization (`--spine-quant-profile balanced`, `41.66 GiB`)**:
+   - **Protected at native precision (`MXFP8` / `BF16`, never quantized to NVFP4 or INT8)** per [`src/kimi_v7_fast_proto.py`](src/kimi_v7_fast_proto.py#L103-L113) and lines `3008–3043`:
+     - Always protected across profiles: `Layer 0`, `Layer 92`, `.kv_b_proj.`, `.block_sparse_moe.gate.`, `.lm_head.` (in Spine loader), and `.embed_tokens.`.
+     - Additionally protected in **`balanced`**: **`.q_a_proj.`, `.kv_a_proj*`, and `.o_proj.`** (protected from **both** `NVFP4-b16` and `INT8-g128`).
+   - **Quantized to `NVFP4-b16` (`681` tensors, `18.93 GiB`)**: remaining unprotected 2D `F8_E4M3` Spine weights (e.g., KDA `q/k/v/g` projections and shared-expert MLP projections).
+   - **Quantized to `INT8-g128` (`365` tensors, `8.47 GiB`)**: remaining unprotected 2D `BF16` Spine weights (e.g., DSA `q_b_proj`/`g_proj` and other unprotected `BF16` projections).
+   - *Note on `maxspeed` ablation*: `maxspeed` removes protection from `.q_a_proj.`, `.kv_a_proj*`, and `.o_proj.`, freeing space for `5,748` SQ2 slots (individual per-format tensor byte logs for `maxspeed` are not bundled in `results/`). Lower `tau` and prose throughput were observed under `maxspeed` in the 4-arm sweep ([`results/gb10_v7_4arm_ablation_audit.json`](results/gb10_v7_4arm_ablation_audit.json)), so `balanced` was adopted.
+2. **Independent LM Head INT8 Quantization (`--resident-int8`)**:
+   - Independently of the Spine layer protection list, [`src/kimi_v7_server.py`](src/kimi_v7_server.py#L1115) enables `resident_lm_head_int8=True` when `--resident-int8` is passed (`run_gb10_server.sh` and all V7 93L runs use `--resident-int8`).
+3. **MoE Weight Compression (`--v7-layer-m-schedule all:0`)**:
+   - Routed experts (`92 layers × 896 experts`) are quantized to **2-bit Hadamard SQ2** (`9,295,872 B ≈ 8.86 MiB/expert`, `0` 4-bit fine residual channels).
+4. **State-Adaptive MoE Routing (`--state-adaptive-routing`)**:
+   - Before each round, `kimi_auto_query_prefix_state()` classifies the current automaton state in `< 10 µs`:
+     - **`PROSE_BODY` / `CODE_PROSE` (`# comment`, `"""docstring"""`)**: Top-8 hot experts (`k = 8`, `cache_bias = 0.20`, `max_cold = 0`, depth-weighted `pool_cap = 16`). Note: `max_cold = 0` disables cold-expert selection during prose decode rounds (`~585–605 ms/R`); per-round RDMA byte counters are not logged separately in the saved JSONs.
+     - **`CODE_SYNTAX` (normal code / short strings inside code fences)**: Automatically escalates to **`k = 12`, `cache_bias = 0.05`, `max_cold = 2`, `pool_cap = 0`** to pull specialist coding experts into the GPU LRU without branch-pool logit approximation.
+5. **State-Dependent Automaton Selection & Non-Lossless Parity Disclosure**:
+   - **V7 does NOT claim lossless greedy AR equivalence.**
+   - In a separate 24-token `T=1` AR vs. `T=16` tree parity check recorded in [`results/gb10_v7_4arm_ablation_audit.json`](results/gb10_v7_4arm_ablation_audit.json) (`parity_check` on `Q10`), **7/24 positions matched (`29.2%`), with the first divergence at index 3** (`ar_text` jumped straight to `def fetch_records(...)`, while `tree_text` emitted `from typing import Any, List\n\ndef fetch_records(...)`). Because positions after index 3 evaluate a diverged prefix, `7/24` cannot be interpreted as an independent per-token error rate, and this diagnostic check ran under the 4-arm ablation settings rather than the final Winner preset; nonetheless, greedy token equivalence is not guaranteed.
+   - **Hard Filters (always active when `--automaton-logit-guard` is set; single-pass CPU L2-friendly scan, `1.84 ms` for `T=16, V=163,840`, `0 B` GPU VRAM)**: RFC-3629 8-state UTF-8 DFA, Anti-Echo DFA, Periodic + Backtick + Rolling 4-gram Cycle-Breaker, and Code-Fence Bracket/Quote Syntax-PDA (with dangling-`[` recovery).
+   - **Optional Filters & Static WFSA**: Aho-Corasick `Policy-DFA` (`--automaton-policy-pattern`) and static `.kwfsa` WFSA (`--automaton-wfsa-path`) are **optional CLI inputs**. In the audited live `:18450` run, `2,416,679` WFSA states (`225.2 MiB`) were loaded and `policy_patterns = 0`. Default `run_gb10_server.sh` leaves both unset unless configured by the user.
+   - **Relaxed Crossword**: Active only in `PROSE_BODY` & `CODE_PROSE` on neural drafter candidates (`margin = 2.0`, `min_prob_ratio = 0.12`); `FACT_LOCK` (digits, units, EOG, mid-UTF-8, first 2 generated tokens), `CODE_SYNTAX`, and SAM/WFSA copy edges (`node_strict_mask`) stay at `margin = 0.0` (masked Top-1).
+6. **Drafter Architecture (`DFlash2 b=16` vs. `DSpark b=7`) & Sparse Top-256 CPU INT8 Markov (`--dspark-sparse-markov-topk 256`)**:
+   - **Important distinction**: The 93-layer V7 Winner (`gb10_v7_10q_winner_audit.json`), 4-arm ablation (`gb10_v7_4arm_ablation_audit.json`), and live held-out (`gb10_v7_live_heldout_5q_audit.json`) benchmarks were measured using a **self-distilled `DFlash2 (b=16)` drafter** trained with the bundled [`src/collect_kimi_dflash2_traces.py`](src/collect_kimi_dflash2_traces.py) and [`src/train_kimi_dflash2_b16.py`](src/train_kimi_dflash2_b16.py) scripts. Users may pass either the official `DSpark (b=7)` drafter or a self-distilled `DFlash2` drafter to `--dspark-dir` (acceptance `tau` and speed will vary by drafter).
+   - `--dspark-sparse-markov-topk 256` quantizes `markov_w2` (`[163,840, 512]`) per-row to CPU `int8` (`80 MiB` CPU RAM, `0 B` GPU VRAM) and scores Markov bias on the top-256 `base_logits` candidates per visited depth (`~10 ms/R` live vs. `~85 ms/R` dense, `5.28 ms` GB10 ARM64 microbench, `Top-1 = 20/20`, `Top-6 = 120/120`), without modifying target verification logits.
 
-### Exact Components (Verified by Gate-1 Tests)
-- **Speculative Verification (`T = 0.0`)**: **Strict Top-1 greedy** (`crossword_margin = 0.0`, `crossword_min_prob_ratio = 0.0`) for both Adaptive Tree `DSpark` (`tree_budget = 16`) and Prompt Lookup (`min_draft = 4`). No relaxed Crossword token acceptance is enabled; speculative verification matches the quantized target's greedy `argmax`.
-- **Single-GPU 93L Loop & Quantized Kernels (`Gate-1`)**:
-  - `test_kimi_v7_single_loop_gpu 0`: **5/5 PASS** (`finalize_last cos = 1.00000000`, `Determinism bit_diffs = 0`, `final_norm-only cos = 1.00000000`).
-  - `test_kimi_v7_gb10_spine_quant_gpu --self-test`: **PASS** (`NVFP4` WMMA `cos = 0.99999998`, `INT8` WMMA `cos = 0.99999996`).
-  - Per-layer LRU starvation floor (`kMinProtectedHotPerLayer = 12 > k_active = 8`) prevents cross-layer eviction cascades.
+### Gate-1 Component Self-Tests (Verbatim GPU Logs Included)
+- `test_kimi_v7_gb10_spine_quant_gpu --self-test`: **PASS** (`INT8-g128 WMMA vs_QuantFP64 cos=0.99999996`, `NVFP4-b16 WMMA vs_q cos=0.99999998`, `T1==T8 0 bits`; verbatim GB10 stdout in [`results/gb10_v7_boot_memory_and_gate1_log.json`](results/gb10_v7_boot_memory_and_gate1_log.json)).
+- `test_kimi_v7_single_loop_gpu 0`: **5/5 PASS** (`TEST 3A post-rollback cos=1.00000000`, `TEST 3B tree 6-node finalize_last cos=1.00000000`, `Determinism bit_diffs=0`; verbatim GB10 stdout in [`results/gb10_v7_boot_memory_and_gate1_log.json`](results/gb10_v7_boot_memory_and_gate1_log.json)).
+- CPU Gate-1 suites (**29/29 PASS**): `test_kimi_v7_automaton_drafter_cpu.py` (`12/12`, GB10 ARM64 `tree_build=0.045 ms`, `mask_T16_V163840=1.844 ms`), `test_kimi_dspark_sparse_markov_cpu.py` (`2/2`, `Top-1=20/20`, `Top-6=120/120`), `test_kimi_v7_prompt_lookup_cpu.py` (`5/5`), `test_kimi_v7_server_cpu.py` (`10/10`).
 
 ---
 
-## 3. Verified Real-Silicon Benchmarks (`GB10`, `Swap = 0 B`)
+## 3. Verified Real-Silicon Benchmarks (`GB10`, Host `Swap = 0 B` Snapshot)
 
-### 3.1 Cold-L2 Spine Kernels (`>= 100 MiB` rotating working set, 0 H2D/D2H)
+### 3.1 Headline Speed Views for V7 Winner (`gb10_v7_10q_winner_audit.json`)
+
+Because prefill latency dominates short single-turn queries while multi-round prose reflects steady-state streaming speed, all four speed definitions recomputed directly from [`results/gb10_v7_10q_winner_audit.json`](results/gb10_v7_10q_winner_audit.json) are reported side by side:
+
+| Speed Metric (`V7 Winner`, 93L 2.78T, `DFlash2 b=16`, RoCEv2 backing) | Measured Value | Exact Definition |
+|---|---:|---|
+| **Prose Decode — Arithmetic Mean** | **`8.25 tok/s`** | Mean of `decode_tok_s` across the 6 multi-round prose prompts (`Q02, Q03, Q05, Q06, Q07, Q08`; `Q01` & `Q04` finish in round 1) |
+| **Prose Decode — Peak** | **`11.81 tok/s`** | Highest single-prompt decode speed (`Q05_EN_Math_Change24`) |
+| **Prose Decode — Time-Weighted Aggregate** | **`7.11 tok/s`** | `sum(tok_after_first) / sum(decode_wall_s)` across the 6 multi-round prose prompts |
+| **All-10 Decode — Time-Weighted Aggregate (Arithmetic Mean)** | **`5.77 tok/s`** (`7.33`) | Including cold-expert `CODE_SYNTAX` prompts (`Q09` `5.41`, `Q10` `3.77 tok/s`) |
+| **Full End-to-End (Prefill-Inclusive E2E)** | **`2.14 tok/s`** | **`628`** total generated tokens / **`292.989 s`** total wall time across all 10 prompts |
+
+### 3.2 Cold-L2 Spine Kernels (`>= 100 MiB` rotating working set, 0 H2D/D2H)
 
 Raw JSON: [`results/gb10_cold_l2_spine_kernels.json`](results/gb10_cold_l2_spine_kernels.json)
 
@@ -56,11 +92,10 @@ Raw JSON: [`results/gb10_cold_l2_spine_kernels.json`](results/gb10_cold_l2_spine
 | 69L KDA-Tree Attention (`T = 16`) | `314.0 ms` | **`156.2 ms`** | **`2.01×`** (1-launch fused tree conv1d + DFS delta) |
 | 69L KDA-Linear Attention (`T = 8`) | `193.2 ms` | **`120.2 ms`** | **`1.61×`** |
 | KDA Delta Recurrence (`T = 16`, 69L) | `19.2 ms` | **`6.8 ms`** | **`2.83×`** (register-resident 512-thread state) |
-| Integrated Major Spine Matrices (`93L`, `T = 8` / `T = 16`) | `256.9 / 311.8 ms` | **`200.9 / 232.9 ms`** | `~91%` of Spine GEMVs |
 | Integrated `INT8 [12288, 7168]` (`T = 8` / `T = 16`) | `109.1 / 89.1 GB/s` | **`206.8 / 191.0 GB/s`** | Standalone WMMA peak: **`217.8 GB/s`** (`79.8%` of `273 GB/s`) |
 | Integrated `NVFP4 [12288, 7168]` (`T = 8` / `T = 16`) | `160.5 / 125.9 GB/s` | **`177.9 / 150.5 GB/s`** | Standalone WMMA-Prefetch peak: **`212.4 GB/s`** (`77.8%` of `273 GB/s`) |
 
-### 3.2 Local GB10 Storage Cold-Read Ceiling
+### 3.3 Local GB10 Storage Cold-Read Ceiling
 
 Raw JSON: [`results/gb10_local_ssd_bench.json`](results/gb10_local_ssd_bench.json)
 
@@ -71,40 +106,80 @@ Raw JSON: [`results/gb10_local_ssd_bench.json`](results/gb10_local_ssd_bench.jso
 | Internal Gen4 NVMe — `1.10 MiB` Fine M256 Random | 4T / 8T | `2.07` / **`3.37 GiB/s`** | `0.52` / `0.32 ms` |
 | External USB-SSD — `8.86 MiB` Random / Seq | 4T | `0.50` / `0.59 GiB/s` | `17.19` / `14.57 ms` |
 
-### 3.3 Full 93-Layer Live Server A/B (`balanced` Spine, `M = 0` SQ2, `k = 8`, Strict Top-1, 100GbE RoCEv2 Backing, `Swap = 0 B`)
+### 3.4 Full 93-Layer V7 Verification & Ablations (`GB10`, 100GbE RoCEv2 Backing, Host `Swap = 0 B`)
 
-Raw JSONs (every round recorded verbatim):
-- **Capped Prefill (`prefill_max_cold = 12`, `rep_pen = 1.0`)**: [`results/gb10_93l_capped_prefill_live_bench.json`](results/gb10_93l_capped_prefill_live_bench.json)
-- **Unlimited Prefill Control (`prefill_max_cold = -1`, `rep_pen = 1.05`)**: [`results/gb10_93l_unlimited_prefill_live_bench.json`](results/gb10_93l_unlimited_prefill_live_bench.json)
+All table metrics below are verified automatically against the verbatim round-by-round JSON logs:
+- **V7 Deployed Winner & Control B**: [`results/gb10_v7_10q_winner_audit.json`](results/gb10_v7_10q_winner_audit.json)
+- **4-Arm Sweep + `T=1 AR` vs `T=16 Tree` (`7/24`) Parity Check**: [`results/gb10_v7_4arm_ablation_audit.json`](results/gb10_v7_4arm_ablation_audit.json)
+- **Live Server Additional 5-Question Held-Out Check**: [`results/gb10_v7_live_heldout_5q_audit.json`](results/gb10_v7_live_heldout_5q_audit.json)
+- **Verbatim 15-Question Prompts & Reproducible Offline Grader**: [`benchmarks/eval_v7_10q_and_heldout5q.py`](benchmarks/eval_v7_10q_and_heldout5q.py)
+- **Earlier Strict Top-1 Capped vs Unlimited Prefill A/B**: [`results/gb10_93l_capped_prefill_live_bench.json`](results/gb10_93l_capped_prefill_live_bench.json), [`results/gb10_93l_unlimited_prefill_live_bench.json`](results/gb10_93l_unlimited_prefill_live_bench.json)
 
-> **Metric definitions**: `TTFT` = time to first streamed round (includes full prefill). `Decode tok/s` = `(completion_tokens - 1) / (wall - ttft)` for multi-round responses (`n/a` when `rounds == 1`). `E2E tok/s` = `completion_tokens / wall` (includes prefill). Startup prewarm: `2,392` experts in `6.88 s` (`158.1 s` total boot from USB-SSD Spine).
+| Configuration (`1× GB10`, 93L 2.78T, `Swap = 0 B`) | Spine (`sq2_cap`) | Dev Checks | `U+FFFD` | Prose Decode (`arith / agg / peak`) | Overall Decode (`agg / avg`) | E2E (`tok/s`) | `avg_ms/R` | `avg_tau` | Observations *(multiple knobs vary across sweep arms — do not over-interpret causality)* |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **`V7 Winner`** (`PROSE: k=8, cold=0, pool=16 DW, CW=2.0/0.12`; `CODE: k=12, bias=0.05, cold=2, pool=0, CW=0.0`) | `balanced` (`5,217`) | **`10/10`** | **`0`** | **`8.25 / 7.11 / 11.81`** | `5.77 / 7.33` | **`2.14`** | `848.3 ms` *(PROSE `601.7 ms`)* | `5.36` | **Adopted default** (`Q01..Q08` 8/8 checks, `Q09` `exec 7/7`, `Q10` `ast+exec PASS`; see supporting-explanation errors below) |
+| `V7 Control B` (`PROSE pool=14, CW=2.2/0.10`) | `balanced` (`5,217`) | `9/10` | `0` | `8.47 / 6.88 / 11.15` | `6.01 / 7.66` | `2.38` | `754.9 ms` | `5.19` | Rejected (`Q09` pre-fence monologue leak observed) |
+| `Ablation: BAL_K8_P20` *(SAM `node_strict_mask` OFF, `CODE cold=0`)* | `balanced` (`5,191`) | `7/10` | `0` | `9.69 / 8.94 / 15.02` | `9.45 / 9.84` | `3.16` | `634.0 ms` | `6.20` | Rejected (`Q05=$24` OK; lower score observed without SAM strict mask & code cold rescue) |
+| `Ablation: BAL_K6_P16_CW24` *(confounded: `k=6`, `pool=16`, `CW=2.4`)* | `balanced` (`5,191`) | `6/10` | `0` | `9.40 / 8.24 / 13.22` | `8.13 / 9.04` | `3.07` | `596.4 ms` | `5.41` | Rejected (`Q05=$24` OK; lower check score & `tau` observed under combined `k=6`/pool/CW change) |
+| `Ablation: MAXSPEED_K8_P20` | `maxspeed` (`5,748`) | `7/10` | `0` | `8.33 / 6.58 / 10.77` | `7.58 / 8.52` | `2.88` | `612.7 ms` | `5.46` | Rejected (`Q05=$24` OK; lower `tau` & prose throughput observed under `maxspeed` vs `BAL_K8_P20`) |
+| `Ablation: MAXSPEED_K6_P16_CW24` *(confounded: `maxspeed`, `k=6`, `pool=16`, `CW=2.4`)* | `maxspeed` (`5,748`) | `6/10` | `0` | `10.23 / 8.21 / 19.04` | `9.10 / 11.05` | `2.93` | `570.2 ms` | `6.48` | Rejected (`$50-$26=$26`, echo, and monologue observed under combined `maxspeed` + `k=6`/pool/CW) |
 
-| Prompt | Config | TTFT | Decode tok/s | E2E tok/s | RDMA MiB | LRU Hit | Output & Honest Quality Audit |
-|---|---|---:|---:|---:|---:|---:|---|
-| `T0_France_EN` | Capped (`12`) | **`7.68 s`** | `n/a` (1 rnd) | `0.26` | `14,849` | `79.0%` | **PASS** — `Paris.` |
-| `T0_France_EN` | Unlimited (`-1`) | `34.07 s` | `n/a` (1 rnd) | `0.03` | `87,429` | `30.1%` | **PASS** — `Paris` |
-| `T1_Fuji_JP` | Capped (`12`) | **`10.15 s`** | `3.25` | **`2.01`** | `33,005` | `96.7%` | **PASS** — `87℃` + accurate altitude/pressure reason in natural Japanese |
-| `T1_Fuji_JP` | Unlimited (`-1`) | `33.06 s` | `4.08` | `0.99` | `119,459` | `96.8%` | **PASS** — `約87度` + accurate pressure reason |
-| `T2_Everest_MT` (`prefix=109/102`) | Capped (`12`) | **`11.02 s`** | **`5.17`** | `1.15` | `26,702` | `97.2%` | **PASS** — `70℃` (multi-turn KV prefix reused) |
-| `T2_Everest_MT` (`prefix=102`) | Unlimited (`-1`) | `24.64 s` | `4.24` | `1.14` | `88,519` | `96.9%` | **PASS** — `およそ70度` (multi-turn KV prefix reused) |
-| `T3_Shor_JP` | Capped (`12`) | **`9.48 s`** | `2.67` | **`2.00`** | `42,110` | `96.9%` | **PARTIAL/PASS** — Clean 2-sentence Japanese (quantum parallelism/entanglement, less technical than unlimited run) |
-| `T3_Shor_JP` | Unlimited (`-1`) | `35.52 s` | `2.19` | `1.33` | `160,026` | `97.5%` | **PASS (minor typo)** — Accurately explains period-finding + QFT (`量子フューリエ変換`), 2-bit kanji slip `干渋` for `干渉` |
-| `T4_Python_CodeEdit` | Capped (`12`) | **`31.75 s`** | **`7.13`** | **`2.27`** | `91,968` | `96.1%` | **KNOWN DEFECT** — Type hints & `timeout: int = 30` applied, **but** emits `range(reretry_limit)` and drops closing quote (`retries)`) |
-| `T4_Python_CodeEdit` | Unlimited (`-1`) | `115.70 s` | `6.97` | `0.80` | `410,132` | `96.4%` | **KNOWN DEFECT** — Preserves closing quote (`retries')`), **but** still emits `range(reretry_limit)` |
+> **Honest Interpretation of Task Checks (`v1` vs. Stricter `v2`)**:  
+> - **Original `v1` task checks**: `10/10` development (`Control B`: `9/10`), `4/5` held-out.  
+> - **Stricter post-hoc `v2` checks**: **`9/10` development (tied with `Control B` at `9/10`, where `Control B` achieved `8.47` prose arith / `2.38` E2E vs. Winner A's `8.25` prose arith / `7.11` prose agg / `2.14` E2E)**, **`3/5` held-out**.  
+> - **All 65 archived `v1` verdicts were reproduced by the offline grader (`65/65` offline grading reproducibility — distinct from model accuracy).**
+>
+> Some passing responses contain substantial factual errors in supporting explanations. Specifically, in [`results/gb10_v7_10q_winner_audit.json`](results/gb10_v7_10q_winner_audit.json):
+> - `Q02_JP_Fuji`: main boiling-point answer (`約86℃`) and pressure explanation passed the task check, **but supporting figures stated altitude `約3.7 m` and pressure `約0.7 hPa`** (~1,000× off from `3,776 m` / `~640 hPa`).
+> - `Q03_JP_Everest_MT`: main boiling-point answer (`約70℃`) passed the task check, **but supporting figures stated altitude `約8.8 m` and pressure `約0.3 hPa`** (~1,000× off from `8,849 m` / `~315 hPa`).
+> - `Q08_JP_Tech_Shor`: core period-finding explanation passed the check, **but miswrote `量子フーリエ変換` as `量子フロー変換`**.
+> - `Q10_Py_FetchRecords`: functional `ast+exec` test passed (`timeout=30`, retries OK), **but the output emitted `for attempt in range(re_retry_limit := retry_limit):`** — introducing an extra walrus variable not present in the original code. The original `v1` grader (`if "reretry_limit" in code`) did not catch `re_retry_limit`; passing `--grader-version v2` enforces strict AST checks on parameter/return type annotations and variable preservation.
+>
+> You can inspect every exact prompt and reproduce all 65 recorded `v1` verdicts offline on CPU (`65/65` offline grading reproducibility — distinct from model accuracy).
+> **Security warning**: generated Python answers are executed only when `--allow-unsafe-code-exec` is explicitly passed (inside a restricted child subprocess with empty `env`, empty temp `cwd`, `rlimit`, and allowlisted builtins). Because Python-level isolation is defense-in-depth rather than a kernel sandbox, evaluate untrusted JSON or model outputs inside a network-disabled, read-only container or VM (e.g. `docker run --rm --network=none --read-only ...`):
+> ```bash
+> # Reproduces 65/65 recorded v1 task-check verdicts (explicit opt-in code execution):
+> python3 benchmarks/eval_v7_10q_and_heldout5q.py \
+>   --allow-unsafe-code-exec \
+>   --regrade-json results/gb10_v7_10q_winner_audit.json \
+>   --regrade-json results/gb10_v7_4arm_ablation_audit.json \
+>   --regrade-json results/gb10_v7_live_heldout_5q_audit.json
+>
+> # Optional stricter v2 audit (flags Q10 walrus variable / missing annotations & H04 duplicate fences):
+> python3 benchmarks/eval_v7_10q_and_heldout5q.py \
+>   --allow-unsafe-code-exec --grader-version v2 \
+>   --regrade-json results/gb10_v7_10q_winner_audit.json \
+>   --regrade-json results/gb10_v7_live_heldout_5q_audit.json
+> ```
 
-#### Root Cause of the `range(reretry_limit)` Defect (Unedited)
-In Kimi-K3.1-Pro's `tiktoken` vocabulary, `range(retry_limit):` tokenizes with a merged punctuation+prefix token `5941 = "(re"` followed by `7681 = "try"`. Under 2-bit SQ2 (`M = 0`) + `k = 8`, immediately after `5941 = "(re"`, the quantized target's greedy `argmax` selects `"retry"` instead of `"try"` regardless of repetition penalty (`1.0` or `1.05`) or prefill cap (`12` or `-1`). Because speculative verification is Strict Top-1 (`margin = 0.0, ratio = 0.0`), the verifier faithfully reproduces this quantization artifact rather than masking it.
+### 3.5 Additional 5-Question Held-Out Check on Live `:18450` Server (`Swap = 0 B`, `54 °C / 42.5 W` Snapshot)
+
+Five additional prompts not used during development tuning were sent to the live V7 server (`POST /v1/chat/completions`, `temperature = 0.0`, `sq2_cap = 5,211`; raw JSON: [`results/gb10_v7_live_heldout_5q_audit.json`](results/gb10_v7_live_heldout_5q_audit.json); exact prompts & grader: [`benchmarks/eval_v7_10q_and_heldout5q.py`](benchmarks/eval_v7_10q_and_heldout5q.py)):
+
+| Prompt ID | Task Check | Wall Time | Tokens | Honest Audit of Verbatim Output |
+|---|---|---:|---:|---|
+| `H01_JP_Science_Light` | **PASS** | `14.30 s` | `21` | `約8分` correct; kanji omission (`地球` → `地`) |
+| `H02_EN_Math_Discount` | **PASS** | `19.04 s` | `36` | Exact `$80 × 0.25 = $20`, `$80 − $20 = $60` |
+| `H03_JP_History_Meiji` | **PASS** | `14.33 s` | `19` | `1868年` present, but mixes `186年` and `1868年` (`186年（1868年）`) |
+| `H04_Py_Palindrome` | **PASS** | `44.42 s` | `140` | First code block passes `ast + exec 5/5`, **but output repeats 3 complete fenced blocks total plus 1 unclosed trailing fence** |
+| `H05_Py_MergeIntervals` | **FAIL** | `42.30 s` | `160` | **Failure**: leaked English planning monologue (`I need implement merge_intervals...`) on token 0 *before* opening ```` ``` ````, so `CODE_SYNTAX` cold-expert rescue never activated and no executable Python was produced. |
+
+#### Honest Limitations & Known Defects (Unedited)
+1. **Substantial supporting-detail errors under 2-bit SQ2 (`M = 0`) + `k = 8`**: While main task answers passed `10/10` dev checks and `4/5` held-out checks, `Q02`/`Q03` dropped ~3 orders of magnitude on altitude/pressure side figures (`3.7 m`, `0.7 hPa`, `8.8 m`, `0.3 hPa`), `Q08` miswrote `量子フロー変換`, and occasional kanji/digit slips (`地球`→`地`, `186年`) occurred. There is no evidence that this approximate 2-bit setup preserves full `BF16`/`FP8` Kimi-K3.1-Pro reasoning quality.
+2. **Pre-fence monologue leak (`H05_Py_MergeIntervals`) & post-fence repetition (`H04_Py_Palindrome`)**: Because `CODE_SYNTAX` routing activates once a code fence opens, failing to open ```` ``` ```` on token 0 leaves the model in `0-Cold` prose mode (`H05`). Conversely, `H04` emitted 3 complete fenced blocks plus a trailing unclosed fence before stopping.
+3. **Cold RDMA latency on code rounds**: Escalating `CODE_SYNTAX` to `k = 12, max_cold = 2, pool_cap = 0` improved Python execution pass rate in this run (`Q09` `7/7`, `Q10` `PASS`, `H04` `5/5`) at the cost of `~1.2–2.0 s/round` during cold coding rounds until those experts populate the GPU LRU.
+4. **Future Work — 2×2 Controlled Factor Isolation**: In the current runs, maximizing speculative acceptance length $\tau$ (`MAXSPEED K6`: $\tau = 6.48$, `6/10`) did **not** maximize answer quality (`Winner`: $\tau = 5.36$, `v1 10/10` / `v2 9/10`). One possible explanation is that quantization changes target logit margins, allowing relaxed Crossword acceptance to follow drafter trajectories more frequently; this hypothesis remains to be tested. A dedicated 2×2 factorial experiment (`Fixed K8` vs. `State-Adaptive Routing` × `Strict Top-1` vs. `State-Dependent Crossword`) holding Spine, drafter, initial LRU state, prompt order, and generation budget constant is planned to isolate each mechanism's exact contribution.
 
 ---
 
-## 4. Build, Gate-1 Self-Tests, and Run
+## 4. Build, Convert, Optional WFSA / RDMA Server, and Run
 
-### Prerequisites
-- NVIDIA DGX Spark (`GB10`, `sm_121a`) with CUDA Toolkit (`nvcc`), `g++`, and Python 3 (`numpy`, `torch` not required for runtime).
-- Optional: `libibverbs-dev` if building with `ENABLE_RDMA=1`.
-- Your own legally obtained `moonshotai/Kimi-K3.1-Pro` weights, `tiktoken.model`, and official `DSpark` drafter (subject to Moonshot AI's Modified MIT License).
+### Prerequisites & Model Licenses
+- NVIDIA DGX Spark (`GB10`, `sm_121a`) with CUDA Toolkit (`nvcc`), `g++` (C++17), and Python 3 (`numpy`; `torch` is only needed if running optional `train_kimi_dflash2_b16.py`).
+- Optional: `libibverbs-dev` on both GB10 (`ENABLE_RDMA=1`) and the remote NVMe storage host if using 100GbE RoCEv2 backing.
+- **Model & Drafter Weights (Not Included)**: Obtain `nvidia/Kimi-K3.1-Pro-NVFP4` (or compatible `Kimi-K3.1-Pro` weights), `tiktoken.model`, and either official `DSpark` or self-distilled `DFlash2` drafter weights separately, complying with the **NVIDIA Open Model Agreement**, the **Kimi-K3.1-Pro License**, and any applicable drafter license.
 
-### Build & Gate-1 Verification (Run Before Any Benchmark)
+### 4.1 Build & Gate-1 Verification (Run Before Any Benchmark)
 ```bash
 cd kimi-k31-pro-gb10
 
@@ -114,41 +189,114 @@ bash build_gb10.sh
 # Or with optional 100GbE RoCEv2 RDMA client enabled:
 ENABLE_RDMA=1 bash build_gb10.sh
 
-# Gate-1 GPU & CPU self-tests (run GPU binaries before launching the 102 GiB server):
+# Gate-1 GPU & CPU self-tests (run GPU binaries before launching the ~100 GiB server):
 ./build/test_kimi_v7_gb10_spine_quant_gpu --self-test
 ./build/test_kimi_v7_single_loop_gpu 0
+python3 src/test_kimi_v7_automaton_drafter_cpu.py
+python3 src/test_kimi_dspark_sparse_markov_cpu.py
 python3 src/test_kimi_v7_prompt_lookup_cpu.py
-python3 src/test_kimi_nozo_server_cpu.py
+python3 src/test_kimi_v7_server_cpu.py
 ```
 
-### Convert Safetensors -> `v7-store` & Launch Server
+### 4.2 Stream-Convert Safetensors -> `v7-store`
 ```bash
-# 1. Stream-convert official Kimi-K3.1-Pro safetensors into v7-store (spine/ + moe/)
+# Dry-run disk trajectory check (uses actual CLI flags of kimi_v7_stream_convert_96shards.py):
 python3 src/kimi_v7_stream_convert_96shards.py \
-  --model-dir /path/to/Kimi-K3.1-Pro \
-  --out-dir /path/to/kimi-k31-v7-store \
-  --converter ./build/kimi_v7_pack_converter
+  --reuse-dir /path/to/Kimi-K3.1-Pro-NVFP4 \
+  --index-json /path/to/Kimi-K3.1-Pro-NVFP4/model.safetensors.index.json \
+  --out-root /path/to/kimi-k31-v7-store \
+  --converter-bin ./build/kimi_v7_pack_converter \
+  --dry-run
 
-# 2. Launch local-NVMe single-GB10 server (Swap = 0 B enforced via 16 GiB floor):
+# Run full conversion (omitting --dry-run):
+python3 src/kimi_v7_stream_convert_96shards.py \
+  --reuse-dir /path/to/Kimi-K3.1-Pro-NVFP4 \
+  --index-json /path/to/Kimi-K3.1-Pro-NVFP4/model.safetensors.index.json \
+  --out-root /path/to/kimi-k31-v7-store \
+  --converter-bin ./build/kimi_v7_pack_converter
+```
+
+### 4.3 Optional: Build Static WFSA (`.kwfsa`)
+The audited live server loaded a prebuilt `.kwfsa` (`2,416,679` states, `225.2 MiB`) compiled from non-overlapping text + Python stdlib via [`src/build_kimi_wfsa_corpus.py`](src/build_kimi_wfsa_corpus.py):
+```bash
+python3 src/build_kimi_wfsa_corpus.py \
+  --tok-model /path/to/tiktoken.model \
+  --lib-path ./build/libkimi_v7_automaton_drafter.so \
+  --out ./build/kimi_v7_static.kwfsa
+```
+Pass `WFSA_PATH=./build/kimi_v7_static.kwfsa` to `run_gb10_server.sh` (and optionally `--automaton-policy-pattern "<regex>"` for Policy-DFA). If omitted, the server runs without static WFSA or Policy-DFA rules.
+
+### 4.4 Optional: Self-Distill DFlash2 (`b=16`) Drafter
+The audited 93-layer benchmarks used a self-distilled `DFlash2 (b=16)` drafter trained from **39 teacher traces collected using benchmark-keyword filtering** (`3,054` total generated tokens split across training and held-out validation anchors, `450` LoRA+head steps; SHA256 digests and post-hoc `39 × 15` overlap check confirming `0` exact matches and `max char 8-gram Jaccard = 0.0064` are recorded in [`results/gb10_v7_boot_memory_and_gate1_log.json`](results/gb10_v7_boot_memory_and_gate1_log.json)). The current [`src/collect_kimi_dflash2_traces.py`](src/collect_kimi_dflash2_traces.py) further hardens overlap filtering with full-text SHA256, substring, keyword, and 8-gram Jaccard checks against all 15 benchmark prompts (`Q01..Q10` and `H01..H05`).
+
+Prompt inputs accepted by [`src/collect_kimi_dflash2_traces.py`](src/collect_kimi_dflash2_traces.py):
+- `--en-jsonl`: JSONL file where each line has `{"text": "..."}`. A small MIT smoke-test sample (16 bilingual/code prompts disjoint from `Q01..Q10` and `H01..H05`) is bundled at [`benchmarks/sample_dflash2_prompts.jsonl`](benchmarks/sample_dflash2_prompts.jsonl).
+- `--dolly-ja` *(optional)*: JSON array of `{"instruction": "...", "input": "..."}` records (for full bilingual distillation, users can supply a third-party Japanese instruction dataset such as `databricks-dolly-15k-ja` subject to its own license).
+
+```bash
+# 1. Collect teacher traces from your running-capable local store (add --moe-rdma-host <ip> for RoCEv2):
+python3 src/collect_kimi_dflash2_traces.py \
+  --out-dir ./build/dflash2-b16-traces \
+  --store-root /path/to/kimi-k31-v7-store \
+  --tok-model /path/to/tiktoken.model \
+  --dspark-dir /path/to/official-kimi-k31-pro-dspark \
+  --build-dir ./build \
+  --en-jsonl benchmarks/sample_dflash2_prompts.jsonl \
+  --n-jp 0 --n-en 16
+
+# 2. Train & export merged DFlash2 (block_size=16) weights (requires PyTorch; run --self-test first):
+python3 src/train_kimi_dflash2_b16.py --self-test
+python3 src/train_kimi_dflash2_b16.py \
+  --base-dspark-dir /path/to/official-kimi-k31-pro-dspark \
+  --global-spine /path/to/kimi-k31-v7-store/spine/global_spine.safetensors \
+  --trace-dir ./build/dflash2-b16-traces \
+  --out-dir ./build/kimi-k31-pro-dflash2-b16 \
+  --steps 450
+```
+
+### 4.5 Optional: Build & Run Remote NVMe RoCEv2 Storage Server
+On the remote Linux NVMe host storing `/path/to/kimi-k31-v7-store` (with `libibverbs-dev`):
+```bash
+# Build RDMA storage server (omit -DKIMI_V7_ENABLE_RDMA -libverbs for TCP-only testing):
+g++ -O3 -std=c++17 -Wall -Wextra -Werror -DKIMI_V7_ENABLE_RDMA -fopenmp \
+  -Isrc src/kimi_v7_rdma_server.cpp -o build/kimi_v7_rdma_server -libverbs -lpthread
+
+# Launch storage server (adjust --dev / --gid / --host for your RoCEv2 NIC):
+ulimit -l unlimited
+./build/kimi_v7_rdma_server \
+  --store-root /path/to/kimi-k31-v7-store \
+  --host 0.0.0.0 --port 19890 --dev rocep97s0f0 --gid 3 --threads 16
+```
+
+### 4.6 Launch GB10 V7 Server (Safe Localhost Defaults)
+```bash
+# Localhost-only default (HOST=127.0.0.1, online WFSA learning OFF by default):
 STORE_ROOT=/path/to/kimi-k31-v7-store \
 TOK_MODEL=/path/to/tiktoken.model \
-DSPARK_DIR=/path/to/kimi-k31-pro-dspark \
+DSPARK_DIR=/path/to/kimi-k31-pro-dspark-or-dflash2 \
 bash run_gb10_server.sh
 
-# Optional: set MOE_RDMA_HOST=<storage-host-ip> (with ENABLE_RDMA=1 build) to stream cold MoE misses over RoCEv2.
+# Optional: set MOE_RDMA_HOST=<storage-host-ip> (with ENABLE_RDMA=1 build) for remote NVMe backing,
+# WFSA_PATH=./build/kimi_v7_static.kwfsa for static WFSA,
+# ENABLE_HIPPOCAMPUS=1 for single-user opt-in online WFSA learning,
+# HOST=0.0.0.0 only on a trusted network.
 ```
+> **Security Note**: `kimi_v7_server.py` has no built-in authentication and sets `Access-Control-Allow-Origin: *` for local WebUI convenience. Keep the default `HOST=127.0.0.1` and `ENABLE_HIPPOCAMPUS=0` unless running behind an authenticating reverse proxy or on an isolated single-user network.
 
 ---
 
 ## 5. Files
 
-- [`build_gb10.sh`](build_gb10.sh) — Builds `libkimi_v7_fast_engine.so`, `libkimi_v7_moe.so`, `libkimi_v7_tp8_loop.so`, `libkimi_v7_cpu_fastops.so`, `kimi_v7_pack_converter`, and Gate-1 GPU test binaries (`-Wall -Wextra -Werror`).
-- [`run_gb10_server.sh`](run_gb10_server.sh) — Launches the OpenAI-compatible + WebUI server (`balanced` Spine, `M=0` SQ2, `k=8`, Strict Top-1, `Swap = 0 B` guard).
-- [`src/`](src/) — Standalone C++/CUDA kernels, Python runtime, converter, and Gate-1 tests.
-- [`results/`](results/) — Verbatim sanitized JSON logs backing every number in this document.
+- [`build_gb10.sh`](build_gb10.sh) — Builds `libkimi_v7_fast_engine.so`, `libkimi_v7_moe.so`, `libkimi_v7_tp8_loop.so`, `libkimi_v7_automaton_drafter.so`, `libkimi_v7_cpu_fastops.so`, `kimi_v7_pack_converter`, and Gate-1 GPU test binaries (`-Wall -Wextra -Werror`).
+- [`run_gb10_server.sh`](run_gb10_server.sh) — Launches the OpenAI-compatible + WebUI server (`127.0.0.1` default, `balanced` Spine, `M=0` SQ2, Sparse Top-256 Markov, C++ Product Automaton, State-Adaptive MoE Routing).
+- [`src/`](src/) — Standalone C++/CUDA kernels, C++ Product Automaton, RDMA storage server, WFSA corpus compiler, converter, optional DFlash2 training scripts, and Gate-1 tests.
+- [`benchmarks/eval_v7_10q_and_heldout5q.py`](benchmarks/eval_v7_10q_and_heldout5q.py) — Exact verbatim 15-question prompts (`Q01..Q10` + `H01..H05`), isolated opt-in subprocess grader (`--allow-unsafe-code-exec`, `--grader-version v1|v2`), strict offline JSON re-grader, and live server runner.
+- [`benchmarks/sample_dflash2_prompts.jsonl`](benchmarks/sample_dflash2_prompts.jsonl) — 16 MIT zero-leak bilingual/code sample prompts for smoke-testing `src/collect_kimi_dflash2_traces.py`.
+- [`docs/`](docs/) — 4-stage architecture poster (`kimi_v7_gb10_pipeline_poster.jpg`).
+- [`results/`](results/) — Sanitized JSON logs backing the kernel, local-storage, 93-layer 10Q/4-arm/held-out, GB10 boot-memory + Gate-1 GPU tests, and WFSA/DFlash2 SHA256 provenance digests reported in this document.
 
 ---
 
 ## License
 
-Code, kernels, and scripts in this directory are licensed under the **MIT License** (see repository root [`LICENSE`](../LICENSE)). No model weights or third-party assets are included.
+The original KISNnoichigeki source code, kernels, and scripts in this directory are released under the **MIT License** (see repository root [`LICENSE`](../LICENSE)). No model weights are distributed. Users must obtain any third-party model and drafter weights separately and comply with their respective licenses, including the **NVIDIA Open Model Agreement** and the **Kimi-K3.1-Pro License**, as applicable.

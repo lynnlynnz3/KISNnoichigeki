@@ -17,7 +17,7 @@
 
 ここでは扱わないこと (Out of Scope):
   - CUDA カーネル実行 (`kimi_v7_moe_runtime.cu` / `kimi_v7_v100_spine_tp8.cu` が担当)。
-  - HTTP サーバ・OpenAI プロトコル (`kimi_nozo_server.py` が担当)。
+  - HTTP サーバ・OpenAI プロトコル (`kimi_v7_server.py` が担当)。
 """
 
 from __future__ import annotations
@@ -896,7 +896,7 @@ def run_neural_scout_and_preload(
       - 既存常駐エキスパートが既に `config.skip_if_hot_coverage_pct` 以上をカバーしている (または
         閾値を超える未常駐候補が 0 件の) 場合、Phase 1 のプリフィル出力・KV/KDA・DSpark 状態を
         そのまま再利用して即座に返却する (`reused_scout_prefill=True`, 余分な順伝播 0 回)。
-      - `skip_final_prefill=True` (`POST /v1/nozo/preload` 等の先行知識ウォーム専用):
+      - `skip_final_prefill=True` (`POST /v1/v7/preload` 等の先行知識ウォーム専用):
         Phase 1 + Phase 2 でドメイン知識エキスパートを VRAM 常駐させた後、Phase 3 本プリフィルを
         省略してそのまま返却する (呼出元が KV/KDA をクリーンリセットして実ユーザー発話を待つ)。
     """
@@ -1105,7 +1105,7 @@ def run_neural_scout_and_preload(
             )
             return last_out, last_inject_ms, last_n_chunks, report
 
-        # 最後のパスかつ `skip_final_prefill=True` (`/v1/nozo/preload` 用) なら Phase 3 再プリフィルを省略する
+        # 最後のパスかつ `skip_final_prefill=True` (`/v1/v7/preload` 用) なら Phase 3 再プリフィルを省略する
         if skip_final_prefill and (pass_idx + 1 >= int(config.passes)):
             _record_learning(collector)
             report = NeuralScoutReport(

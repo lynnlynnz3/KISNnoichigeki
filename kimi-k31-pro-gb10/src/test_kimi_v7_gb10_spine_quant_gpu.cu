@@ -25,7 +25,7 @@
 //     WMMA FP32 出力後に乗算するため、極小 E8M0 (`2^-29`) でも FP16 アンダーフローゼロ。
 //
 // ここでは扱わないこと (Out of Scope):
-//   - 本番 `kimi_v7_fast_engine.cu` への統合パッチ適用（設計書 `INTERNAL_GB10_NOZO_PATCH_DESIGN.md` に分離）。
+//   - 本番 `kimi_v7_fast_engine.cu` への統合は別モジュールで実施する。
 // ============================================================================
 
 #include "kimi_v7_gb10_spine_quant.h"

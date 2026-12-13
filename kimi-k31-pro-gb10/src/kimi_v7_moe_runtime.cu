@@ -30,7 +30,7 @@
 //              ファイルオフセット昇順でユニーク分のみ `layer_LL_h64sq4_fine.bin` から
 //              並列 `pread` 収集・コンパクト H2D 転送して Nested H64-SQ4 高精度置換加算
 //       3) `kimi_v7_moe_set_store_root` / `kimi_v7_moe_prefetch_hint`:
-//          Speculative Router / Neuron Prefetch (NEON_KIMI_NEXT_DECISION.md 3A 合意 ABI)
+//          Speculative Router / Neuron Prefetch (V7 MoE Prefetch ABI 合意 ABI)
 //          向けに、次ステップ予測エキスパート・ニューロン範囲を完全非ブロッキング
 //          (`posix_fadvise(POSIX_FADV_WILLNEED)`) で OS ページキャッシュへ先読み通知する。
 //       4) `kimi_v7_moe_forward_exact_nvfp4_arrays`:
@@ -3663,7 +3663,7 @@ extern "C" {
 void kimi_v7_moe_destroy(void* handle);
 
 // 拡張作成 ABI: ホスト側ピン留めステージング容量 (`max_batch_slots`, `max_fine_staging`) と
-// 安全空き VRAM 下限 (`min_free_mib`, 0 時は既定 Air-VL 保護フロア) を個別に制御する。
+// 安全空き VRAM 下限 (`min_free_mib`, 0 時は既定 VRAM 安全保護フロア) を個別に制御する。
 // 所有権: 返却ハンドルは呼び出し側が所有し、`kimi_v7_moe_destroy()` で必ず解放する。
 void* kimi_v7_moe_create_ex(
     int32_t gpu_idx,
@@ -3747,7 +3747,7 @@ void* kimi_v7_moe_create_ex(
     return static_cast<void*>(rt);
 }
 
-// 100% 後方互換ラッパ (既定 Fine 65,536 レコード・既定 Air-VL 安全空き VRAM フロアを使用)
+// 100% 後方互換ラッパ (既定 Fine 65,536 レコード・既定の安全空き VRAM フロアを使用)
 void* kimi_v7_moe_create(int32_t gpu_idx, int32_t max_unique_experts, int32_t io_threads) {
     return kimi_v7_moe_create_ex(
         gpu_idx, max_unique_experts, kDefaultMaxFineRecords, io_threads, 0);
@@ -3793,7 +3793,7 @@ void kimi_v7_moe_destroy(void* handle) {
     delete rt;
 }
 
-// 安全空き VRAM 下限 (`min_free_mib`) を後から更新する (0 以下で既定 Air-VL 保護フロアへ復帰)。
+// 安全空き VRAM 下限 (`min_free_mib`) を後から更新する (0 以下で既定 VRAM 安全保護フロアへ復帰)。
 // Spine 常駐後に LRU キャッシュを自動確保する構成で専用 GPU ヘッドルームを反映するために用いる。
 int32_t kimi_v7_moe_set_min_free_mib(void* handle, int32_t min_free_mib) {
     if (!handle) return -1;
@@ -4148,7 +4148,7 @@ int32_t kimi_v7_moe_start_sq2_prefetch(
     return 0;
 }
 
-// NEON_KIMI_NEXT_DECISION.md Section 3A 厳密互換 ABI:
+// V7 MoE Prefetch ABI 厳密互換 ABI:
 // 次ステップの予測エキスパート (および任意で Top-M ニューロン) を OS ページキャッシュへ
 // 完全非ブロッキング先読み通知する。範囲外 ID・NULL・未存在ファイルは無視し常に 0 を返す。
 int32_t kimi_v7_moe_prefetch_hint(

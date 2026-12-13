@@ -4747,7 +4747,7 @@ int32_t kimi_v7_engine_rollback(void* handle, int32_t target_ctx_len, int32_t ne
 }
 
 // ============================================================================
-// Adaptive Tree 検証 API (NEON_KIMI_NEXT_DECISION.md Section 3B 厳密互換・オプトイン)
+// Adaptive Tree 検証 API (V7 Adaptive Tree Verify ABI 厳密互換・オプトイン)
 //   1) `kimi_v7_engine_kda_tree_step`:
 //      分岐元内部ノード (`children_count > 1`) のみ `(S, conv1d)` を一時退避し、
 //      各単一路鎖を 1 回の GPU カーネル起動へ束ねて全ノードを厳密評価する。

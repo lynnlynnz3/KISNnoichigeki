@@ -1,0 +1,2711 @@
+{
+  "benchmark": "gb10_v76_final_winner_10q",
+  "drafter_dir": "./build/kimi-k31-pro-dflash2-b16",
+  "arms": {
+    "V76_WIN_A_PROSE_P16_CODE_K12_COLD2": {
+      "config": {
+        "name": "V76_WIN_A_PROSE_P16_CODE_K12_COLD2",
+        "prose_k": 8,
+        "prose_pool_cap": 16,
+        "code_k": 12,
+        "code_bias": 0.05,
+        "code_max_cold": 2,
+        "prefill_cold": 20,
+        "prose_margin": 2.0,
+        "prose_prob": 0.12,
+        "code_margin": 0.0,
+        "protect_first_n": 2
+      },
+      "score": "10/10",
+      "passed": 10,
+      "total": 10,
+      "total_utf8_fffd": 0,
+      "agg_decode_tok_s": 5.77,
+      "avg_decode_tok_s": 7.33,
+      "peak_decode_tok_s": 11.81,
+      "avg_ms_per_round": 848.3,
+      "avg_tau": 5.36,
+      "mem_snapshot": {
+        "mem_avail_gib": 5.06,
+        "swap_used_gib": 0.0
+      },
+      "rows": [
+        {
+          "id": "Q01_EN_France",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 12.903,
+          "wall_s": 12.903,
+          "decode_wall_s": 0.0,
+          "decode_tok_s": null,
+          "e2e_tok_s": 0.16,
+          "ms_per_round": 0.0,
+          "tau": 2.0,
+          "completion_tokens": 2,
+          "tok_after_first": 0,
+          "rounds_count": 1,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 75.3,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "Paris.",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 12.903,
+              "completion_tokens": 2,
+              "delta": "Paris.",
+              "cum_answer": "Paris.",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q02_JP_Fuji",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 19.172,
+          "wall_s": 27.958,
+          "decode_wall_s": 8.786,
+          "decode_tok_s": 6.6,
+          "e2e_tok_s": 2.5,
+          "ms_per_round": 585.7,
+          "tau": 4.38,
+          "completion_tokens": 70,
+          "tok_after_first": 58,
+          "rounds_count": 16,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 89.3,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰温度は約86℃になります。気圧が低いと沸騰温度も下がるためです。",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 19.172,
+              "completion_tokens": 12,
+              "delta": "富士山の頂上（標高約3.",
+              "cum_answer": "富士山の頂上（標高約3.",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 19.754,
+              "completion_tokens": 18,
+              "delta": "7m）では、気",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 20.318,
+              "completion_tokens": 24,
+              "delta": "圧が約0.",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 20.896,
+              "completion_tokens": 28,
+              "delta": "7hPa（",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 21.463,
+              "completion_tokens": 32,
+              "delta": "約0.7",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 21.97,
+              "completion_tokens": 34,
+              "delta": "m）",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 22.555,
+              "completion_tokens": 40,
+              "delta": "と低いため、水",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 23.126,
+              "completion_tokens": 44,
+              "delta": "の沸騰",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 23.715,
+              "completion_tokens": 48,
+              "delta": "温度は約86",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰温度は約86",
+              "finish_reason": null
+            },
+            {
+              "round": 10,
+              "elapsed_s": 24.292,
+              "completion_tokens": 52,
+              "delta": "℃になります。",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰温度は約86℃になります。",
+              "finish_reason": null
+            },
+            {
+              "round": 11,
+              "elapsed_s": 24.858,
+              "completion_tokens": 58,
+              "delta": "気圧が低い",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰温度は約86℃になります。気圧が低い",
+              "finish_reason": null
+            },
+            {
+              "round": 12,
+              "elapsed_s": 25.427,
+              "completion_tokens": 60,
+              "delta": "と沸",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰温度は約86℃になります。気圧が低いと沸",
+              "finish_reason": null
+            },
+            {
+              "round": 13,
+              "elapsed_s": 25.99,
+              "completion_tokens": 63,
+              "delta": "騰温度",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰温度は約86℃になります。気圧が低いと沸騰温度",
+              "finish_reason": null
+            },
+            {
+              "round": 14,
+              "elapsed_s": 26.565,
+              "completion_tokens": 65,
+              "delta": "も下",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰温度は約86℃になります。気圧が低いと沸騰温度も下",
+              "finish_reason": null
+            },
+            {
+              "round": 15,
+              "elapsed_s": 27.127,
+              "completion_tokens": 68,
+              "delta": "がるため",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰温度は約86℃になります。気圧が低いと沸騰温度も下がるため",
+              "finish_reason": null
+            },
+            {
+              "round": 16,
+              "elapsed_s": 27.958,
+              "completion_tokens": 70,
+              "delta": "です。",
+              "cum_answer": "富士山の頂上（標高約3.7m）では、気圧が約0.7hPa（約0.7m）と低いため、水の沸騰温度は約86℃になります。気圧が低いと沸騰温度も下がるためです。",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q03_JP_Everest_MT",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 20.878,
+          "wall_s": 25.098,
+          "decode_wall_s": 4.221,
+          "decode_tok_s": 11.14,
+          "e2e_tok_s": 2.15,
+          "ms_per_round": 603.0,
+          "tau": 6.75,
+          "completion_tokens": 54,
+          "tok_after_first": 47,
+          "rounds_count": 8,
+          "prefix_reused": 124,
+          "sq2_hit_pct": 83.8,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "エベレストの頃上（標高約8.8m）では、気圧が約0.3hPa（約0.3m）と低いため、水の沸騰温度は約70℃になります。",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 20.878,
+              "completion_tokens": 7,
+              "delta": "エベレストの頃",
+              "cum_answer": "エベレストの頃",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 21.459,
+              "completion_tokens": 15,
+              "delta": "上（標高約8.8",
+              "cum_answer": "エベレストの頃上（標高約8.8",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 22.041,
+              "completion_tokens": 25,
+              "delta": "m）では、気圧が約0",
+              "cum_answer": "エベレストの頃上（標高約8.8m）では、気圧が約0",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 22.555,
+              "completion_tokens": 26,
+              "delta": ".",
+              "cum_answer": "エベレストの頃上（標高約8.8m）では、気圧が約0.",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 23.148,
+              "completion_tokens": 33,
+              "delta": "3hPa（約0.",
+              "cum_answer": "エベレストの頃上（標高約8.8m）では、気圧が約0.3hPa（約0.",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 23.728,
+              "completion_tokens": 41,
+              "delta": "3m）と低いため、",
+              "cum_answer": "エベレストの頃上（標高約8.8m）では、気圧が約0.3hPa（約0.3m）と低いため、",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 24.256,
+              "completion_tokens": 49,
+              "delta": "水の沸騰温度は約",
+              "cum_answer": "エベレストの頃上（標高約8.8m）では、気圧が約0.3hPa（約0.3m）と低いため、水の沸騰温度は約",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 25.098,
+              "completion_tokens": 54,
+              "delta": "70℃になります。",
+              "cum_answer": "エベレストの頃上（標高約8.8m）では、気圧が約0.3hPa（約0.3m）と低いため、水の沸騰温度は約70℃になります。",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q04_JP_Sulfuric",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 11.036,
+          "wall_s": 11.036,
+          "decode_wall_s": 0.0,
+          "decode_tok_s": null,
+          "e2e_tok_s": 0.36,
+          "ms_per_round": 0.0,
+          "tau": 4.0,
+          "completion_tokens": 4,
+          "tok_after_first": 0,
+          "rounds_count": 1,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 78.6,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "H₂SO₄",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 11.036,
+              "completion_tokens": 4,
+              "delta": "H₂SO₄",
+              "cum_answer": "H₂SO₄",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q05_EN_Math_Change24",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 20.761,
+          "wall_s": 24.997,
+          "decode_wall_s": 4.235,
+          "decode_tok_s": 11.81,
+          "e2e_tok_s": 2.2,
+          "ms_per_round": 605.1,
+          "tau": 6.88,
+          "completion_tokens": 55,
+          "tok_after_first": 50,
+          "rounds_count": 8,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 81.9,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "7 apples cost 7 × $2 = $14, and 4 oranges cost 4 × $3 = $12. Total cost = $14 + $12 = $26. Change from $50 = $50 − $26 = $24.\n\n**24**",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 20.761,
+              "completion_tokens": 5,
+              "delta": "7 apples cost 7",
+              "cum_answer": "7 apples cost 7",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 21.326,
+              "completion_tokens": 12,
+              "delta": " × $2 = $14,",
+              "cum_answer": "7 apples cost 7 × $2 = $14,",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 21.912,
+              "completion_tokens": 25,
+              "delta": " and 4 oranges cost 4 × $3 = $12",
+              "cum_answer": "7 apples cost 7 × $2 = $14, and 4 oranges cost 4 × $3 = $12",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 22.494,
+              "completion_tokens": 30,
+              "delta": ". Total cost = $",
+              "cum_answer": "7 apples cost 7 × $2 = $14, and 4 oranges cost 4 × $3 = $12. Total cost = $",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 23.013,
+              "completion_tokens": 31,
+              "delta": "14",
+              "cum_answer": "7 apples cost 7 × $2 = $14, and 4 oranges cost 4 × $3 = $12. Total cost = $14",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 23.58,
+              "completion_tokens": 41,
+              "delta": " + $12 = $26. Change from $",
+              "cum_answer": "7 apples cost 7 × $2 = $14, and 4 oranges cost 4 × $3 = $12. Total cost = $14 + $12 = $26. Change from $",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 24.186,
+              "completion_tokens": 50,
+              "delta": "50 = $50 − $26 = $",
+              "cum_answer": "7 apples cost 7 × $2 = $14, and 4 oranges cost 4 × $3 = $12. Total cost = $14 + $12 = $26. Change from $50 = $50 − $26 = $",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 24.997,
+              "completion_tokens": 55,
+              "delta": "24.\n\n**24**",
+              "cum_answer": "7 apples cost 7 × $2 = $14, and 4 oranges cost 4 × $3 = $12. Total cost = $14 + $12 = $26. Change from $50 = $50 − $26 = $24.\n\n**24**",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q06_JP_Math_Train150",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 12.871,
+          "wall_s": 15.375,
+          "decode_wall_s": 2.504,
+          "decode_tok_s": 8.39,
+          "e2e_tok_s": 1.56,
+          "ms_per_round": 626.1,
+          "tau": 4.8,
+          "completion_tokens": 24,
+          "tok_after_first": 21,
+          "rounds_count": 5,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 80.6,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "計算式：60km/時 × 2.5時間 = 150km\n答え：150km",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 12.871,
+              "completion_tokens": 3,
+              "delta": "計算式",
+              "cum_answer": "計算式",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 13.45,
+              "completion_tokens": 10,
+              "delta": "：60km/時 × ",
+              "cum_answer": "計算式：60km/時 × ",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 14.011,
+              "completion_tokens": 14,
+              "delta": "2.5時間",
+              "cum_answer": "計算式：60km/時 × 2.5時間",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 14.594,
+              "completion_tokens": 22,
+              "delta": " = 150km\n答え：",
+              "cum_answer": "計算式：60km/時 × 2.5時間 = 150km\n答え：",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 15.375,
+              "completion_tokens": 24,
+              "delta": "150km",
+              "cum_answer": "計算式：60km/時 × 2.5時間 = 150km\n答え：150km",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q07_JP_Logic_No",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 18.435,
+          "wall_s": 26.246,
+          "decode_wall_s": 7.811,
+          "decode_tok_s": 5.76,
+          "e2e_tok_s": 1.83,
+          "ms_per_round": 600.8,
+          "tau": 3.43,
+          "completion_tokens": 48,
+          "tok_after_first": 45,
+          "rounds_count": 14,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 84.9,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、『XはCではない』と断定できないためです。",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 18.435,
+              "completion_tokens": 3,
+              "delta": "いいえ",
+              "cum_answer": "いいえ",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 19.009,
+              "completion_tokens": 13,
+              "delta": "。XがAでなくても、B",
+              "cum_answer": "いいえ。XがAでなくても、B",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 19.598,
+              "completion_tokens": 16,
+              "delta": "を経由",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 20.188,
+              "completion_tokens": 18,
+              "delta": "せず",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せず",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 20.763,
+              "completion_tokens": 19,
+              "delta": "C",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずC",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 21.352,
+              "completion_tokens": 20,
+              "delta": "である",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 21.923,
+              "completion_tokens": 23,
+              "delta": "場合や、",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 22.5,
+              "completion_tokens": 27,
+              "delta": "Bを経由",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 23.095,
+              "completion_tokens": 29,
+              "delta": "してC",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してC",
+              "finish_reason": null
+            },
+            {
+              "round": 10,
+              "elapsed_s": 23.696,
+              "completion_tokens": 32,
+              "delta": "でない場合",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合",
+              "finish_reason": null
+            },
+            {
+              "round": 11,
+              "elapsed_s": 24.252,
+              "completion_tokens": 34,
+              "delta": "があり、",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、",
+              "finish_reason": null
+            },
+            {
+              "round": 12,
+              "elapsed_s": 24.843,
+              "completion_tokens": 41,
+              "delta": "『XはCではない』",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、『XはCではない』",
+              "finish_reason": null
+            },
+            {
+              "round": 13,
+              "elapsed_s": 25.446,
+              "completion_tokens": 45,
+              "delta": "と断定できない",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、『XはCではない』と断定できない",
+              "finish_reason": null
+            },
+            {
+              "round": 14,
+              "elapsed_s": 26.246,
+              "completion_tokens": 48,
+              "delta": "ためです。",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、『XはCではない』と断定できないためです。",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q08_JP_Tech_Shor",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 14.871,
+          "wall_s": 33.726,
+          "decode_wall_s": 18.855,
+          "decode_tok_s": 5.78,
+          "e2e_tok_s": 3.32,
+          "ms_per_round": 589.2,
+          "tau": 3.39,
+          "completion_tokens": 112,
+          "tok_after_first": 109,
+          "rounds_count": 33,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 92.9,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から約数を導くことで、大きな数の因数分解を高速に行えます。",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 14.871,
+              "completion_tokens": 3,
+              "delta": "ショア",
+              "cum_answer": "ショア",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 15.388,
+              "completion_tokens": 9,
+              "delta": "のアルゴリズム",
+              "cum_answer": "ショアのアルゴリズム",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 15.965,
+              "completion_tokens": 16,
+              "delta": "は、因数分解を「",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 16.543,
+              "completion_tokens": 19,
+              "delta": "周期を見",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 17.126,
+              "completion_tokens": 26,
+              "delta": "つける問題」に変換",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 17.702,
+              "completion_tokens": 30,
+              "delta": "し、量子フ",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フ",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 18.29,
+              "completion_tokens": 35,
+              "delta": "ロー変換で",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 18.836,
+              "completion_tokens": 38,
+              "delta": "周期を高速",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 19.437,
+              "completion_tokens": 44,
+              "delta": "に求めます。量子",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子",
+              "finish_reason": null
+            },
+            {
+              "round": 10,
+              "elapsed_s": 20.029,
+              "completion_tokens": 53,
+              "delta": "の重ね合わせと干",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干",
+              "finish_reason": null
+            },
+            {
+              "round": 11,
+              "elapsed_s": 20.626,
+              "completion_tokens": 57,
+              "delta": "渉を使って",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って",
+              "finish_reason": null
+            },
+            {
+              "round": 12,
+              "elapsed_s": 21.202,
+              "completion_tokens": 59,
+              "delta": "周期を",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を",
+              "finish_reason": null
+            },
+            {
+              "round": 13,
+              "elapsed_s": 22.214,
+              "completion_tokens": 62,
+              "delta": "効率的に",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に",
+              "finish_reason": null
+            },
+            {
+              "round": 14,
+              "elapsed_s": 22.995,
+              "completion_tokens": 66,
+              "delta": "取り出し",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し",
+              "finish_reason": null
+            },
+            {
+              "round": 15,
+              "elapsed_s": 23.566,
+              "completion_tokens": 68,
+              "delta": "、古典",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典",
+              "finish_reason": null
+            },
+            {
+              "round": 16,
+              "elapsed_s": 24.13,
+              "completion_tokens": 71,
+              "delta": "計算では",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では",
+              "finish_reason": null
+            },
+            {
+              "round": 17,
+              "elapsed_s": 24.713,
+              "completion_tokens": 75,
+              "delta": "困難な",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な",
+              "finish_reason": null
+            },
+            {
+              "round": 18,
+              "elapsed_s": 25.274,
+              "completion_tokens": 77,
+              "delta": "処理を",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を",
+              "finish_reason": null
+            },
+            {
+              "round": 19,
+              "elapsed_s": 25.835,
+              "completion_tokens": 79,
+              "delta": "量子で",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で",
+              "finish_reason": null
+            },
+            {
+              "round": 20,
+              "elapsed_s": 26.426,
+              "completion_tokens": 80,
+              "delta": "短",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短",
+              "finish_reason": null
+            },
+            {
+              "round": 21,
+              "elapsed_s": 27.381,
+              "completion_tokens": 84,
+              "delta": "縮します。",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。",
+              "finish_reason": null
+            },
+            {
+              "round": 22,
+              "elapsed_s": 27.957,
+              "completion_tokens": 86,
+              "delta": "得られた",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた",
+              "finish_reason": null
+            },
+            {
+              "round": 23,
+              "elapsed_s": 28.539,
+              "completion_tokens": 88,
+              "delta": "周期から",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から",
+              "finish_reason": null
+            },
+            {
+              "round": 24,
+              "elapsed_s": 29.117,
+              "completion_tokens": 91,
+              "delta": "約数を",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から約数を",
+              "finish_reason": null
+            },
+            {
+              "round": 25,
+              "elapsed_s": 30.056,
+              "completion_tokens": 96,
+              "delta": "導くことで",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から約数を導くことで",
+              "finish_reason": null
+            },
+            {
+              "round": 26,
+              "elapsed_s": 30.631,
+              "completion_tokens": 98,
+              "delta": "、大",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から約数を導くことで、大",
+              "finish_reason": null
+            },
+            {
+              "round": 27,
+              "elapsed_s": 31.226,
+              "completion_tokens": 101,
+              "delta": "きな数",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から約数を導くことで、大きな数",
+              "finish_reason": null
+            },
+            {
+              "round": 28,
+              "elapsed_s": 31.808,
+              "completion_tokens": 107,
+              "delta": "の因数分解を高速",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から約数を導くことで、大きな数の因数分解を高速",
+              "finish_reason": null
+            },
+            {
+              "round": 29,
+              "elapsed_s": 32.329,
+              "completion_tokens": 108,
+              "delta": "に",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から約数を導くことで、大きな数の因数分解を高速に",
+              "finish_reason": null
+            },
+            {
+              "round": 30,
+              "elapsed_s": 32.908,
+              "completion_tokens": 109,
+              "delta": "行",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から約数を導くことで、大きな数の因数分解を高速に行",
+              "finish_reason": null
+            },
+            {
+              "round": 31,
+              "elapsed_s": 33.726,
+              "completion_tokens": 112,
+              "delta": "えます。",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を見つける問題」に変換し、量子フロー変換で周期を高速に求めます。量子の重ね合わせと干渉を使って周期を効率的に取り出し、古典計算では困難な処理を量子で短縮します。得られた周期から約数を導くことで、大きな数の因数分解を高速に行えます。",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q09_Py_BinarySearch",
+          "passed": true,
+          "note": "exec 7/7 PASS",
+          "ttft_s": 18.291,
+          "wall_s": 47.687,
+          "decode_wall_s": 29.395,
+          "decode_tok_s": 5.41,
+          "e2e_tok_s": 3.36,
+          "ms_per_round": 1175.8,
+          "tau": 6.15,
+          "completion_tokens": 160,
+          "tok_after_first": 159,
+          "rounds_count": 26,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 91.1,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "length",
+          "utf8_fffd_count": 0,
+          "answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct code. I must inspect previous invalid syntax: `while low <= high:` invalid, `mid = (low + high) // 2` invalid etc. I should output only valid Python code.",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 18.291,
+              "completion_tokens": 1,
+              "delta": "```",
+              "cum_answer": "```",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 20.226,
+              "completion_tokens": 17,
+              "delta": "python\ndef binary_search(nums: list[int], target: int) -> int",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 22.226,
+              "completion_tokens": 27,
+              "delta": ":\n    low, high = 0, len",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 24.443,
+              "completion_tokens": 39,
+              "delta": "(nums) - 1\n    while low <= high:\n",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 26.436,
+              "completion_tokens": 46,
+              "delta": "        mid = (low + high",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 28.523,
+              "completion_tokens": 56,
+              "delta": ") // 2\n        if nums[mid]",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid]",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 30.61,
+              "completion_tokens": 62,
+              "delta": " == target:\n            return mid",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 32.617,
+              "completion_tokens": 72,
+              "delta": "\n        elif nums[mid] < target:\n           ",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n           ",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 34.689,
+              "completion_tokens": 81,
+              "delta": " low = mid + 1\n        else",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else",
+              "finish_reason": null
+            },
+            {
+              "round": 10,
+              "elapsed_s": 36.673,
+              "completion_tokens": 91,
+              "delta": ":\n            high = mid - 1\n   ",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n   ",
+              "finish_reason": null
+            },
+            {
+              "round": 11,
+              "elapsed_s": 38.635,
+              "completion_tokens": 96,
+              "delta": " return -1\n```\n\n",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\n",
+              "finish_reason": null
+            },
+            {
+              "round": 12,
+              "elapsed_s": 39.239,
+              "completion_tokens": 102,
+              "delta": "I need respond code only valid",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid",
+              "finish_reason": null
+            },
+            {
+              "round": 13,
+              "elapsed_s": 39.819,
+              "completion_tokens": 106,
+              "delta": " Python. I need",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need",
+              "finish_reason": null
+            },
+            {
+              "round": 14,
+              "elapsed_s": 40.403,
+              "completion_tokens": 108,
+              "delta": " fix syntax",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax",
+              "finish_reason": null
+            },
+            {
+              "round": 15,
+              "elapsed_s": 40.993,
+              "completion_tokens": 111,
+              "delta": " invalid? User",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User",
+              "finish_reason": null
+            },
+            {
+              "round": 16,
+              "elapsed_s": 41.593,
+              "completion_tokens": 113,
+              "delta": " wants function",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function",
+              "finish_reason": null
+            },
+            {
+              "round": 17,
+              "elapsed_s": 42.166,
+              "completion_tokens": 118,
+              "delta": " binary search. I need",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need",
+              "finish_reason": null
+            },
+            {
+              "round": 18,
+              "elapsed_s": 42.734,
+              "completion_tokens": 120,
+              "delta": " produce correct",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct",
+              "finish_reason": null
+            },
+            {
+              "round": 19,
+              "elapsed_s": 43.309,
+              "completion_tokens": 125,
+              "delta": " code. I must inspect",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct code. I must inspect",
+              "finish_reason": null
+            },
+            {
+              "round": 20,
+              "elapsed_s": 43.884,
+              "completion_tokens": 127,
+              "delta": " previous invalid",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct code. I must inspect previous invalid",
+              "finish_reason": null
+            },
+            {
+              "round": 21,
+              "elapsed_s": 44.454,
+              "completion_tokens": 131,
+              "delta": " syntax: `while",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct code. I must inspect previous invalid syntax: `while",
+              "finish_reason": null
+            },
+            {
+              "round": 22,
+              "elapsed_s": 45.042,
+              "completion_tokens": 137,
+              "delta": " low <= high:` invalid,",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct code. I must inspect previous invalid syntax: `while low <= high:` invalid,",
+              "finish_reason": null
+            },
+            {
+              "round": 23,
+              "elapsed_s": 45.643,
+              "completion_tokens": 140,
+              "delta": " `mid =",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct code. I must inspect previous invalid syntax: `while low <= high:` invalid, `mid =",
+              "finish_reason": null
+            },
+            {
+              "round": 24,
+              "elapsed_s": 46.25,
+              "completion_tokens": 149,
+              "delta": " (low + high) // 2`",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct code. I must inspect previous invalid syntax: `while low <= high:` invalid, `mid = (low + high) // 2`",
+              "finish_reason": null
+            },
+            {
+              "round": 25,
+              "elapsed_s": 46.846,
+              "completion_tokens": 154,
+              "delta": " invalid etc. I should",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct code. I must inspect previous invalid syntax: `while low <= high:` invalid, `mid = (low + high) // 2` invalid etc. I should",
+              "finish_reason": null
+            },
+            {
+              "round": 26,
+              "elapsed_s": 47.687,
+              "completion_tokens": 160,
+              "delta": " output only valid Python code.",
+              "cum_answer": "```python\ndef binary_search(nums: list[int], target: int) -> int:\n    low, high = 0, len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n```\n\nI need respond code only valid Python. I need fix syntax invalid? User wants function binary search. I need produce correct code. I must inspect previous invalid syntax: `while low <= high:` invalid, `mid = (low + high) // 2` invalid etc. I should output only valid Python code.",
+              "finish_reason": "length"
+            }
+          ]
+        },
+        {
+          "id": "Q10_Py_FetchRecords",
+          "passed": true,
+          "note": "ast+exec PASS (timeout=30, retries OK)",
+          "ttft_s": 41.953,
+          "wall_s": 67.963,
+          "decode_wall_s": 26.009,
+          "decode_tok_s": 3.77,
+          "e2e_tok_s": 1.46,
+          "ms_per_round": 2000.7,
+          "tau": 7.07,
+          "completion_tokens": 99,
+          "tok_after_first": 98,
+          "rounds_count": 14,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 82.5,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(re_retry_limit := retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries')\n```",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 41.953,
+              "completion_tokens": 1,
+              "delta": "```",
+              "cum_answer": "```",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 43.896,
+              "completion_tokens": 9,
+              "delta": "python\ndef fetch_records(endpoint: str",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 45.956,
+              "completion_tokens": 21,
+              "delta": ", batch_size: int = 64, timeout: int",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 47.219,
+              "completion_tokens": 23,
+              "delta": " = ",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = ",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 49.335,
+              "completion_tokens": 34,
+              "delta": "30, retry_limit: int = 3) ->",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) ->",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 51.386,
+              "completion_tokens": 42,
+              "delta": " list:\n  results = []\n  for",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 53.375,
+              "completion_tokens": 46,
+              "delta": " attempt in range(re",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(re",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 55.493,
+              "completion_tokens": 48,
+              "delta": "_retry_limit",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(re_retry_limit",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 57.587,
+              "completion_tokens": 51,
+              "delta": " := retry_limit",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(re_retry_limit := retry_limit",
+              "finish_reason": null
+            },
+            {
+              "round": 10,
+              "elapsed_s": 59.595,
+              "completion_tokens": 66,
+              "delta": "):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(re_retry_limit := retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=",
+              "finish_reason": null
+            },
+            {
+              "round": 11,
+              "elapsed_s": 61.597,
+              "completion_tokens": 68,
+              "delta": "timeout)\n",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(re_retry_limit := retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n",
+              "finish_reason": null
+            },
+            {
+              "round": 12,
+              "elapsed_s": 63.682,
+              "completion_tokens": 82,
+              "delta": "    if response.status == 200:\n      results.extend(response.items)\n",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(re_retry_limit := retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n",
+              "finish_reason": null
+            },
+            {
+              "round": 13,
+              "elapsed_s": 65.735,
+              "completion_tokens": 97,
+              "delta": "      return results\n  raise RuntimeError('Failed to fetch records after retries",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(re_retry_limit := retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries",
+              "finish_reason": null
+            },
+            {
+              "round": 14,
+              "elapsed_s": 67.962,
+              "completion_tokens": 99,
+              "delta": "')\n```",
+              "cum_answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(re_retry_limit := retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries')\n```",
+              "finish_reason": "stop"
+            }
+          ]
+        }
+      ]
+    },
+    "V76_WIN_B_PROSE_P14_CW22_CODE_K12_COLD2": {
+      "config": {
+        "name": "V76_WIN_B_PROSE_P14_CW22_CODE_K12_COLD2",
+        "prose_k": 8,
+        "prose_pool_cap": 14,
+        "code_k": 12,
+        "code_bias": 0.05,
+        "code_max_cold": 2,
+        "prefill_cold": 20,
+        "prose_margin": 2.2,
+        "prose_prob": 0.1,
+        "code_margin": 0.0,
+        "protect_first_n": 2
+      },
+      "score": "9/10",
+      "passed": 9,
+      "total": 10,
+      "total_utf8_fffd": 0,
+      "agg_decode_tok_s": 6.01,
+      "avg_decode_tok_s": 7.66,
+      "peak_decode_tok_s": 11.15,
+      "avg_ms_per_round": 754.9,
+      "avg_tau": 5.19,
+      "mem_snapshot": {
+        "mem_avail_gib": 5.15,
+        "swap_used_gib": 0.0
+      },
+      "rows": [
+        {
+          "id": "Q01_EN_France",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 8.514,
+          "wall_s": 8.514,
+          "decode_wall_s": 0.0,
+          "decode_tok_s": null,
+          "e2e_tok_s": 0.23,
+          "ms_per_round": 0.0,
+          "tau": 2.0,
+          "completion_tokens": 2,
+          "tok_after_first": 0,
+          "rounds_count": 1,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 75.3,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "Paris.",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 8.514,
+              "completion_tokens": 2,
+              "delta": "Paris.",
+              "cum_answer": "Paris.",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q02_JP_Fuji",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 13.128,
+          "wall_s": 17.81,
+          "decode_wall_s": 4.682,
+          "decode_tok_s": 8.76,
+          "e2e_tok_s": 2.98,
+          "ms_per_round": 585.2,
+          "tau": 5.89,
+          "completion_tokens": 53,
+          "tok_after_first": 41,
+          "rounds_count": 9,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 83.8,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "富士山の頂上（標高約3.5m）で水が沸騰する温度はおよそ**86℃**です。気圧が低いため、水の沸騰温度が下がるからです。",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 13.128,
+              "completion_tokens": 12,
+              "delta": "富士山の頂上（標高約3.",
+              "cum_answer": "富士山の頂上（標高約3.",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 13.695,
+              "completion_tokens": 13,
+              "delta": "5",
+              "cum_answer": "富士山の頂上（標高約3.5",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 14.266,
+              "completion_tokens": 24,
+              "delta": "m）で水が沸騰する温度は",
+              "cum_answer": "富士山の頂上（標高約3.5m）で水が沸騰する温度は",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 14.755,
+              "completion_tokens": 26,
+              "delta": "およそ",
+              "cum_answer": "富士山の頂上（標高約3.5m）で水が沸騰する温度はおよそ",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 15.312,
+              "completion_tokens": 28,
+              "delta": "**86",
+              "cum_answer": "富士山の頂上（標高約3.5m）で水が沸騰する温度はおよそ**86",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 15.892,
+              "completion_tokens": 33,
+              "delta": "℃**です。気",
+              "cum_answer": "富士山の頂上（標高約3.5m）で水が沸騰する温度はおよそ**86℃**です。気",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 16.456,
+              "completion_tokens": 45,
+              "delta": "圧が低いため、水の沸騰",
+              "cum_answer": "富士山の頂上（標高約3.5m）で水が沸騰する温度はおよそ**86℃**です。気圧が低いため、水の沸騰",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 17.026,
+              "completion_tokens": 50,
+              "delta": "温度が下がる",
+              "cum_answer": "富士山の頂上（標高約3.5m）で水が沸騰する温度はおよそ**86℃**です。気圧が低いため、水の沸騰温度が下がる",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 17.81,
+              "completion_tokens": 53,
+              "delta": "からです。",
+              "cum_answer": "富士山の頂上（標高約3.5m）で水が沸騰する温度はおよそ**86℃**です。気圧が低いため、水の沸騰温度が下がるからです。",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q03_JP_Everest_MT",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 13.631,
+          "wall_s": 16.142,
+          "decode_wall_s": 2.511,
+          "decode_tok_s": 11.15,
+          "e2e_tok_s": 2.11,
+          "ms_per_round": 627.6,
+          "tau": 6.8,
+          "completion_tokens": 34,
+          "tok_after_first": 28,
+          "rounds_count": 5,
+          "prefix_reused": 107,
+          "sq2_hit_pct": 79.4,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "エベレストの頁上（標高約8.8m）で水が沸騰する温度はおよそ**70℃**です。",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 13.631,
+              "completion_tokens": 6,
+              "delta": "エベレストの",
+              "cum_answer": "エベレストの",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 14.211,
+              "completion_tokens": 15,
+              "delta": "頁上（標高約8.8",
+              "cum_answer": "エベレストの頁上（標高約8.8",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 14.782,
+              "completion_tokens": 19,
+              "delta": "m）で水",
+              "cum_answer": "エベレストの頁上（標高約8.8m）で水",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 15.305,
+              "completion_tokens": 29,
+              "delta": "が沸騰する温度はおよそ**",
+              "cum_answer": "エベレストの頁上（標高約8.8m）で水が沸騰する温度はおよそ**",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 16.142,
+              "completion_tokens": 34,
+              "delta": "70℃**です。",
+              "cum_answer": "エベレストの頁上（標高約8.8m）で水が沸騰する温度はおよそ**70℃**です。",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q04_JP_Sulfuric",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 7.289,
+          "wall_s": 7.289,
+          "decode_wall_s": 0.0,
+          "decode_tok_s": null,
+          "e2e_tok_s": 0.55,
+          "ms_per_round": 0.0,
+          "tau": 4.0,
+          "completion_tokens": 4,
+          "tok_after_first": 0,
+          "rounds_count": 1,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 78.0,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "H₂SO₄",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 7.289,
+              "completion_tokens": 4,
+              "delta": "H₂SO₄",
+              "cum_answer": "H₂SO₄",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q05_EN_Math_Change24",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 17.586,
+          "wall_s": 22.252,
+          "decode_wall_s": 4.666,
+          "decode_tok_s": 9.64,
+          "e2e_tok_s": 2.11,
+          "ms_per_round": 583.3,
+          "tau": 5.22,
+          "completion_tokens": 47,
+          "tok_after_first": 45,
+          "rounds_count": 9,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 81.7,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "7 apples × $2 = $14\n4 oranges × $3 = $12\nTotal = $14 + $12 = $26\nChange = $50 − $26 = $24\n\nFinal number: **$24**",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 17.586,
+              "completion_tokens": 2,
+              "delta": "7 apples",
+              "cum_answer": "7 apples",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 18.127,
+              "completion_tokens": 8,
+              "delta": " × $2 = $14",
+              "cum_answer": "7 apples × $2 = $14",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 18.698,
+              "completion_tokens": 17,
+              "delta": "\n4 oranges × $3 = $12",
+              "cum_answer": "7 apples × $2 = $14\n4 oranges × $3 = $12",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 19.257,
+              "completion_tokens": 21,
+              "delta": "\nTotal = $",
+              "cum_answer": "7 apples × $2 = $14\n4 oranges × $3 = $12\nTotal = $",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 19.725,
+              "completion_tokens": 22,
+              "delta": "14",
+              "cum_answer": "7 apples × $2 = $14\n4 oranges × $3 = $12\nTotal = $14",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 20.292,
+              "completion_tokens": 30,
+              "delta": " + $12 = $26\nChange",
+              "cum_answer": "7 apples × $2 = $14\n4 oranges × $3 = $12\nTotal = $14 + $12 = $26\nChange",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 20.877,
+              "completion_tokens": 39,
+              "delta": " = $50 − $26 = $24",
+              "cum_answer": "7 apples × $2 = $14\n4 oranges × $3 = $12\nTotal = $14 + $12 = $26\nChange = $50 − $26 = $24",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 21.459,
+              "completion_tokens": 40,
+              "delta": "\n\n",
+              "cum_answer": "7 apples × $2 = $14\n4 oranges × $3 = $12\nTotal = $14 + $12 = $26\nChange = $50 − $26 = $24\n\n",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 22.252,
+              "completion_tokens": 47,
+              "delta": "Final number: **$24**",
+              "cum_answer": "7 apples × $2 = $14\n4 oranges × $3 = $12\nTotal = $14 + $12 = $26\nChange = $50 − $26 = $24\n\nFinal number: **$24**",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q06_JP_Math_Train150",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 13.092,
+          "wall_s": 15.561,
+          "decode_wall_s": 2.47,
+          "decode_tok_s": 8.1,
+          "e2e_tok_s": 1.54,
+          "ms_per_round": 617.4,
+          "tau": 4.8,
+          "completion_tokens": 24,
+          "tok_after_first": 20,
+          "rounds_count": 5,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 79.7,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "計算式：60km/時 × 2.5時間 = 150km\n答え：150km",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 13.092,
+              "completion_tokens": 4,
+              "delta": "計算式：",
+              "cum_answer": "計算式：",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 13.647,
+              "completion_tokens": 10,
+              "delta": "60km/時 × ",
+              "cum_answer": "計算式：60km/時 × ",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 14.212,
+              "completion_tokens": 13,
+              "delta": "2.5",
+              "cum_answer": "計算式：60km/時 × 2.5",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 14.761,
+              "completion_tokens": 20,
+              "delta": "時間 = 150km\n答",
+              "cum_answer": "計算式：60km/時 × 2.5時間 = 150km\n答",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 15.561,
+              "completion_tokens": 24,
+              "delta": "え：150km",
+              "cum_answer": "計算式：60km/時 × 2.5時間 = 150km\n答え：150km",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q07_JP_Logic_No",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 18.158,
+          "wall_s": 23.43,
+          "decode_wall_s": 5.272,
+          "decode_tok_s": 7.97,
+          "e2e_tok_s": 2.05,
+          "ms_per_round": 585.8,
+          "tau": 4.8,
+          "completion_tokens": 48,
+          "tok_after_first": 42,
+          "rounds_count": 10,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 80.9,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、必ずしもCでないとは限らないためです。",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 18.158,
+              "completion_tokens": 6,
+              "delta": "いいえ。Xが",
+              "cum_answer": "いいえ。Xが",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 18.73,
+              "completion_tokens": 16,
+              "delta": "Aでなくても、Bを経由",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 19.274,
+              "completion_tokens": 19,
+              "delta": "せずC",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずC",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 19.828,
+              "completion_tokens": 27,
+              "delta": "である場合や、Bを経由",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 20.388,
+              "completion_tokens": 31,
+              "delta": "してCでない",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 20.983,
+              "completion_tokens": 34,
+              "delta": "場合があり、",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 21.549,
+              "completion_tokens": 38,
+              "delta": "必ずしも",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、必ずしも",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 22.108,
+              "completion_tokens": 41,
+              "delta": "Cでない",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、必ずしもCでない",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 22.651,
+              "completion_tokens": 45,
+              "delta": "とは限らない",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、必ずしもCでないとは限らない",
+              "finish_reason": null
+            },
+            {
+              "round": 10,
+              "elapsed_s": 23.43,
+              "completion_tokens": 48,
+              "delta": "ためです。",
+              "cum_answer": "いいえ。XがAでなくても、Bを経由せずCである場合や、Bを経由してCでない場合があり、必ずしもCでないとは限らないためです。",
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "Q08_JP_Tech_Shor",
+          "passed": true,
+          "note": "ok",
+          "ttft_s": 14.84,
+          "wall_s": 39.113,
+          "decode_wall_s": 24.273,
+          "decode_tok_s": 5.19,
+          "e2e_tok_s": 3.58,
+          "ms_per_round": 564.5,
+          "tau": 3.18,
+          "completion_tokens": 140,
+          "tok_after_first": 126,
+          "rounds_count": 44,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 93.9,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "length",
+          "utf8_fffd_count": 0,
+          "answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を使って因数を取り出せるため、結果的に高速な因数分解につな",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 14.84,
+              "completion_tokens": 14,
+              "delta": "ショアのアルゴリズムは、因数分解",
+              "cum_answer": "ショアのアルゴリズムは、因数分解",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 15.333,
+              "completion_tokens": 15,
+              "delta": "を",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 15.885,
+              "completion_tokens": 18,
+              "delta": "「周期を",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 16.441,
+              "completion_tokens": 21,
+              "delta": "求める問題",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 16.99,
+              "completion_tokens": 22,
+              "delta": "（",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 17.543,
+              "completion_tokens": 23,
+              "delta": "位数",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 18.083,
+              "completion_tokens": 27,
+              "delta": "決定）に",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 18.648,
+              "completion_tokens": 36,
+              "delta": "帰着させ、量子もつれ",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれ",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 19.208,
+              "completion_tokens": 39,
+              "delta": "と量子フ",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フ",
+              "finish_reason": null
+            },
+            {
+              "round": 10,
+              "elapsed_s": 19.77,
+              "completion_tokens": 45,
+              "delta": "ーリエ変換を用",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用",
+              "finish_reason": null
+            },
+            {
+              "round": 11,
+              "elapsed_s": 20.322,
+              "completion_tokens": 49,
+              "delta": "いてその周期を",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を",
+              "finish_reason": null
+            },
+            {
+              "round": 12,
+              "elapsed_s": 20.88,
+              "completion_tokens": 51,
+              "delta": "高速に",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に",
+              "finish_reason": null
+            },
+            {
+              "round": 13,
+              "elapsed_s": 21.436,
+              "completion_tokens": 53,
+              "delta": "求め",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求め",
+              "finish_reason": null
+            },
+            {
+              "round": 14,
+              "elapsed_s": 22.013,
+              "completion_tokens": 56,
+              "delta": "ます。古典",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典",
+              "finish_reason": null
+            },
+            {
+              "round": 15,
+              "elapsed_s": 22.558,
+              "completion_tokens": 57,
+              "delta": "的",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的",
+              "finish_reason": null
+            },
+            {
+              "round": 16,
+              "elapsed_s": 23.114,
+              "completion_tokens": 60,
+              "delta": "な計算",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算",
+              "finish_reason": null
+            },
+            {
+              "round": 17,
+              "elapsed_s": 23.673,
+              "completion_tokens": 61,
+              "delta": "では",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では",
+              "finish_reason": null
+            },
+            {
+              "round": 18,
+              "elapsed_s": 24.249,
+              "completion_tokens": 68,
+              "delta": "困難な周期探索を",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を",
+              "finish_reason": null
+            },
+            {
+              "round": 19,
+              "elapsed_s": 24.807,
+              "completion_tokens": 71,
+              "delta": "、量子の",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の",
+              "finish_reason": null
+            },
+            {
+              "round": 20,
+              "elapsed_s": 25.38,
+              "completion_tokens": 80,
+              "delta": "重ね合わせと干渉",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉",
+              "finish_reason": null
+            },
+            {
+              "round": 21,
+              "elapsed_s": 25.941,
+              "completion_tokens": 83,
+              "delta": "を利用して",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して",
+              "finish_reason": null
+            },
+            {
+              "round": 22,
+              "elapsed_s": 26.483,
+              "completion_tokens": 84,
+              "delta": "効",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効",
+              "finish_reason": null
+            },
+            {
+              "round": 23,
+              "elapsed_s": 27.042,
+              "completion_tokens": 87,
+              "delta": "率的に行",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行",
+              "finish_reason": null
+            },
+            {
+              "round": 24,
+              "elapsed_s": 27.6,
+              "completion_tokens": 88,
+              "delta": "える",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行える",
+              "finish_reason": null
+            },
+            {
+              "round": 25,
+              "elapsed_s": 28.169,
+              "completion_tokens": 92,
+              "delta": "ことが核心です。",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。",
+              "finish_reason": null
+            },
+            {
+              "round": 26,
+              "elapsed_s": 28.738,
+              "completion_tokens": 94,
+              "delta": "得られた",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた",
+              "finish_reason": null
+            },
+            {
+              "round": 27,
+              "elapsed_s": 29.285,
+              "completion_tokens": 98,
+              "delta": "周期から偶数",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数",
+              "finish_reason": null
+            },
+            {
+              "round": 28,
+              "elapsed_s": 29.84,
+              "completion_tokens": 100,
+              "delta": "の",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の",
+              "finish_reason": null
+            },
+            {
+              "round": 29,
+              "elapsed_s": 30.394,
+              "completion_tokens": 103,
+              "delta": "則を持",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持",
+              "finish_reason": null
+            },
+            {
+              "round": 30,
+              "elapsed_s": 30.954,
+              "completion_tokens": 107,
+              "delta": "つ約数を",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を",
+              "finish_reason": null
+            },
+            {
+              "round": 31,
+              "elapsed_s": 31.516,
+              "completion_tokens": 109,
+              "delta": "見つ",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つ",
+              "finish_reason": null
+            },
+            {
+              "round": 32,
+              "elapsed_s": 32.09,
+              "completion_tokens": 112,
+              "delta": "ければ、",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、",
+              "finish_reason": null
+            },
+            {
+              "round": 33,
+              "elapsed_s": 32.655,
+              "completion_tokens": 113,
+              "delta": "試",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試",
+              "finish_reason": null
+            },
+            {
+              "round": 34,
+              "elapsed_s": 33.213,
+              "completion_tokens": 114,
+              "delta": "行",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行",
+              "finish_reason": null
+            },
+            {
+              "round": 35,
+              "elapsed_s": 33.774,
+              "completion_tokens": 115,
+              "delta": "の",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の",
+              "finish_reason": null
+            },
+            {
+              "round": 36,
+              "elapsed_s": 34.34,
+              "completion_tokens": 118,
+              "delta": "則を",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を",
+              "finish_reason": null
+            },
+            {
+              "round": 37,
+              "elapsed_s": 34.898,
+              "completion_tokens": 121,
+              "delta": "使って因",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を使って因",
+              "finish_reason": null
+            },
+            {
+              "round": 38,
+              "elapsed_s": 35.452,
+              "completion_tokens": 124,
+              "delta": "数を取",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を使って因数を取",
+              "finish_reason": null
+            },
+            {
+              "round": 39,
+              "elapsed_s": 36.009,
+              "completion_tokens": 126,
+              "delta": "り出",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を使って因数を取り出",
+              "finish_reason": null
+            },
+            {
+              "round": 40,
+              "elapsed_s": 36.568,
+              "completion_tokens": 130,
+              "delta": "せるため、",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を使って因数を取り出せるため、",
+              "finish_reason": null
+            },
+            {
+              "round": 41,
+              "elapsed_s": 37.155,
+              "completion_tokens": 131,
+              "delta": "結果",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を使って因数を取り出せるため、結果",
+              "finish_reason": null
+            },
+            {
+              "round": 42,
+              "elapsed_s": 37.724,
+              "completion_tokens": 134,
+              "delta": "的に高速",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を使って因数を取り出せるため、結果的に高速",
+              "finish_reason": null
+            },
+            {
+              "round": 43,
+              "elapsed_s": 38.311,
+              "completion_tokens": 138,
+              "delta": "な因数分解",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を使って因数を取り出せるため、結果的に高速な因数分解",
+              "finish_reason": null
+            },
+            {
+              "round": 44,
+              "elapsed_s": 39.113,
+              "completion_tokens": 140,
+              "delta": "につな",
+              "cum_answer": "ショアのアルゴリズムは、因数分解を「周期を求める問題（位数決定）に帰着させ、量子もつれと量子フーリエ変換を用いてその周期を高速に求めます。古典的な計算では困難な周期探索を、量子の重ね合わせと干渉を利用して効率的に行えることが核心です。得られた周期から偶数の則を持つ約数を見つければ、試行の則を使って因数を取り出せるため、結果的に高速な因数分解につな",
+              "finish_reason": "length"
+            }
+          ]
+        },
+        {
+          "id": "Q09_Py_BinarySearch",
+          "passed": false,
+          "note": "exec error: SyntaxError: invalid syntax (<unknown>, line 1)",
+          "ttft_s": 16.803,
+          "wall_s": 41.519,
+          "decode_wall_s": 24.717,
+          "decode_tok_s": 6.43,
+          "e2e_tok_s": 3.85,
+          "ms_per_round": 561.7,
+          "tau": 3.56,
+          "completion_tokens": 160,
+          "tok_after_first": 159,
+          "rounds_count": 45,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 93.2,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "length",
+          "utf8_fffd_count": 0,
+          "answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid = (low + high?).... Use mid = (low + high //?...) //?... //",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 16.803,
+              "completion_tokens": 1,
+              "delta": "I",
+              "cum_answer": "I",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 17.331,
+              "completion_tokens": 3,
+              "delta": " need to",
+              "cum_answer": "I need to",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 17.878,
+              "completion_tokens": 6,
+              "delta": " produce code only",
+              "cum_answer": "I need to produce code only",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 18.436,
+              "completion_tokens": 9,
+              "delta": ". I need",
+              "cum_answer": "I need to produce code only. I need",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 19.001,
+              "completion_tokens": 12,
+              "delta": " to respond with",
+              "cum_answer": "I need to produce code only. I need to respond with",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 19.547,
+              "completion_tokens": 14,
+              "delta": " code.",
+              "cum_answer": "I need to produce code only. I need to respond with code.",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 20.096,
+              "completion_tokens": 18,
+              "delta": " I have no extra",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 20.651,
+              "completion_tokens": 23,
+              "delta": " tool. I need to",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 21.243,
+              "completion_tokens": 28,
+              "delta": " consider standard binary search.",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search.",
+              "finish_reason": null
+            },
+            {
+              "round": 10,
+              "elapsed_s": 21.785,
+              "completion_tokens": 32,
+              "delta": " User asks write function",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function",
+              "finish_reason": null
+            },
+            {
+              "round": 11,
+              "elapsed_s": 22.33,
+              "completion_tokens": 36,
+              "delta": ". Output only valid",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid",
+              "finish_reason": null
+            },
+            {
+              "round": 12,
+              "elapsed_s": 22.895,
+              "completion_tokens": 42,
+              "delta": " Python code. I should provide",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide",
+              "finish_reason": null
+            },
+            {
+              "round": 13,
+              "elapsed_s": 23.452,
+              "completion_tokens": 45,
+              "delta": " function with low",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low",
+              "finish_reason": null
+            },
+            {
+              "round": 14,
+              "elapsed_s": 24.013,
+              "completion_tokens": 47,
+              "delta": " high,",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high,",
+              "finish_reason": null
+            },
+            {
+              "round": 15,
+              "elapsed_s": 24.574,
+              "completion_tokens": 51,
+              "delta": " while low <= high",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high",
+              "finish_reason": null
+            },
+            {
+              "round": 16,
+              "elapsed_s": 25.12,
+              "completion_tokens": 58,
+              "delta": " etc. Type hints list[int]",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int]",
+              "finish_reason": null
+            },
+            {
+              "round": 17,
+              "elapsed_s": 25.679,
+              "completion_tokens": 59,
+              "delta": " target",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target",
+              "finish_reason": null
+            },
+            {
+              "round": 18,
+              "elapsed_s": 26.242,
+              "completion_tokens": 61,
+              "delta": " int ->",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int ->",
+              "finish_reason": null
+            },
+            {
+              "round": 19,
+              "elapsed_s": 26.805,
+              "completion_tokens": 65,
+              "delta": " int. I should",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should",
+              "finish_reason": null
+            },
+            {
+              "round": 20,
+              "elapsed_s": 27.404,
+              "completion_tokens": 68,
+              "delta": " handle duplicates?",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates?",
+              "finish_reason": null
+            },
+            {
+              "round": 21,
+              "elapsed_s": 27.967,
+              "completion_tokens": 71,
+              "delta": " returns index any",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any",
+              "finish_reason": null
+            },
+            {
+              "round": 22,
+              "elapsed_s": 28.532,
+              "completion_tokens": 73,
+              "delta": "; standard",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard",
+              "finish_reason": null
+            },
+            {
+              "round": 23,
+              "elapsed_s": 29.099,
+              "completion_tokens": 74,
+              "delta": " returns",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns",
+              "finish_reason": null
+            },
+            {
+              "round": 24,
+              "elapsed_s": 29.661,
+              "completion_tokens": 77,
+              "delta": " -1 if",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if",
+              "finish_reason": null
+            },
+            {
+              "round": 25,
+              "elapsed_s": 30.216,
+              "completion_tokens": 82,
+              "delta": " not found. I can",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can",
+              "finish_reason": null
+            },
+            {
+              "round": 26,
+              "elapsed_s": 30.759,
+              "completion_tokens": 85,
+              "delta": " choose mid =",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid =",
+              "finish_reason": null
+            },
+            {
+              "round": 27,
+              "elapsed_s": 31.346,
+              "completion_tokens": 89,
+              "delta": " (low + high",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high",
+              "finish_reason": null
+            },
+            {
+              "round": 28,
+              "elapsed_s": 31.91,
+              "completion_tokens": 90,
+              "delta": "?)",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?)",
+              "finish_reason": null
+            },
+            {
+              "round": 29,
+              "elapsed_s": 32.473,
+              "completion_tokens": 91,
+              "delta": "...",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?)...",
+              "finish_reason": null
+            },
+            {
+              "round": 30,
+              "elapsed_s": 33.043,
+              "completion_tokens": 99,
+              "delta": ". Code:\n\ndef binary_search(nums:",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums:",
+              "finish_reason": null
+            },
+            {
+              "round": 31,
+              "elapsed_s": 33.554,
+              "completion_tokens": 108,
+              "delta": " list[int], target: int) -> int",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int",
+              "finish_reason": null
+            },
+            {
+              "round": 32,
+              "elapsed_s": 34.118,
+              "completion_tokens": 116,
+              "delta": ":\n    low = 0\n   ",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n   ",
+              "finish_reason": null
+            },
+            {
+              "round": 33,
+              "elapsed_s": 34.686,
+              "completion_tokens": 124,
+              "delta": " high = len(nums) - 1",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1",
+              "finish_reason": null
+            },
+            {
+              "round": 34,
+              "elapsed_s": 35.251,
+              "completion_tokens": 127,
+              "delta": "? high =",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high =",
+              "finish_reason": null
+            },
+            {
+              "round": 35,
+              "elapsed_s": 35.661,
+              "completion_tokens": 129,
+              "delta": " len(nums",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums",
+              "finish_reason": null
+            },
+            {
+              "round": 36,
+              "elapsed_s": 36.227,
+              "completion_tokens": 135,
+              "delta": ")-1\n    while low",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low",
+              "finish_reason": null
+            },
+            {
+              "round": 37,
+              "elapsed_s": 36.793,
+              "completion_tokens": 139,
+              "delta": " etc. mid =",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid =",
+              "finish_reason": null
+            },
+            {
+              "round": 38,
+              "elapsed_s": 37.297,
+              "completion_tokens": 146,
+              "delta": " (low + high?)....",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid = (low + high?)....",
+              "finish_reason": null
+            },
+            {
+              "round": 39,
+              "elapsed_s": 37.871,
+              "completion_tokens": 153,
+              "delta": " Use mid = (low + high",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid = (low + high?).... Use mid = (low + high",
+              "finish_reason": null
+            },
+            {
+              "round": 40,
+              "elapsed_s": 38.436,
+              "completion_tokens": 154,
+              "delta": " //",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid = (low + high?).... Use mid = (low + high //",
+              "finish_reason": null
+            },
+            {
+              "round": 41,
+              "elapsed_s": 39.021,
+              "completion_tokens": 155,
+              "delta": "?",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid = (low + high?).... Use mid = (low + high //?",
+              "finish_reason": null
+            },
+            {
+              "round": 42,
+              "elapsed_s": 39.587,
+              "completion_tokens": 156,
+              "delta": "...)",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid = (low + high?).... Use mid = (low + high //?...)",
+              "finish_reason": null
+            },
+            {
+              "round": 43,
+              "elapsed_s": 40.164,
+              "completion_tokens": 157,
+              "delta": " //",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid = (low + high?).... Use mid = (low + high //?...) //",
+              "finish_reason": null
+            },
+            {
+              "round": 44,
+              "elapsed_s": 40.734,
+              "completion_tokens": 158,
+              "delta": "?",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid = (low + high?).... Use mid = (low + high //?...) //?",
+              "finish_reason": null
+            },
+            {
+              "round": 45,
+              "elapsed_s": 41.519,
+              "completion_tokens": 160,
+              "delta": "... //",
+              "cum_answer": "I need to produce code only. I need to respond with code. I have no extra tool. I need to consider standard binary search. User asks write function. Output only valid Python code. I should provide function with low high, while low <= high etc. Type hints list[int] target int -> int. I should handle duplicates? returns index any; standard returns -1 if not found. I can choose mid = (low + high?).... Code:\n\ndef binary_search(nums: list[int], target: int) -> int:\n    low = 0\n    high = len(nums) - 1? high = len(nums)-1\n    while low etc. mid = (low + high?).... Use mid = (low + high //?...) //?... //",
+              "finish_reason": "length"
+            }
+          ]
+        },
+        {
+          "id": "Q10_Py_FetchRecords",
+          "passed": true,
+          "note": "ast+exec PASS (timeout=30, retries OK)",
+          "ttft_s": 41.555,
+          "wall_s": 66.432,
+          "decode_wall_s": 24.877,
+          "decode_tok_s": 4.06,
+          "e2e_tok_s": 1.54,
+          "ms_per_round": 1913.6,
+          "tau": 7.29,
+          "completion_tokens": 102,
+          "tok_after_first": 101,
+          "rounds_count": 14,
+          "prefix_reused": 0,
+          "sq2_hit_pct": 82.1,
+          "fine_hit_pct": 0.0,
+          "fine_hits": 0,
+          "fine_misses": 0,
+          "finish_reason": "stop",
+          "utf8_fffd_count": 0,
+          "answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list[Any]:\n  results = []\n  for attempt in range(retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries')\n```",
+          "rounds": [
+            {
+              "round": 1,
+              "elapsed_s": 41.555,
+              "completion_tokens": 1,
+              "delta": "```",
+              "cum_answer": "```",
+              "finish_reason": null
+            },
+            {
+              "round": 2,
+              "elapsed_s": 43.445,
+              "completion_tokens": 3,
+              "delta": "python\n",
+              "cum_answer": "```python\n",
+              "finish_reason": null
+            },
+            {
+              "round": 3,
+              "elapsed_s": 45.426,
+              "completion_tokens": 7,
+              "delta": "from typing import Any",
+              "cum_answer": "```python\nfrom typing import Any",
+              "finish_reason": null
+            },
+            {
+              "round": 4,
+              "elapsed_s": 47.406,
+              "completion_tokens": 8,
+              "delta": "\n\n\n",
+              "cum_answer": "```python\nfrom typing import Any\n\n\n",
+              "finish_reason": null
+            },
+            {
+              "round": 5,
+              "elapsed_s": 49.393,
+              "completion_tokens": 13,
+              "delta": "def fetch_records(endpoint:",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint:",
+              "finish_reason": null
+            },
+            {
+              "round": 6,
+              "elapsed_s": 51.502,
+              "completion_tokens": 27,
+              "delta": " str, batch_size: int = 64, timeout: int =",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int =",
+              "finish_reason": null
+            },
+            {
+              "round": 7,
+              "elapsed_s": 53.481,
+              "completion_tokens": 39,
+              "delta": " 30, retry_limit: int = 3) ->",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) ->",
+              "finish_reason": null
+            },
+            {
+              "round": 8,
+              "elapsed_s": 55.499,
+              "completion_tokens": 43,
+              "delta": " list[Any]:\n ",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list[Any]:\n ",
+              "finish_reason": null
+            },
+            {
+              "round": 9,
+              "elapsed_s": 57.514,
+              "completion_tokens": 51,
+              "delta": " results = []\n  for attempt in range",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list[Any]:\n  results = []\n  for attempt in range",
+              "finish_reason": null
+            },
+            {
+              "round": 10,
+              "elapsed_s": 59.523,
+              "completion_tokens": 55,
+              "delta": "(retry_limit):\n",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list[Any]:\n  results = []\n  for attempt in range(retry_limit):\n",
+              "finish_reason": null
+            },
+            {
+              "round": 11,
+              "elapsed_s": 61.631,
+              "completion_tokens": 71,
+              "delta": "    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list[Any]:\n  results = []\n  for attempt in range(retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n",
+              "finish_reason": null
+            },
+            {
+              "round": 12,
+              "elapsed_s": 63.69,
+              "completion_tokens": 86,
+              "delta": "    if response.status == 200:\n      results.extend(response.items)\n     ",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list[Any]:\n  results = []\n  for attempt in range(retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n     ",
+              "finish_reason": null
+            },
+            {
+              "round": 13,
+              "elapsed_s": 65.764,
+              "completion_tokens": 101,
+              "delta": " return results\n  raise RuntimeError('Failed to fetch records after retries')\n",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list[Any]:\n  results = []\n  for attempt in range(retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries')\n",
+              "finish_reason": null
+            },
+            {
+              "round": 14,
+              "elapsed_s": 66.432,
+              "completion_tokens": 102,
+              "delta": "```",
+              "cum_answer": "```python\nfrom typing import Any\n\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list[Any]:\n  results = []\n  for attempt in range(retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries')\n```",
+              "finish_reason": "stop"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "init": {
+    "spine_profile": "balanced",
+    "sq2_total_cap_experts": 5217,
+    "sq2_per_layer": 56.7,
+    "sparse_markov_load_ms": 96.52,
+    "dflash2_block_size": 16,
+    "mem_avail_gib": 5.05,
+    "swap_used_gib": 0.0
+  }
+}

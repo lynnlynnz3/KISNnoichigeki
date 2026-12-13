@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import ctypes
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -640,6 +641,10 @@ class Tp8LoopOrchestrator:
         ]
         lib.kimi_tp8_loop_set_neural_link_csr.restype = c_i32
 
+        if hasattr(lib, "kimi_tp8_loop_set_spec_ffn_approx"):
+            lib.kimi_tp8_loop_set_spec_ffn_approx.argtypes = [c_vp, c_i32, _C_U8_P]
+            lib.kimi_tp8_loop_set_spec_ffn_approx.restype = c_i32
+
         lib.kimi_tp8_loop_run_step.argtypes = [
             c_vp,
             _C_F32_P,
@@ -970,6 +975,39 @@ class Tp8LoopOrchestrator:
             "bg_ms": round(float(c_bg_ms.value), 3),
             "flush_wait_ms": round(float(flush_wait_ms), 3),
         }
+
+    def set_spec_ffn_approx(
+        self,
+        branch_expert_pool_cap: int = 0,
+        layer_skip_indices: Sequence[int] | None = None,
+    ) -> int:
+        """投機ツリー検証時の FFN 近似（枝エキスパート共有プール圧縮・層別 Routed-MoE スキップ）を設定する。"""
+        h = self._require_handle()
+        if not hasattr(self.lib, "kimi_tp8_loop_set_spec_ffn_approx"):
+            return 0
+        mask_arr: np.ndarray | None = None
+        mask_ptr = ctypes.POINTER(ctypes.c_uint8)()
+        if layer_skip_indices is not None:
+            mask_arr = np.zeros(kTp8LoopNumLayersTotal, dtype=np.uint8)
+            for lid in layer_skip_indices:
+                il = int(lid)
+                if 1 <= il < kTp8LoopNumLayersTotal:
+                    mask_arr[il] = 1
+            mask_ptr = mask_arr.ctypes.data_as(_C_U8_P)
+        rc = int(
+            self.lib.kimi_tp8_loop_set_spec_ffn_approx(
+                ctypes.c_void_p(h),
+                int(branch_expert_pool_cap),
+                mask_ptr,
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"kimi_tp8_loop_set_spec_ffn_approx failed rc={rc}")
+        self._spec_branch_pool_cap = int(branch_expert_pool_cap)
+        self._spec_layer_skip_indices = (
+            [int(x) for x in layer_skip_indices] if layer_skip_indices is not None else None
+        )
+        return rc
 
     def set_neural_link_csr(
         self,

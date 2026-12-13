@@ -1,0 +1,197 @@
+{
+  "health": {
+    "status": "ok",
+    "ready": true,
+    "model": "kimi-k31-pro-v7",
+    "has_avatar": false,
+    "max_ctx_len": 4096,
+    "uptime_seconds": 174.6,
+    "startup_seconds": 172.49,
+    "spine": {
+      "mode": "resident",
+      "quant_profile": "balanced",
+      "c_loop": true,
+      "gb10_l2_pin_mib": 16,
+      "resident": true,
+      "pinned_layers": 93,
+      "fused_kda_layers": 69,
+      "fused_dsa_layers": 24,
+      "local_dsa_kv_layers": 24,
+      "fused_moe_spine_layers": 92,
+      "gpu_count": 1,
+      "gpu_indices": [
+        0
+      ],
+      "p2p_pairs_enabled": 0
+    },
+    "moe_lru": {
+      "enabled": true,
+      "gpu_count": 1,
+      "sq2_total_cap_experts": 5211,
+      "sq2_total_cap_gib": 45.11,
+      "fine_total_cap_neurons": 0,
+      "fine_total_cap_gib": 0.0,
+      "cum_sq2_hit_pct": 0.0,
+      "cum_fine_hit_pct": 0.0,
+      "prewarm_experts": 4380,
+      "prewarm_seconds": 9.69,
+      "hot_experts_snapshot": "./build/gb10_hot_experts_snapshot.json",
+      "dram_sq2": {
+        "supported": true,
+        "enabled": false,
+        "cap_experts": 0,
+        "used_experts": 0,
+        "hits": 0,
+        "misses": 0,
+        "hit_rate": 0.0,
+        "hit_pct": 0.0
+      },
+      "rdma": {
+        "supported": true,
+        "connected": true,
+        "batches": 184,
+        "bytes": 40715919360,
+        "pread_ms": 5487.667,
+        "rdma_ms": 3327.521,
+        "per_gpu": [
+          {
+            "gpu_idx": 0,
+            "supported": true,
+            "connected": true,
+            "batches": 184,
+            "bytes": 40715919360,
+            "pread_ms": 5487.667,
+            "rdma_ms": 3327.521
+          }
+        ]
+      }
+    },
+    "prefix_cache": {
+      "enabled": true,
+      "cached_tokens": 0,
+      "total_hits": 0,
+      "total_reused_tokens": 0,
+      "last_reused_tokens": 0
+    },
+    "neural_scout": {
+      "enabled": false,
+      "max_experts_per_layer": 5,
+      "min_score_margin": 0.15,
+      "min_neural_mass": 0.05,
+      "passes": 1,
+      "max_total_experts": 450,
+      "skip_if_hot_coverage_pct": 96.0,
+      "decode_drift_enabled": false,
+      "single_pass_prefill": false,
+      "stat_prior_tokens": 0,
+      "stat_prior_updates": 0,
+      "neural_link_edges": 0,
+      "neural_link_updates": 0,
+      "total_runs": 0,
+      "total_short_circuits": 0,
+      "total_preloaded_experts": 0,
+      "last_scout_seconds": 0.0,
+      "last_scout_preload_seconds": 0.0,
+      "last_scout_preloaded_experts": 0,
+      "last_scout_hot_coverage_pct": 0.0
+    },
+    "routing_preset": {
+      "v7_active_experts": 8,
+      "v7_cache_bias": 0.2,
+      "v7_max_cold_experts": 0,
+      "v7_cold_anchor_only": true,
+      "v7_cold_score_margin": 0.65,
+      "crossword_margin": 2.0,
+      "crossword_min_prob_ratio": 0.12,
+      "adaptive_tree": true,
+      "tree_budget": 16,
+      "prefill_max_cold_experts": 20,
+      "default_repetition_penalty": 1.0
+    },
+    "prompt_lookup": {
+      "enabled": false,
+      "min_draft_tokens": 4,
+      "total_hits": 0,
+      "total_draft_tokens": 0
+    },
+    "metrics": {
+      "total_requests": 0,
+      "last_tok_per_s": 0.0,
+      "last_elapsed_seconds": 0.0,
+      "last_completion_tokens": 0,
+      "last_lru_sq2_hit_pct": 0.0,
+      "prewarm_experts": 4380,
+      "prewarm_seconds": 9.69,
+      "last_prefix_reused_tokens": 0,
+      "last_scout_seconds": 0.0,
+      "last_scout_preload_seconds": 0.0,
+      "last_scout_preloaded_experts": 0,
+      "last_scout_hot_coverage_pct": 0.0
+    }
+  },
+  "heldout_score": "4/5",
+  "rows": [
+    {
+      "id": "H01_JP_Science_Light",
+      "passed": true,
+      "note": "ok (~8 min)",
+      "wall_s": 14.3,
+      "completion_tokens": 21,
+      "tok_per_s": null,
+      "ms_per_round": null,
+      "tau": null,
+      "answer": "光が太陽から地に届くまでにおよそ8分かかります。",
+      "metrics": {}
+    },
+    {
+      "id": "H02_EN_Math_Discount",
+      "passed": true,
+      "note": "ok ($60)",
+      "wall_s": 19.04,
+      "completion_tokens": 36,
+      "tok_per_s": null,
+      "ms_per_round": null,
+      "tau": null,
+      "answer": "25% of $80 = $80 × 0.25 = $20 discount.\n$80 − $20 = $60.\n\n**Final sale price: **$60**.",
+      "metrics": {}
+    },
+    {
+      "id": "H03_JP_History_Meiji",
+      "passed": true,
+      "note": "ok (1868)",
+      "wall_s": 14.33,
+      "completion_tokens": 19,
+      "tok_per_s": null,
+      "ms_per_round": null,
+      "tau": null,
+      "answer": "日本で明治維新は186年（1868年）に起きました。",
+      "metrics": {}
+    },
+    {
+      "id": "H04_Py_Palindrome",
+      "passed": true,
+      "note": "ast+exec 5/5 PASS",
+      "wall_s": 44.42,
+      "completion_tokens": 140,
+      "tok_per_s": null,
+      "ms_per_round": null,
+      "tau": null,
+      "answer": "```python\ndef is_palindrome(s: str) -> bool:\n    cleaned = \"\".join(ch.lower() for ch in s if ch.isalnum())\n    return cleaned == cleaned[::-1] if False else cleaned == cleaned[::-1]\n```\n\n```python\ndef is_palindrome(s: str) -> bool:\n    cleaned = \"\".join(ch.lower() for ch in s if ch.isalnum())\n    return cleaned == cleaned[::-1]\n```\n\n```python\ndef is_palindrome(s: str) -> bool:\n    cleaned = \"\".join(ch.lower() for ch in s if ch.isalnum())\n    return cleaned == cleaned[::-1]\n```\n\n```",
+      "metrics": {}
+    },
+    {
+      "id": "H05_Py_MergeIntervals",
+      "passed": false,
+      "note": "exec error: SyntaxError: invalid syntax (<unknown>, line 1)",
+      "wall_s": 42.3,
+      "completion_tokens": 160,
+      "tok_per_s": null,
+      "ms_per_round": null,
+      "tau": null,
+      "answer": "I need implement merge_intervals. I think through. I must respond only valid Python code. I should provide function with type hints? I must consider requirements. I should implement sorting intervals by start, merge if next start <= current end, update end. Empty returns []. Inter e.g intervals list[list[int]]. I can use sorted(intervals, key?) or intervals.sort? I should not mutate input? I can return sorted list. I should handle overlapping including touching? Standard merge intervals [1,1,2] etc. If next start <= current end overlap. I should compare next start <= current end and next end >= current end? I can update current end = max. I should append. I should code only valid Python. I might include doc? No. I should respond code",
+      "metrics": {}
+    }
+  ],
+  "free_h": "total        used        free      shared  buff/cache   available\nMem:           117Gi       112Gi       1.9Gi       1.5Gi       5.6Gi       5.0Gi\nSwap:             0B          0B          0B",
+  "nvidia_smi": "NVIDIA GB10, 54, 42.50 W, [N/A]"
+}

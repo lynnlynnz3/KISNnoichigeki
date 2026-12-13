@@ -150,7 +150,7 @@ int32_t kimi_cpu_attn_res_mix_f32(
     }
 
     const int32_t n_cands = n_resi + 1;
-    const float* stack_ptrs[kMaxStackResiCands];
+    const float* stack_ptrs[kMaxStackResiCands] = {};
     std::vector<const float*> heap_ptrs;
     const float** src_ptrs = stack_ptrs;
     if (n_cands > kMaxStackResiCands) {
@@ -163,7 +163,7 @@ int32_t kimi_cpu_attn_res_mix_f32(
     }
     src_ptrs[n_resi] = cur;
 
-    alignas(64) float stack_score_w[kMaxStackDimElems];
+    alignas(64) float stack_score_w[kMaxStackDimElems] = {};
     std::vector<float> heap_score_w;
     float* score_w = stack_score_w;
     if (dim > kMaxStackDimElems) {
@@ -185,8 +185,11 @@ int32_t kimi_cpu_attn_res_mix_f32(
     #endif
     for (int32_t t = 0; t < n_tok; ++t) {
         const size_t row_off = static_cast<size_t>(t) * static_cast<size_t>(dim);
-        double stack_logits[kMaxStackResiCands];
-        float stack_probs[kMaxStackResiCands];
+        // Zero-initialize small stack scratch buffers so GCC 14+ `-Werror=maybe-uninitialized`
+        // stays clean even when branch analysis cannot prove `n_cands >= 1` across the heap fallback.
+        // (小配列をゼロ初期化し、GCC 14 以降の `-Werror=maybe-uninitialized` 誤検知を防ぐ)
+        double stack_logits[kMaxStackResiCands] = {};
+        float stack_probs[kMaxStackResiCands] = {};
         std::vector<double> heap_logits;
         std::vector<float> heap_probs;
         double* logits = stack_logits;

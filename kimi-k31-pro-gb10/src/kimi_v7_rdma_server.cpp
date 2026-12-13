@@ -18,10 +18,10 @@
 // ビルド例:
 //   - Remote Linux host (RoCEv2):
 //       g++ -O3 -std=c++17 -Wall -Wextra -Werror -DKIMI_V7_ENABLE_RDMA -fopenmp
-//           scripts/r870_v6_universal_engine/kimi_v7_rdma_server.cpp -o /tmp/kimi_v7_rdma_server -libverbs -lpthread
+//           src/kimi_v7_rdma_server.cpp -o /tmp/kimi_v7_rdma_server -libverbs -lpthread
 //   - Mac CPU (TCP-only Gate-1 検証):
 //       clang++ -O2 -std=c++17 -Wall -Wextra -Werror
-//           scripts/r870_v6_universal_engine/kimi_v7_rdma_server.cpp -o /tmp/kimi_v7_rdma_server -lpthread
+//           src/kimi_v7_rdma_server.cpp -o /tmp/kimi_v7_rdma_server -lpthread
 // ============================================================================
 
 #include "kimi_v7_rdma_proto.h"

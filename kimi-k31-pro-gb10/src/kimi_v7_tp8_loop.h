@@ -363,6 +363,23 @@ int32_t kimi_tp8_loop_set_neural_link_csr(
     int32_t max_lookahead_exps_per_layer,
     float min_weight);
 
+// ---- 投機ツリー検証向け FFN 近似・オートマトン枝エキスパート共有プール設定 ----
+//   - `branch_expert_pool_cap`:
+//       0            : 無効 (従来と 100% ビット同一)。
+//       >= k_active  : 投機ツリー検証 (`tree_plan != NULL` かつ `n_tok > 1`) 時のみ有効。
+//                      確定アンカー `t=0` は厳密 Top-K を維持し、投機枝 `t=1..T-1` の選出候補を
+//                      「アンカーの Top-K + 枝全体の確率質量上位 (cap - k_active) 件」へ圧縮する。
+//                      これにより 1 ラウンドのユニーク MoE 読込数を ~35/層 -> 8..12/層 へ 3-4.5 倍削減。
+//   - `layer_skip_mask_93`:
+//       NULL         : 全層で Routed MoE を通常実行 (既定)。
+//       長さ 93 配列 : `layer_skip_mask_93[il] != 0` の MoE 層では投機検証 (`tree_plan != NULL`) 時のみ
+//                      Routed MoE FFN をスキップ (`y_lat = 0`) し、Spine の `shared_experts` のみ加算する。
+//                      プリフィル (`tree_plan == NULL`) では一切スキップしない。
+int32_t kimi_tp8_loop_set_spec_ffn_approx(
+    void* handle,
+    int32_t branch_expert_pool_cap,
+    const uint8_t* layer_skip_mask_93);
+
 // ---- 1-Call 全 93 層シングルループ実行 ----
 // 入力前提:
 //   - `1 <= n_tok <= kTp8LoopMaxStepTokens (32)`、`1 <= n_layers <= kTp8LoopNumLayersTotal (93)`
