@@ -6,8 +6,7 @@
 
 We combine established inference techniques to explore how far a single 128 GB unified-memory accelerator (`NVIDIA GB10`) can be pushed when running all 93 layers of a 2.78-trillion-parameter MoE model backed by remote NVMe storage: mixed-precision Spine quantization (`NVFP4-b16` / `INT8-g128` with sensitive projections protected), 2-bit Hadamard `SQ2` MoE caching (`5,217` hot experts), coalesced `sm_121a` `WMMA` kernels, sparse Top-256 CPU `INT8` Markov drafting (`~10 ms/R`, freeing `80 MiB` GPU VRAM), a single-pass C++ product automaton (`UTF-8 DFA × Anti-Echo × Cycle-Breaker × Syntax-PDA` + optional `Policy-DFA` / `WFSA` / `SAM`) driving **State-Dependent Selection & State-Adaptive MoE Routing**, and `100GbE` RoCEv2 cold-miss streaming.
 
-The original KISNnoichigeki source code is released under the **MIT License**. **No model weights are distributed.** Users must obtain the required model and drafter weights separately and comply with their respective licenses, including the **NVIDIA Open Model Agreement** (`nvidia/Kimi-K3.1-Pro-NVFP4`) and the **Kimi-K3.1-Pro License**, as applicable.  
-*(Multi-GPU `8× V100` edition will be added in a follow-up update; this release covers the single-`GB10` runtime only.)*
+The original KISNnoichigeki source code is released under the **MIT License**. **No model weights are distributed.** Users must obtain the required model and drafter weights separately and comply with their respective licenses, including the **NVIDIA Open Model Agreement** (`nvidia/Kimi-K3.1-Pro-NVFP4`) and the **Kimi-K3.1-Pro License**, as applicable.
 
 ![KISNnoichigeki V7 Single 128 GB GB10 with Remote NVMe Backing Pipeline](docs/kimi_v7_gb10_pipeline_poster.jpg)
 
