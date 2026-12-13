@@ -1,0 +1,74 @@
+{
+  "hardware": {
+    "gpu": "NVIDIA GB10 (DGX Spark / sm_121a)",
+    "sms": 48,
+    "l2_cache_mib": 24.0,
+    "unified_memory_gib": 117.5,
+    "lpddr5x_theoretical_gb_s": 273.0,
+    "swap_bytes": 0
+  },
+  "methodology": {
+    "working_set": "Rotating >=100 MiB per matrix shape (>=150 MiB in standalone WMMA AB) to defeat 24 MiB L2 cache; 0 H2D/D2H inside timed loops.",
+    "accuracy_gates": {
+      "test_kimi_v7_single_loop_gpu": "5/5 PASS (finalize_last cos=1.00000000 max=5.01e-6, Determinism bit_diffs=0, final_norm-only cos=1.00000000 max=2.15e-6)",
+      "nvfp4_wmma_tile256_cos": 0.99999998,
+      "nvfp4_wmma_tile128_cos": 0.99999998,
+      "int8_wmma_tile128_cos": 0.99999996
+    }
+  },
+  "kda_state_ops_cold_72mib_pool": [
+    {"op": "6MiB D2D memcpy", "us_per_call": 28.7, "rw_gb_s": 439.2, "ms_69l_x2": 4.0, "ms_69l_x8": 15.8},
+    {"op": "KDA delta_rec T=1", "before_us": 58.5, "after_reg512_us": 54.2, "before_69l_ms": 4.0, "after_69l_ms": 3.7, "speedup": 1.08},
+    {"op": "KDA delta_rec T=8", "before_us": 161.9, "after_reg512_us": 73.7, "before_69l_ms": 11.2, "after_69l_ms": 5.1, "speedup": 2.20},
+    {"op": "KDA delta_rec T=16", "before_us": 278.1, "after_reg512_us": 98.2, "before_69l_ms": 19.2, "after_69l_ms": 6.8, "speedup": 2.83}
+  ],
+  "integrated_engine_matrix_projections_cold_l2": [
+    {"matrix": "NVFP4 [12288, 7168] KDA q/k/v/g", "mib": 47.30, "before_t8_us": 309, "before_t8_gb_s": 160.5, "after_t8_us": 279, "after_t8_gb_s": 177.9, "before_t16_us": 394, "before_t16_gb_s": 125.9, "after_t16_us": 330, "after_t16_gb_s": 150.5},
+    {"matrix": "NVFP4 [7168, 12288] KDA o_proj",  "mib": 47.28, "before_t8_us": 335, "before_t8_gb_s": 148.0, "after_t8_us": 293, "after_t8_gb_s": 169.0, "before_t16_us": 384, "before_t16_gb_s": 129.0, "after_t16_us": 331, "after_t16_gb_s": 149.7},
+    {"matrix": "NVFP4 [6144, 7168] sh gate/up",   "mib": 23.65, "before_t8_us": 170, "before_t8_gb_s": 145.9, "after_t8_us": 156, "after_t8_gb_s": 159.3, "before_t16_us": 217, "before_t16_gb_s": 114.1, "after_t16_us": 190, "after_t16_gb_s": 130.3},
+    {"matrix": "NVFP4 [7168, 6144] sh down",      "mib": 23.65, "before_t8_us": 177, "before_t8_gb_s": 140.3, "after_t8_us": 153, "after_t8_gb_s": 161.7, "before_t16_us": 222, "before_t16_gb_s": 111.6, "after_t16_us": 192, "after_t16_gb_s": 129.5},
+    {"matrix": "INT8 [12288, 7168] DSA g_proj",   "mib": 86.67, "before_t8_us": 833, "before_t8_gb_s": 109.1, "after_t8_us": 439, "after_t8_gb_s": 206.8, "before_t16_us": 1020, "before_t16_gb_s": 89.1, "after_t16_us": 476, "after_t16_gb_s": 191.0},
+    {"matrix": "INT8 [7168, 12288] DSA o_proj",   "mib": 86.65, "before_t8_us": 840, "before_t8_gb_s": 108.2, "after_t8_us": 513, "after_t8_gb_s": 177.0, "before_t16_us": 887, "before_t16_gb_s": 102.5, "after_t16_us": 527, "after_t16_gb_s": 172.5},
+    {"matrix": "INT8 [18432, 1536] DSA q_b",      "mib": 27.91, "before_t8_us": 296, "before_t8_gb_s": 98.8,  "after_t8_us": 170, "after_t8_gb_s": 172.6, "before_t16_us": 335, "before_t16_gb_s": 87.4,  "after_t16_us": 203, "after_t16_gb_s": 144.3},
+    {"matrix": "INT8 [3584, 7168] r_down",        "mib": 25.28, "before_t8_us": 280, "before_t8_gb_s": 94.6,  "after_t8_us": 157, "after_t8_gb_s": 168.7, "before_t16_us": 307, "before_t16_gb_s": 86.4,  "after_t16_us": 180, "after_t16_gb_s": 147.6},
+    {"matrix": "INT8 [7168, 3584] r_up",          "mib": 25.29, "before_t8_us": 268, "before_t8_gb_s": 98.8,  "after_t8_us": 161, "after_t8_gb_s": 164.5, "before_t16_us": 296, "before_t16_gb_s": 89.6,  "after_t16_us": 178, "after_t16_gb_s": 148.8},
+    {"matrix": "BF16 [896, 7168] MoE gate",       "mib": 12.25, "before_t8_us": 85,  "before_t8_gb_s": 150.6, "after_t8_us": 88,  "after_t8_gb_s": 146.4, "before_t16_us": 134, "before_t16_gb_s": 95.8,  "after_t16_us": 91,  "after_t16_gb_s": 141.1}
+  ],
+  "integrated_major_matrices_93l_sum_ms": {
+    "t8_before_ms": 256.9,
+    "t8_after_ms": 200.9,
+    "t16_before_ms": 311.8,
+    "t16_after_ms": 232.9
+  },
+  "full_layer_attention_single_loop_cold_l2": {
+    "t8": {
+      "kda_lin_69l_before_ms": 193.2,
+      "kda_lin_69l_after_ms": 120.2,
+      "kda_lin_speedup": 1.61,
+      "kda_tree_69l_before_ms": 240.1,
+      "kda_tree_69l_after_ms": 137.7,
+      "kda_tree_speedup": 1.74,
+      "dsa_tree_24l_after_ms": 39.0
+    },
+    "t16": {
+      "kda_lin_69l_before_ms": 213.1,
+      "kda_lin_69l_after_ms": 137.0,
+      "kda_lin_speedup": 1.56,
+      "kda_tree_69l_before_ms": 314.0,
+      "kda_tree_69l_after_ms": 156.2,
+      "kda_tree_speedup": 2.01,
+      "dsa_tree_24l_after_ms": 56.8
+    }
+  },
+  "standalone_wmma_microbench_cold_l2_150mib": {
+    "note": "Standalone kernel isolation (no engine dispatch/epilogue overhead); demonstrates LPDDR5X ceiling on GB10.",
+    "int8_12288x7168_t16_sk1_us": 417.4,
+    "int8_12288x7168_t16_sk1_gb_s": 217.8,
+    "int8_7168x3584_t8_sk1_us": 122.0,
+    "int8_7168x3584_t8_sk1_gb_s": 217.3,
+    "nvfp4_12288x7168_t8_sk1_prefetch_us": 233.5,
+    "nvfp4_12288x7168_t8_sk1_prefetch_gb_s": 212.4,
+    "nvfp4_6144x7168_t8_sk1_tile256_us": 121.5,
+    "nvfp4_6144x7168_t8_sk1_tile256_gb_s": 204.1
+  }
+}

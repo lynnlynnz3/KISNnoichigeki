@@ -1,0 +1,859 @@
+{
+  "health_before": {
+    "status": "ok",
+    "ready": true,
+    "model": "kimi-3.1-pro-nozo",
+    "has_avatar": false,
+    "max_ctx_len": 4096,
+    "uptime_seconds": 159.71,
+    "startup_seconds": 158.14,
+    "spine": {
+      "mode": "resident",
+      "quant_profile": "balanced",
+      "c_loop": true,
+      "gb10_l2_pin_mib": 16,
+      "resident": true,
+      "pinned_layers": 93,
+      "fused_kda_layers": 69,
+      "fused_dsa_layers": 24,
+      "local_dsa_kv_layers": 24,
+      "fused_moe_spine_layers": 92,
+      "gpu_count": 1,
+      "gpu_indices": [
+        0
+      ],
+      "p2p_pairs_enabled": 0
+    },
+    "moe_lru": {
+      "enabled": true,
+      "gpu_count": 1,
+      "sq2_total_cap_experts": 4051,
+      "sq2_total_cap_gib": 35.07,
+      "fine_total_cap_neurons": 0,
+      "fine_total_cap_gib": 0.0,
+      "cum_sq2_hit_pct": 0.0,
+      "cum_fine_hit_pct": 0.0,
+      "prewarm_experts": 2392,
+      "prewarm_seconds": 6.88,
+      "hot_experts_snapshot": "<work_dir>/gb10_hot_experts_snapshot.json",
+      "dram_sq2": {
+        "supported": true,
+        "enabled": false,
+        "cap_experts": 0,
+        "used_experts": 0,
+        "hits": 0,
+        "misses": 0,
+        "hit_rate": 0.0,
+        "hit_pct": 0.0
+      },
+      "rdma": {
+        "supported": true,
+        "connected": true,
+        "batches": 92,
+        "bytes": 22235725824,
+        "pread_ms": 4448.847,
+        "rdma_ms": 1816.661,
+        "per_gpu": [
+          {
+            "gpu_idx": 0,
+            "supported": true,
+            "connected": true,
+            "batches": 92,
+            "bytes": 22235725824,
+            "pread_ms": 4448.847,
+            "rdma_ms": 1816.661
+          }
+        ]
+      }
+    },
+    "prefix_cache": {
+      "enabled": true,
+      "cached_tokens": 0,
+      "total_hits": 0,
+      "total_reused_tokens": 0,
+      "last_reused_tokens": 0
+    },
+    "neural_scout": {
+      "enabled": false,
+      "max_experts_per_layer": 5,
+      "min_score_margin": 0.15,
+      "min_neural_mass": 0.05,
+      "passes": 1,
+      "max_total_experts": 450,
+      "skip_if_hot_coverage_pct": 96.0,
+      "decode_drift_enabled": false,
+      "single_pass_prefill": false,
+      "stat_prior_tokens": 0,
+      "stat_prior_updates": 0,
+      "neural_link_edges": 0,
+      "neural_link_updates": 0,
+      "total_runs": 0,
+      "total_short_circuits": 0,
+      "total_preloaded_experts": 0,
+      "last_scout_seconds": 0.0,
+      "last_scout_preload_seconds": 0.0,
+      "last_scout_preloaded_experts": 0,
+      "last_scout_hot_coverage_pct": 0.0
+    },
+    "routing_preset": {
+      "nozo_active_experts": 8,
+      "nozo_cache_bias": 0.2,
+      "nozo_max_cold_experts": 1,
+      "nozo_cold_anchor_only": true,
+      "nozo_cold_score_margin": 0.65,
+      "crossword_margin": 0.0,
+      "crossword_min_prob_ratio": 0.0,
+      "adaptive_tree": true,
+      "tree_budget": 16,
+      "prefill_max_cold_experts": 12,
+      "default_repetition_penalty": 1.0
+    },
+    "prompt_lookup": {
+      "enabled": true,
+      "min_draft_tokens": 4,
+      "total_hits": 0,
+      "total_draft_tokens": 0
+    },
+    "metrics": {
+      "total_requests": 0,
+      "last_tok_per_s": 0.0,
+      "last_elapsed_seconds": 0.0,
+      "last_completion_tokens": 0,
+      "last_lru_sq2_hit_pct": 0.0,
+      "prewarm_experts": 2392,
+      "prewarm_seconds": 6.88,
+      "last_prefix_reused_tokens": 0,
+      "last_scout_seconds": 0.0,
+      "last_scout_preload_seconds": 0.0,
+      "last_scout_preloaded_experts": 0,
+      "last_scout_hot_coverage_pct": 0.0
+    }
+  },
+  "health_after": {
+    "status": "ok",
+    "ready": true,
+    "model": "kimi-3.1-pro-nozo",
+    "has_avatar": false,
+    "max_ctx_len": 4096,
+    "uptime_seconds": 289.59,
+    "startup_seconds": 158.14,
+    "spine": {
+      "mode": "resident",
+      "quant_profile": "balanced",
+      "c_loop": true,
+      "gb10_l2_pin_mib": 16,
+      "resident": true,
+      "pinned_layers": 93,
+      "fused_kda_layers": 69,
+      "fused_dsa_layers": 24,
+      "local_dsa_kv_layers": 24,
+      "fused_moe_spine_layers": 92,
+      "gpu_count": 1,
+      "gpu_indices": [
+        0
+      ],
+      "p2p_pairs_enabled": 0
+    },
+    "moe_lru": {
+      "enabled": true,
+      "gpu_count": 1,
+      "sq2_total_cap_experts": 4051,
+      "sq2_total_cap_gib": 35.07,
+      "fine_total_cap_neurons": 0,
+      "fine_total_cap_gib": 0.0,
+      "cum_sq2_hit_pct": 89.62,
+      "cum_fine_hit_pct": 0.0,
+      "prewarm_experts": 2392,
+      "prewarm_seconds": 6.88,
+      "hot_experts_snapshot": "<work_dir>/gb10_hot_experts_snapshot.json",
+      "dram_sq2": {
+        "supported": true,
+        "enabled": false,
+        "cap_experts": 0,
+        "used_experts": 0,
+        "hits": 0,
+        "misses": 0,
+        "hit_rate": 0.0,
+        "hit_pct": 0.0
+      },
+      "rdma": {
+        "supported": true,
+        "connected": true,
+        "batches": 7831,
+        "bytes": 241004777472,
+        "pread_ms": 52990.512,
+        "rdma_ms": 19765.024,
+        "per_gpu": [
+          {
+            "gpu_idx": 0,
+            "supported": true,
+            "connected": true,
+            "batches": 7831,
+            "bytes": 241004777472,
+            "pread_ms": 52990.512,
+            "rdma_ms": 19765.024
+          }
+        ]
+      }
+    },
+    "prefix_cache": {
+      "enabled": true,
+      "cached_tokens": 285,
+      "total_hits": 1,
+      "total_reused_tokens": 109,
+      "last_reused_tokens": 0
+    },
+    "neural_scout": {
+      "enabled": false,
+      "max_experts_per_layer": 5,
+      "min_score_margin": 0.15,
+      "min_neural_mass": 0.05,
+      "passes": 1,
+      "max_total_experts": 450,
+      "skip_if_hot_coverage_pct": 96.0,
+      "decode_drift_enabled": false,
+      "single_pass_prefill": false,
+      "stat_prior_tokens": 0,
+      "stat_prior_updates": 0,
+      "neural_link_edges": 0,
+      "neural_link_updates": 0,
+      "total_runs": 0,
+      "total_short_circuits": 0,
+      "total_preloaded_experts": 0,
+      "last_scout_seconds": 0.0,
+      "last_scout_preload_seconds": 0.0,
+      "last_scout_preloaded_experts": 0,
+      "last_scout_hot_coverage_pct": 0.0
+    },
+    "routing_preset": {
+      "nozo_active_experts": 8,
+      "nozo_cache_bias": 0.2,
+      "nozo_max_cold_experts": 1,
+      "nozo_cold_anchor_only": true,
+      "nozo_cold_score_margin": 0.65,
+      "crossword_margin": 0.0,
+      "crossword_min_prob_ratio": 0.0,
+      "adaptive_tree": true,
+      "tree_budget": 16,
+      "prefill_max_cold_experts": 12,
+      "default_repetition_penalty": 1.0
+    },
+    "prompt_lookup": {
+      "enabled": true,
+      "min_draft_tokens": 4,
+      "total_hits": 10,
+      "total_draft_tokens": 131
+    },
+    "metrics": {
+      "total_requests": 5,
+      "last_tok_per_s": 2.267,
+      "last_elapsed_seconds": 46.325,
+      "last_completion_tokens": 105,
+      "last_lru_sq2_hit_pct": 96.11,
+      "prewarm_experts": 2392,
+      "prewarm_seconds": 6.88,
+      "last_prefix_reused_tokens": 0,
+      "last_scout_seconds": 0.0,
+      "last_scout_preload_seconds": 0.0,
+      "last_scout_preloaded_experts": 0,
+      "last_scout_hot_coverage_pct": 0.0
+    }
+  },
+  "prompts": [
+    {
+      "name": "T0_France_EN",
+      "wall_s": 7.681,
+      "ttft_s": 7.681,
+      "completion_tokens": 2,
+      "rounds_count": 1,
+      "ms_per_round": 0.0,
+      "e2e_tok_s": 0.26,
+      "decode_tok_s": null,
+      "rdma_delta_mib": 14849.27,
+      "prompt_lookup_hits": 0,
+      "prompt_lookup_draft_tokens": 0,
+      "last_lru_sq2_hit_pct": 78.95,
+      "prefix_reused_tokens": 0,
+      "finish_reason": "stop",
+      "usage": {
+        "prompt_tokens": 34,
+        "completion_tokens": 2,
+        "total_tokens": 36
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 7.681,
+          "content_delta": "Paris.",
+          "reasoning_delta": "",
+          "cum_answer": "Paris."
+        }
+      ],
+      "answer": "Paris.",
+      "reasoning": "",
+      "decode_tok_s_raw_artifact_removed": true,
+      "decode_tok_s_note": "Single-round response (all output tokens emitted in R01 alongside prefill); decode-only tok/s is undefined."
+    },
+    {
+      "name": "T1_Fuji_JP",
+      "wall_s": 25.856,
+      "ttft_s": 10.146,
+      "completion_tokens": 52,
+      "rounds_count": 15,
+      "ms_per_round": 1122.2,
+      "e2e_tok_s": 2.01,
+      "decode_tok_s": 3.25,
+      "rdma_delta_mib": 33005.27,
+      "prompt_lookup_hits": 2,
+      "prompt_lookup_draft_tokens": 30,
+      "last_lru_sq2_hit_pct": 96.67,
+      "prefix_reused_tokens": 0,
+      "finish_reason": "stop",
+      "usage": {
+        "prompt_tokens": 54,
+        "completion_tokens": 52,
+        "total_tokens": 106
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 10.146,
+          "content_delta": "富士山の頂",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂"
+        },
+        {
+          "round": 2,
+          "elapsed_s": 11.046,
+          "content_delta": "上で水が沸騰する温度はおよそ",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ"
+        },
+        {
+          "round": 3,
+          "elapsed_s": 12.065,
+          "content_delta": "87",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87"
+        },
+        {
+          "round": 4,
+          "elapsed_s": 13.107,
+          "content_delta": "℃です。",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。"
+        },
+        {
+          "round": 5,
+          "elapsed_s": 14.074,
+          "content_delta": "理由は、",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、"
+        },
+        {
+          "round": 6,
+          "elapsed_s": 15.054,
+          "content_delta": "標高",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高"
+        },
+        {
+          "round": 7,
+          "elapsed_s": 16.004,
+          "content_delta": "が高",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高"
+        },
+        {
+          "round": 8,
+          "elapsed_s": 16.977,
+          "content_delta": "いため気",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高いため気"
+        },
+        {
+          "round": 9,
+          "elapsed_s": 17.945,
+          "content_delta": "圧が低",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高いため気圧が低"
+        },
+        {
+          "round": 10,
+          "elapsed_s": 18.905,
+          "content_delta": "くなり、",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高いため気圧が低くなり、"
+        },
+        {
+          "round": 11,
+          "elapsed_s": 19.938,
+          "content_delta": "水の沸",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高いため気圧が低くなり、水の沸"
+        },
+        {
+          "round": 12,
+          "elapsed_s": 22.862,
+          "content_delta": "騰",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高いため気圧が低くなり、水の沸騰"
+        },
+        {
+          "round": 13,
+          "elapsed_s": 23.953,
+          "content_delta": "温度が",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高いため気圧が低くなり、水の沸騰温度が"
+        },
+        {
+          "round": 14,
+          "elapsed_s": 24.932,
+          "content_delta": "下",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高いため気圧が低くなり、水の沸騰温度が下"
+        },
+        {
+          "round": 15,
+          "elapsed_s": 25.856,
+          "content_delta": "がるからです。",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高いため気圧が低くなり、水の沸騰温度が下がるからです。"
+        }
+      ],
+      "answer": "富士山の頂上で水が沸騰する温度はおよそ87℃です。理由は、標高が高いため気圧が低くなり、水の沸騰温度が下がるからです。",
+      "reasoning": ""
+    },
+    {
+      "name": "T2_Everest_MT_Followup",
+      "wall_s": 13.916,
+      "ttft_s": 11.017,
+      "completion_tokens": 16,
+      "rounds_count": 4,
+      "ms_per_round": 966.2,
+      "e2e_tok_s": 1.15,
+      "decode_tok_s": 5.17,
+      "rdma_delta_mib": 26702.09,
+      "prompt_lookup_hits": 1,
+      "prompt_lookup_draft_tokens": 15,
+      "last_lru_sq2_hit_pct": 97.21,
+      "prefix_reused_tokens": 109,
+      "finish_reason": "stop",
+      "usage": {
+        "prompt_tokens": 160,
+        "completion_tokens": 16,
+        "total_tokens": 176
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 11.017,
+          "content_delta": "エベレストの頂上",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上"
+        },
+        {
+          "round": 2,
+          "elapsed_s": 11.904,
+          "content_delta": "ではおよそ",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上ではおよそ"
+        },
+        {
+          "round": 3,
+          "elapsed_s": 12.898,
+          "content_delta": "70℃",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上ではおよそ70℃"
+        },
+        {
+          "round": 4,
+          "elapsed_s": 13.916,
+          "content_delta": "になります。",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上ではおよそ70℃になります。"
+        }
+      ],
+      "answer": "エベレストの頂上ではおよそ70℃になります。",
+      "reasoning": ""
+    },
+    {
+      "name": "T3_Shor_JP",
+      "wall_s": 36.084,
+      "ttft_s": 9.475,
+      "completion_tokens": 72,
+      "rounds_count": 28,
+      "ms_per_round": 985.5,
+      "e2e_tok_s": 2.0,
+      "decode_tok_s": 2.67,
+      "rdma_delta_mib": 42109.86,
+      "prompt_lookup_hits": 3,
+      "prompt_lookup_draft_tokens": 45,
+      "last_lru_sq2_hit_pct": 96.88,
+      "prefix_reused_tokens": 0,
+      "finish_reason": "stop",
+      "usage": {
+        "prompt_tokens": 54,
+        "completion_tokens": 72,
+        "total_tokens": 126
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 9.475,
+          "content_delta": "ショアのアル",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアル"
+        },
+        {
+          "round": 2,
+          "elapsed_s": 10.319,
+          "content_delta": "ゴリズム",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズム"
+        },
+        {
+          "round": 3,
+          "elapsed_s": 11.229,
+          "content_delta": "は、",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、"
+        },
+        {
+          "round": 4,
+          "elapsed_s": 12.188,
+          "content_delta": "量子",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子"
+        },
+        {
+          "round": 5,
+          "elapsed_s": 13.153,
+          "content_delta": "並",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並"
+        },
+        {
+          "round": 6,
+          "elapsed_s": 14.079,
+          "content_delta": "列性",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性"
+        },
+        {
+          "round": 7,
+          "elapsed_s": 15.059,
+          "content_delta": "と量子",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子"
+        },
+        {
+          "round": 8,
+          "elapsed_s": 16.12,
+          "content_delta": "も",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子も"
+        },
+        {
+          "round": 9,
+          "elapsed_s": 17.579,
+          "content_delta": "つれを利用",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用"
+        },
+        {
+          "round": 10,
+          "elapsed_s": 19.052,
+          "content_delta": "して、素",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素"
+        },
+        {
+          "round": 11,
+          "elapsed_s": 19.992,
+          "content_delta": "因数分解を",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を"
+        },
+        {
+          "round": 12,
+          "elapsed_s": 20.89,
+          "content_delta": "高速に行",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行"
+        },
+        {
+          "round": 13,
+          "elapsed_s": 21.885,
+          "content_delta": "うことができます。",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。"
+        },
+        {
+          "round": 14,
+          "elapsed_s": 22.821,
+          "content_delta": "量子も",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子も"
+        },
+        {
+          "round": 15,
+          "elapsed_s": 23.685,
+          "content_delta": "つれを利用",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用"
+        },
+        {
+          "round": 16,
+          "elapsed_s": 24.663,
+          "content_delta": "することで、",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、"
+        },
+        {
+          "round": 17,
+          "elapsed_s": 25.598,
+          "content_delta": "複数の",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の"
+        },
+        {
+          "round": 18,
+          "elapsed_s": 26.561,
+          "content_delta": "量子ビットを",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを"
+        },
+        {
+          "round": 19,
+          "elapsed_s": 27.516,
+          "content_delta": "同時に",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に"
+        },
+        {
+          "round": 20,
+          "elapsed_s": 28.435,
+          "content_delta": "処理することが",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが"
+        },
+        {
+          "round": 21,
+          "elapsed_s": 29.391,
+          "content_delta": "可能になり",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが可能になり"
+        },
+        {
+          "round": 22,
+          "elapsed_s": 30.297,
+          "content_delta": "、",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが可能になり、"
+        },
+        {
+          "round": 23,
+          "elapsed_s": 31.217,
+          "content_delta": "計算",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが可能になり、計算"
+        },
+        {
+          "round": 24,
+          "elapsed_s": 32.224,
+          "content_delta": "時間を",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが可能になり、計算時間を"
+        },
+        {
+          "round": 25,
+          "elapsed_s": 33.158,
+          "content_delta": "大幅に",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが可能になり、計算時間を大幅に"
+        },
+        {
+          "round": 26,
+          "elapsed_s": 34.136,
+          "content_delta": "短",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが可能になり、計算時間を大幅に短"
+        },
+        {
+          "round": 27,
+          "elapsed_s": 35.079,
+          "content_delta": "縮",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが可能になり、計算時間を大幅に短縮"
+        },
+        {
+          "round": 28,
+          "elapsed_s": 36.084,
+          "content_delta": "することができます。",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが可能になり、計算時間を大幅に短縮することができます。"
+        }
+      ],
+      "answer": "ショアのアルゴリズムは、量子並列性と量子もつれを利用して、素因数分解を高速に行うことができます。量子もつれを利用することで、複数の量子ビットを同時に処理することが可能になり、計算時間を大幅に短縮することができます。",
+      "reasoning": ""
+    },
+    {
+      "name": "T4_Python_CodeEdit",
+      "wall_s": 46.331,
+      "ttft_s": 31.75,
+      "completion_tokens": 105,
+      "rounds_count": 16,
+      "ms_per_round": 972.1,
+      "e2e_tok_s": 2.27,
+      "decode_tok_s": 7.13,
+      "rdma_delta_mib": 91967.94,
+      "prompt_lookup_hits": 4,
+      "prompt_lookup_draft_tokens": 41,
+      "last_lru_sq2_hit_pct": 96.11,
+      "prefix_reused_tokens": 0,
+      "finish_reason": "stop",
+      "usage": {
+        "prompt_tokens": 176,
+        "completion_tokens": 105,
+        "total_tokens": 281
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 31.75,
+          "content_delta": "```python\nfrom typing import Any",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any"
+        },
+        {
+          "round": 2,
+          "elapsed_s": 32.753,
+          "content_delta": ", List\n\ndef fetch_records(endpoint:",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint:"
+        },
+        {
+          "round": 3,
+          "elapsed_s": 33.837,
+          "content_delta": " str, batch_size: int",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int"
+        },
+        {
+          "round": 4,
+          "elapsed_s": 34.836,
+          "content_delta": " = 64, timeout: int =",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int ="
+        },
+        {
+          "round": 5,
+          "elapsed_s": 35.59,
+          "content_delta": " ",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = "
+        },
+        {
+          "round": 6,
+          "elapsed_s": 36.573,
+          "content_delta": "30, retry_limit: int = ",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = "
+        },
+        {
+          "round": 7,
+          "elapsed_s": 37.583,
+          "content_delta": "3) -> List[Any]:\n  results",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results"
+        },
+        {
+          "round": 8,
+          "elapsed_s": 38.493,
+          "content_delta": " = []\n ",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n "
+        },
+        {
+          "round": 9,
+          "elapsed_s": 39.479,
+          "content_delta": " for attempt in range(re",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(re"
+        },
+        {
+          "round": 10,
+          "elapsed_s": 40.531,
+          "content_delta": "retry_limit):\n    response = request_batch",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch"
+        },
+        {
+          "round": 11,
+          "elapsed_s": 41.464,
+          "content_delta": "(endpoint, batch_size=batch_size, timeout=timeout)\n",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n"
+        },
+        {
+          "round": 12,
+          "elapsed_s": 42.49,
+          "content_delta": "    if response.status == 200:\n",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n"
+        },
+        {
+          "round": 13,
+          "elapsed_s": 43.505,
+          "content_delta": "      results.extend(response.items)\n      return",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return"
+        },
+        {
+          "round": 14,
+          "elapsed_s": 44.502,
+          "content_delta": " results\n  raise RuntimeError('Failed",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed"
+        },
+        {
+          "round": 15,
+          "elapsed_s": 45.342,
+          "content_delta": " to fetch records after retries",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries"
+        },
+        {
+          "round": 16,
+          "elapsed_s": 46.331,
+          "content_delta": ")\n```\n\n```",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries)\n```\n\n```"
+        }
+      ],
+      "answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries)\n```\n\n```",
+      "reasoning": ""
+    }
+  ],
+  "benchmark_metadata": {
+    "hardware": "Single NVIDIA DGX Spark GB10 (sm_121a, 128 GB Unified Memory / 117.5 GiB Linux, Swap = 0 B)",
+    "storage_mode": "100GbE RoCEv2 RDMA remote NVMe MoE backing (Spine resident in GB10 UMA, 41.7 GiB balanced profile, sq2_cap=4051 experts)",
+    "quantization_and_approximations": {
+      "spine_profile": "balanced (NVFP4-b16 + INT8-g128; L0/L92/kv_b/gate/q_a/kv_a/o_proj protected)",
+      "moe_precision": "2-bit Hadamard SQ2 (M=0, no 4-bit fine residual)",
+      "active_experts": "k_active=8 (original model k=16)",
+      "prefill_routing": "Direct 1-Pass Prefill, all prompt tokens eligible (cold_anchor_only=False on prefill), prefill_max_cold_experts=12 per 32-tok chunk, cold_score_margin=0.65, topic_decay_shift=0",
+      "decode_routing": "Cache-aware routing (cache_bias=0.20, max_cold_experts=1, cold_anchor_only=True on speculative tree branches, cold_score_margin=0.65)",
+      "speculative_verification": "Strict Top-1 greedy (temperature=0.0, repetition_penalty=1.0, crossword_margin=0.0, crossword_min_prob_ratio=0.0, Adaptive Tree B=16 + Prompt Lookup)"
+    },
+    "post_run_memory": {
+      "mem_total_gib": 117,
+      "mem_used_gib": 102,
+      "mem_available_gib": 15,
+      "swap_bytes": 0,
+      "gpu_temp_c": 52,
+      "gpu_power_w": 34.2
+    }
+  }
+}

@@ -1,0 +1,777 @@
+{
+  "benchmark_metadata": {
+    "hardware": "Single NVIDIA DGX Spark GB10 (sm_121a, 128 GB Unified Memory / 117.5 GiB Linux, Swap = 0 B)",
+    "storage_mode": "100GbE RoCEv2 RDMA remote NVMe MoE backing (Spine resident in GB10 UMA, 41.7 GiB balanced profile, sq2_cap=4050 experts)",
+    "note": "A/B control run with unlimited prefill cold experts (prefill_max_cold_experts=-1, repetition_penalty=1.05) compared against prefill_max_cold_experts=12 in gb10_93l_capped_prefill_live_bench.json. Shows higher RDMA TTFT (24.6-115.7s) with sharper QFT Shor explanation and intact closing quote in T4, while T4 still exhibits the 2-bit SQ2 token 5941=(re subword slip.",
+    "post_run_memory": {
+      "mem_total_gib": 117,
+      "mem_used_gib": 102,
+      "mem_available_gib": 15,
+      "swap_bytes": 0,
+      "gpu_temp_c": 50,
+      "gpu_power_w": 36.43
+    }
+  },
+  "prompts": [
+    {
+      "name": "T0_France_EN",
+      "wall_s": 34.07,
+      "ttft_s": 34.07,
+      "completion_tokens": 1,
+      "rounds_count": 1,
+      "ms_per_round": 0.0,
+      "e2e_tok_s": 0.03,
+      "decode_tok_s": null,
+      "rdma_delta_mib": 87428.9,
+      "prompt_lookup_hits": 0,
+      "prompt_lookup_draft_tokens": 0,
+      "last_lru_sq2_hit_pct": 30.12,
+      "prefix_reused_tokens": 0,
+      "finish_reason": "stop",
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 34.07,
+          "content_delta": "Paris",
+          "reasoning_delta": "",
+          "cum_answer": "Paris"
+        }
+      ],
+      "answer": "Paris"
+    },
+    {
+      "name": "T1_Fuji_JP",
+      "wall_s": 43.36,
+      "ttft_s": 33.06,
+      "completion_tokens": 43,
+      "rounds_count": 12,
+      "ms_per_round": 937.0,
+      "e2e_tok_s": 0.99,
+      "decode_tok_s": 4.08,
+      "rdma_delta_mib": 119459.0,
+      "prompt_lookup_hits": 2,
+      "prompt_lookup_draft_tokens": 30,
+      "last_lru_sq2_hit_pct": 96.79,
+      "prefix_reused_tokens": 0,
+      "finish_reason": "stop",
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 33.06,
+          "content_delta": "富士山の頂",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂"
+        },
+        {
+          "round": 2,
+          "elapsed_s": 33.95,
+          "content_delta": "上で水が沸騰する温度はおよそ",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ"
+        },
+        {
+          "round": 3,
+          "elapsed_s": 34.92,
+          "content_delta": "約87度です。",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。"
+        },
+        {
+          "round": 4,
+          "elapsed_s": 35.85,
+          "content_delta": "気",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気"
+        },
+        {
+          "round": 5,
+          "elapsed_s": 36.82,
+          "content_delta": "圧が低い",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気圧が低い"
+        },
+        {
+          "round": 6,
+          "elapsed_s": 37.77,
+          "content_delta": "ため、水の",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気圧が低いため、水の"
+        },
+        {
+          "round": 7,
+          "elapsed_s": 38.71,
+          "content_delta": "沸",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気圧が低いため、水の沸"
+        },
+        {
+          "round": 8,
+          "elapsed_s": 39.54,
+          "content_delta": "騰",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気圧が低いため、水の沸騰"
+        },
+        {
+          "round": 9,
+          "elapsed_s": 40.51,
+          "content_delta": "点が",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気圧が低いため、水の沸騰点が"
+        },
+        {
+          "round": 10,
+          "elapsed_s": 41.47,
+          "content_delta": "下",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気圧が低いため、水の沸騰点が下"
+        },
+        {
+          "round": 11,
+          "elapsed_s": 42.39,
+          "content_delta": "がる",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気圧が低いため、水の沸騰点が下がる"
+        },
+        {
+          "round": 12,
+          "elapsed_s": 43.36,
+          "content_delta": "からです。",
+          "reasoning_delta": "",
+          "cum_answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気圧が低いため、水の沸騰点が下がるからです。"
+        }
+      ],
+      "answer": "富士山の頂上で水が沸騰する温度はおよそ約87度です。気圧が低いため、水の沸騰点が下がるからです。"
+    },
+    {
+      "name": "T2_Everest_MT_Followup",
+      "wall_s": 33.36,
+      "ttft_s": 24.64,
+      "completion_tokens": 38,
+      "rounds_count": 11,
+      "ms_per_round": 872.0,
+      "e2e_tok_s": 1.14,
+      "decode_tok_s": 4.24,
+      "rdma_delta_mib": 88519.4,
+      "prompt_lookup_hits": 3,
+      "prompt_lookup_draft_tokens": 38,
+      "last_lru_sq2_hit_pct": 96.88,
+      "prefix_reused_tokens": 102,
+      "finish_reason": "stop",
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 24.64,
+          "content_delta": "エベレストの頂上",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上"
+        },
+        {
+          "round": 2,
+          "elapsed_s": 25.39,
+          "content_delta": "では",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では"
+        },
+        {
+          "round": 3,
+          "elapsed_s": 26.27,
+          "content_delta": "、",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では、"
+        },
+        {
+          "round": 4,
+          "elapsed_s": 27.2,
+          "content_delta": "さ",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では、さ"
+        },
+        {
+          "round": 5,
+          "elapsed_s": 28.1,
+          "content_delta": "らに気圧が低い",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では、さらに気圧が低い"
+        },
+        {
+          "round": 6,
+          "elapsed_s": 28.93,
+          "content_delta": "ため",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では、さらに気圧が低いため"
+        },
+        {
+          "round": 7,
+          "elapsed_s": 29.86,
+          "content_delta": "水の沸騰",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では、さらに気圧が低いため水の沸騰"
+        },
+        {
+          "round": 8,
+          "elapsed_s": 30.67,
+          "content_delta": "点が下が",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では、さらに気圧が低いため水の沸騰点が下が"
+        },
+        {
+          "round": 9,
+          "elapsed_s": 31.54,
+          "content_delta": "り、",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では、さらに気圧が低いため水の沸騰点が下がり、"
+        },
+        {
+          "round": 10,
+          "elapsed_s": 32.41,
+          "content_delta": "およそ70度",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では、さらに気圧が低いため水の沸騰点が下がり、およそ70度"
+        },
+        {
+          "round": 11,
+          "elapsed_s": 33.36,
+          "content_delta": "になります。",
+          "reasoning_delta": "",
+          "cum_answer": "エベレストの頂上では、さらに気圧が低いため水の沸騰点が下がり、およそ70度になります。"
+        }
+      ],
+      "answer": "エベレストの頂上では、さらに気圧が低いため水の沸騰点が下がり、およそ70度になります。"
+    },
+    {
+      "name": "T3_Shor_JP",
+      "wall_s": 89.47,
+      "ttft_s": 35.52,
+      "completion_tokens": 119,
+      "rounds_count": 56,
+      "ms_per_round": 981.0,
+      "e2e_tok_s": 1.33,
+      "decode_tok_s": 2.19,
+      "rdma_delta_mib": 160026.3,
+      "prompt_lookup_hits": 2,
+      "prompt_lookup_draft_tokens": 29,
+      "last_lru_sq2_hit_pct": 97.46,
+      "prefix_reused_tokens": 0,
+      "finish_reason": "stop",
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 35.52,
+          "content_delta": "ショアのアルゴリズ",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズ"
+        },
+        {
+          "round": 2,
+          "elapsed_s": 36.39,
+          "content_delta": "ム",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズム"
+        },
+        {
+          "round": 3,
+          "elapsed_s": 37.34,
+          "content_delta": "の核心は",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は"
+        },
+        {
+          "round": 4,
+          "elapsed_s": 38.22,
+          "content_delta": "、素",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素"
+        },
+        {
+          "round": 5,
+          "elapsed_s": 39.14,
+          "content_delta": "因数分解を",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を"
+        },
+        {
+          "round": 6,
+          "elapsed_s": 40.07,
+          "content_delta": "「周期",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期"
+        },
+        {
+          "round": 7,
+          "elapsed_s": 41.0,
+          "content_delta": "も",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期も"
+        },
+        {
+          "round": 8,
+          "elapsed_s": 41.94,
+          "content_delta": "ど",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もど"
+        },
+        {
+          "round": 9,
+          "elapsed_s": 42.87,
+          "content_delta": "き",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき"
+        },
+        {
+          "round": 10,
+          "elapsed_s": 43.78,
+          "content_delta": "関数の",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の"
+        },
+        {
+          "round": 11,
+          "elapsed_s": 44.71,
+          "content_delta": "周期性を",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を"
+        },
+        {
+          "round": 12,
+          "elapsed_s": 45.68,
+          "content_delta": "見",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見"
+        },
+        {
+          "round": 13,
+          "elapsed_s": 46.63,
+          "content_delta": "つける",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける"
+        },
+        {
+          "round": 14,
+          "elapsed_s": 47.59,
+          "content_delta": "問題」に",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に"
+        },
+        {
+          "round": 15,
+          "elapsed_s": 49.04,
+          "content_delta": "帰",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰"
+        },
+        {
+          "round": 16,
+          "elapsed_s": 50.53,
+          "content_delta": "着",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着"
+        },
+        {
+          "round": 17,
+          "elapsed_s": 51.53,
+          "content_delta": "させる",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる"
+        },
+        {
+          "round": 18,
+          "elapsed_s": 52.6,
+          "content_delta": "点と",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と"
+        },
+        {
+          "round": 19,
+          "elapsed_s": 53.57,
+          "content_delta": "、その",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その"
+        },
+        {
+          "round": 20,
+          "elapsed_s": 54.57,
+          "content_delta": "周期探索を量子",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子"
+        },
+        {
+          "round": 21,
+          "elapsed_s": 55.46,
+          "content_delta": "も",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子も"
+        },
+        {
+          "round": 22,
+          "elapsed_s": 56.31,
+          "content_delta": "つれ",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれ"
+        },
+        {
+          "round": 23,
+          "elapsed_s": 57.28,
+          "content_delta": "や",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや"
+        },
+        {
+          "round": 24,
+          "elapsed_s": 58.49,
+          "content_delta": "干",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干"
+        },
+        {
+          "round": 25,
+          "elapsed_s": 60.09,
+          "content_delta": "渋を",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を"
+        },
+        {
+          "round": 26,
+          "elapsed_s": 61.3,
+          "content_delta": "用いて",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて"
+        },
+        {
+          "round": 27,
+          "elapsed_s": 62.26,
+          "content_delta": "高速",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速"
+        },
+        {
+          "round": 28,
+          "elapsed_s": 63.19,
+          "content_delta": "に行う",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う"
+        },
+        {
+          "round": 29,
+          "elapsed_s": 64.12,
+          "content_delta": "量子フ",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フ"
+        },
+        {
+          "round": 30,
+          "elapsed_s": 65.09,
+          "content_delta": "ュ",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フュ"
+        },
+        {
+          "round": 31,
+          "elapsed_s": 66.08,
+          "content_delta": "ーリ",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリ"
+        },
+        {
+          "round": 32,
+          "elapsed_s": 67.03,
+          "content_delta": "エ変",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変"
+        },
+        {
+          "round": 33,
+          "elapsed_s": 67.95,
+          "content_delta": "換",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換"
+        },
+        {
+          "round": 34,
+          "elapsed_s": 68.97,
+          "content_delta": "（QFT",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT"
+        },
+        {
+          "round": 35,
+          "elapsed_s": 69.93,
+          "content_delta": "）にあります。",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。"
+        },
+        {
+          "round": 36,
+          "elapsed_s": 70.87,
+          "content_delta": "古典",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典"
+        },
+        {
+          "round": 37,
+          "elapsed_s": 71.78,
+          "content_delta": "計算では",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では"
+        },
+        {
+          "round": 38,
+          "elapsed_s": 72.73,
+          "content_delta": "難",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難"
+        },
+        {
+          "round": 39,
+          "elapsed_s": 73.64,
+          "content_delta": "しい",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい"
+        },
+        {
+          "round": 40,
+          "elapsed_s": 74.58,
+          "content_delta": "位数の",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の"
+        },
+        {
+          "round": 41,
+          "elapsed_s": 75.49,
+          "content_delta": "決定を",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を"
+        },
+        {
+          "round": 42,
+          "elapsed_s": 76.56,
+          "content_delta": "、量子",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子"
+        },
+        {
+          "round": 43,
+          "elapsed_s": 77.48,
+          "content_delta": "並",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並"
+        },
+        {
+          "round": 44,
+          "elapsed_s": 78.37,
+          "content_delta": "列",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列"
+        },
+        {
+          "round": 45,
+          "elapsed_s": 79.26,
+          "content_delta": "性と",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と"
+        },
+        {
+          "round": 46,
+          "elapsed_s": 80.23,
+          "content_delta": "確率",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率"
+        },
+        {
+          "round": 47,
+          "elapsed_s": 81.18,
+          "content_delta": "振幅の",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の"
+        },
+        {
+          "round": 48,
+          "elapsed_s": 82.05,
+          "content_delta": "干渋によって効",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効"
+        },
+        {
+          "round": 49,
+          "elapsed_s": 83.0,
+          "content_delta": "率的に",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効率的に"
+        },
+        {
+          "round": 50,
+          "elapsed_s": 83.94,
+          "content_delta": "行",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効率的に行"
+        },
+        {
+          "round": 51,
+          "elapsed_s": 84.8,
+          "content_delta": "える",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効率的に行える"
+        },
+        {
+          "round": 52,
+          "elapsed_s": 85.79,
+          "content_delta": "ため、",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効率的に行えるため、"
+        },
+        {
+          "round": 53,
+          "elapsed_s": 86.79,
+          "content_delta": "結果",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効率的に行えるため、結果"
+        },
+        {
+          "round": 54,
+          "elapsed_s": 87.67,
+          "content_delta": "的に素",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効率的に行えるため、結果的に素"
+        },
+        {
+          "round": 55,
+          "elapsed_s": 88.56,
+          "content_delta": "因数分解が",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効率的に行えるため、結果的に素因数分解が"
+        },
+        {
+          "round": 56,
+          "elapsed_s": 89.47,
+          "content_delta": "高速化します。",
+          "reasoning_delta": "",
+          "cum_answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効率的に行えるため、結果的に素因数分解が高速化します。"
+        }
+      ],
+      "answer": "ショアのアルゴリズムの核心は、素因数分解を「周期もどき関数の周期性を見つける問題」に帰着させる点と、その周期探索を量子もつれや干渋を用いて高速に行う量子フューリエ変換（QFT）にあります。古典計算では難しい位数の決定を、量子並列性と確率振幅の干渋によって効率的に行えるため、結果的に素因数分解が高速化します。"
+    },
+    {
+      "name": "T4_Python_CodeEdit",
+      "wall_s": 130.48,
+      "ttft_s": 115.7,
+      "completion_tokens": 104,
+      "rounds_count": 15,
+      "ms_per_round": 1056.0,
+      "e2e_tok_s": 0.8,
+      "decode_tok_s": 6.97,
+      "rdma_delta_mib": 410132.3,
+      "prompt_lookup_hits": 4,
+      "prompt_lookup_draft_tokens": 41,
+      "last_lru_sq2_hit_pct": 96.35,
+      "prefix_reused_tokens": 0,
+      "finish_reason": "stop",
+      "rounds": [
+        {
+          "round": 1,
+          "elapsed_s": 115.7,
+          "content_delta": "```python\nfrom typing import Any",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any"
+        },
+        {
+          "round": 2,
+          "elapsed_s": 116.8,
+          "content_delta": ", List\n\ndef fetch_records(endpoint:",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint:"
+        },
+        {
+          "round": 3,
+          "elapsed_s": 118.25,
+          "content_delta": " str, batch_size: int",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int"
+        },
+        {
+          "round": 4,
+          "elapsed_s": 119.88,
+          "content_delta": " = 64, timeout: int =",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int ="
+        },
+        {
+          "round": 5,
+          "elapsed_s": 120.72,
+          "content_delta": " ",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = "
+        },
+        {
+          "round": 6,
+          "elapsed_s": 121.77,
+          "content_delta": "30, retry_limit: int = ",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = "
+        },
+        {
+          "round": 7,
+          "elapsed_s": 122.76,
+          "content_delta": "3) -> List[Any]:\n",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n"
+        },
+        {
+          "round": 8,
+          "elapsed_s": 123.73,
+          "content_delta": "  results = []\n  for attempt in",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in"
+        },
+        {
+          "round": 9,
+          "elapsed_s": 124.67,
+          "content_delta": " range(re",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(re"
+        },
+        {
+          "round": 10,
+          "elapsed_s": 125.71,
+          "content_delta": "retry_limit):\n    response = request_batch",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch"
+        },
+        {
+          "round": 11,
+          "elapsed_s": 126.69,
+          "content_delta": "(endpoint, batch_size=batch_size, timeout=timeout)\n",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n"
+        },
+        {
+          "round": 12,
+          "elapsed_s": 127.69,
+          "content_delta": "    if response.status == 200:\n",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n"
+        },
+        {
+          "round": 13,
+          "elapsed_s": 128.66,
+          "content_delta": "      results.extend(response.items)\n      return",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return"
+        },
+        {
+          "round": 14,
+          "elapsed_s": 129.64,
+          "content_delta": " results\n  raise RuntimeError('Failed",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed"
+        },
+        {
+          "round": 15,
+          "elapsed_s": 130.48,
+          "content_delta": " to fetch records after retries')\n```",
+          "reasoning_delta": "",
+          "cum_answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries')\n```"
+        }
+      ],
+      "answer": "```python\nfrom typing import Any, List\n\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> List[Any]:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries')\n```"
+    }
+  ]
+}
