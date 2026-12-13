@@ -1,5 +1,7 @@
 # KISNnoichigeki V7 — Kimi-K3.1-Pro (2.78T) Inference on One 128 GB DGX Spark with Remote NVMe Backing
 
+← [Repository Home](../README.md) · [`V6` Series (`DeepSeek-V4.1` 552B / Lossless Greedy)](../docs/V6_SERIES.md)
+
 **Nothing new, scientifically — no new model architecture; an experiment in inference systems engineering.**
 
 We combine established inference techniques to explore how far a single 128 GB unified-memory accelerator (`NVIDIA GB10`) can be pushed when running all 93 layers of a 2.78-trillion-parameter MoE model backed by remote NVMe storage: mixed-precision Spine quantization (`NVFP4-b16` / `INT8-g128` with sensitive projections protected), 2-bit Hadamard `SQ2` MoE caching (`5,217` hot experts), coalesced `sm_121a` `WMMA` kernels, sparse Top-256 CPU `INT8` Markov drafting (`~10 ms/R`, freeing `80 MiB` GPU VRAM), a single-pass C++ product automaton (`UTF-8 DFA × Anti-Echo × Cycle-Breaker × Syntax-PDA` + optional `Policy-DFA` / `WFSA` / `SAM`) driving **State-Dependent Selection & State-Adaptive MoE Routing**, and `100GbE` RoCEv2 cold-miss streaming.
