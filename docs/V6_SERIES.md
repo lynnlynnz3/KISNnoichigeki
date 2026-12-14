@@ -1,4 +1,4 @@
-# KISNnoichigeki `V6` Series (`V6.6.1`–`V6.1`) — `DeepSeek-V4.1` (552B) & `LingSante-3.1-flash` (560B)
+# KISNnoichigeki `V6` Series (`V6.6.2`–`V6.1`) — `DeepSeek-V4.1` (552B) & `LingSante-3.1-flash` (560B)
 
 ← [Repository Home](../README.md) · [`V7` Edition (`Kimi-K3.1-Pro` 2.78T on Single GB10)](../kimi-k31-pro-gb10/README.md)
 
@@ -53,7 +53,9 @@
 
 ---
 
-## ⚡ 30-Second Single-Spark Install Kit & `V6.6` Parity Quickstart (Inspect Script Before Running)
+## ⚡ 30-Second Single-Spark Install Kit (`V6.6.2` Auto-Path Fix) & `V6.6` Parity Quickstart
+
+> **`V6.6.2` Installer Fix:** `kisn_v6_installer.py` now auto-resolves `unit_gpu_v6_h64vq_lru.cu`, `convert_h64vq_v6.py`, and `patches/gb10` directly from `benchmarks/kisn-v6-kit/` (replacing the stale internal `r870_v6_universal_engine` fallback message). All `V6.6.1` certification results remain unchanged.
 
 ```bash
 # 1. Generate & inspect install bundle (now wires V6.6 patch & Gate 1 self-test when LLAMA_SRC_DIR is set)

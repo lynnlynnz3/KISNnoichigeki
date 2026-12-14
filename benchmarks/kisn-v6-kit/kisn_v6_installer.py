@@ -1101,17 +1101,40 @@ def emit_install_bundle(hw: HardwareProfile, prefs: InstallPreferences, plan: In
     )
 
     # 2) build_v6.sh（安全・独立ディレクトリへのビルド）
+    kit_dir = Path(__file__).resolve().parent
+    default_patch_dir = kit_dir.parent.parent / "patches" / "gb10"
     nvcc_flag_str = " ".join(plan.nvcc_cmd_flags)
     uring_link = "-luring" if hw.toolchain.has_liburing else ""
     build_sh = f"""#!/usr/bin/env bash
 set -euo pipefail
-# KISNnoichigeki V6.6 — Deterministic Isolated Build Script
+# KISNnoichigeki V6.6.2 — Deterministic Isolated Build Script
 # Target: {plan.model_display_name} on {plan.sm_arch} (discrete={int(plan.discrete_gpu)})
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." 2>/dev/null && pwd || echo "$SCRIPT_DIR")"
-ENGINE_SRC="${{KISN_V6_SRC_DIR:-$SCRIPT_DIR/src}}"
-V66_PATCH_DIR="${{KISN_V66_PATCH_DIR:-$REPO_ROOT/patches/gb10}}"
+KIT_DIR_DEFAULT="{kit_dir}"
+if [ -n "${{KISN_V6_SRC_DIR:-}}" ]; then
+  ENGINE_SRC="$KISN_V6_SRC_DIR"
+elif [ -f "$SCRIPT_DIR/src/unit_gpu_v6_h64vq_lru.cu" ]; then
+  ENGINE_SRC="$SCRIPT_DIR/src"
+elif [ -f "$SCRIPT_DIR/unit_gpu_v6_h64vq_lru.cu" ]; then
+  ENGINE_SRC="$SCRIPT_DIR"
+elif [ -f "$KIT_DIR_DEFAULT/unit_gpu_v6_h64vq_lru.cu" ]; then
+  ENGINE_SRC="$KIT_DIR_DEFAULT"
+elif [ -f "$REPO_ROOT/benchmarks/kisn-v6-kit/unit_gpu_v6_h64vq_lru.cu" ]; then
+  ENGINE_SRC="$REPO_ROOT/benchmarks/kisn-v6-kit"
+else
+  echo "[ERROR] unit_gpu_v6_h64vq_lru.cu not found."
+  echo "        Set KISN_V6_SRC_DIR=/path/to/KISNnoichigeki/benchmarks/kisn-v6-kit and re-run build_v6.sh."
+  exit 1
+fi
+if [ -n "${{KISN_V66_PATCH_DIR:-}}" ]; then
+  V66_PATCH_DIR="$KISN_V66_PATCH_DIR"
+elif [ -d "{default_patch_dir}" ]; then
+  V66_PATCH_DIR="{default_patch_dir}"
+else
+  V66_PATCH_DIR="$REPO_ROOT/patches/gb10"
+fi
 NVCC="{hw.toolchain.nvcc_path}"
 
 if [ -n "${{LLAMA_SRC_DIR:-}}" ] && [ -f "$V66_PATCH_DIR/apply_v66_oracle_parity_fixes.py" ]; then
@@ -1119,7 +1142,7 @@ if [ -n "${{LLAMA_SRC_DIR:-}}" ] && [ -f "$V66_PATCH_DIR/apply_v66_oracle_parity
   python3 "$V66_PATCH_DIR/apply_v66_oracle_parity_fixes.py" --llama-src "$LLAMA_SRC_DIR"
 fi
 
-echo "=== [1/3] Building V6 Standalone Self-Test ({plan.sm_arch}) ==="
+echo "=== [1/3] Building V6 Standalone Self-Test ({plan.sm_arch}) from $ENGINE_SRC ==="
 "$NVCC" {nvcc_flag_str} -DKISN_H64VQ_V6_STANDALONE_TEST \\
   "$ENGINE_SRC/unit_gpu_v6_h64vq_lru.cu" -lpthread {uring_link} \\
   -o "$SCRIPT_DIR/test_v6_standalone"
@@ -1132,7 +1155,7 @@ if [ -f "$V66_PATCH_DIR/test_v66_det_i64_superaccum.cu" ]; then
 fi
 
 echo "=== [3/3] Done: $SCRIPT_DIR/test_v6_standalone ==="
-echo "Note: For full V6.6 exact target parity (100% Observed Target Parity), set LLAMA_KISN_EXACT_T1_MATCH=1"
+echo "Note: For full V6.6.1+ exact target parity (100% Observed Target Parity), set LLAMA_KISN_EXACT_T1_MATCH=1"
 echo "      after applying patches/gb10/apply_v66_oracle_parity_fixes.py to your llama.cpp & unit_gpu sources."
 """
     write_executable(out_dir / "build_v6.sh", build_sh)
@@ -1147,13 +1170,19 @@ echo "      after applying patches/gb10/apply_v66_oracle_parity_fixes.py to your
     gpu0 = plan.selected_gpus[0].index if plan.selected_gpus else 0
     convert_sh = f"""#!/usr/bin/env bash
 set -euo pipefail
-# KISNnoichigeki V6 — H64-VQ 2-bit Self-Drafter Offline Pack Converter
+# KISNnoichigeki V6.6.2 — H64-VQ 2-bit Self-Drafter Offline Pack Converter
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export CUDA_VISIBLE_DEVICES={gpu0}
 
 PACK_DIR="{prefs.exact_pack_dir}"
 OUT_DIR="{prefs.h64vq_source}"
-CONVERTER="${{KISN_V6_CONVERTER:-./convert_h64vq_v6.py}}"
+if [ -n "${{KISN_V6_CONVERTER:-}}" ]; then
+  CONVERTER="$KISN_V6_CONVERTER"
+elif [ -f "./convert_h64vq_v6.py" ]; then
+  CONVERTER="./convert_h64vq_v6.py"
+else
+  CONVERTER="{kit_dir / 'convert_h64vq_v6.py'}"
+fi
 
 python3 -u "$CONVERTER" \\
   --pack-dir "$PACK_DIR" \\
@@ -1223,11 +1252,16 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 echo "=== [Step 1/3] Hardware & Swap=0 B Pre-Flight Check ==="
 bash "$SCRIPT_DIR/self_test_v6.sh"
 
-echo "=== [Step 2/3] Building KISNnoichigeki V6 Engine ({plan.sm_arch}) ==="
-if [ -f "${{KISN_V6_SRC_DIR:-$SCRIPT_DIR/src}}/unit_gpu_v6_h64vq_lru.cu" ]; then
+echo "=== [Step 2/3] Building KISNnoichigeki V6.6.2 Engine ({plan.sm_arch}) ==="
+KIT_DIR_DEFAULT="{kit_dir}"
+if [ -f "${{KISN_V6_SRC_DIR:-}}/unit_gpu_v6_h64vq_lru.cu" ] \\
+   || [ -f "$SCRIPT_DIR/src/unit_gpu_v6_h64vq_lru.cu" ] \\
+   || [ -f "$SCRIPT_DIR/unit_gpu_v6_h64vq_lru.cu" ] \\
+   || [ -f "$KIT_DIR_DEFAULT/unit_gpu_v6_h64vq_lru.cu" ] \\
+   || [ -f "$SCRIPT_DIR/../../benchmarks/kisn-v6-kit/unit_gpu_v6_h64vq_lru.cu" ]; then
   bash "$SCRIPT_DIR/build_v6.sh"
 else
-  echo "[INFO] Set KISN_V6_SRC_DIR=/path/to/r870_v6_universal_engine and re-run build_v6.sh."
+  echo "[INFO] Set KISN_V6_SRC_DIR=/path/to/KISNnoichigeki/benchmarks/kisn-v6-kit and re-run build_v6.sh."
 fi
 
 echo "=== [Step 3/3] Ready! ==="
