@@ -4,18 +4,23 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, Product-Automato
 
 ---
 
-## Architecture Vision: Loosely-Coupled Heterogeneous PC Clusters (`10GbE`) & Multi-Tier `KTR4`
+## Architecture Vision & 4 Primary Deployment Targets
 
-`KTR4` (**ECC-KTR4**: Type-II HARQ Margin-Locked Dynamic-Overlay MoE) pairs ultra-low-bit resident execution with a `< 10 µs` deterministic **Product Automaton** that unifies drafter control, MoE routing, dynamic error-check thresholds (`update_policy()`), and extensible specialist dictionary / DB / EHR adapters (`Ktr4AdapterCallback`):
+`KTR4` (**ECC-KTR4**: Type-II HARQ Margin-Locked Dynamic-Overlay MoE) pairs ultra-low-bit resident execution with a `< 10 µs` deterministic **Product Automaton** that unifies drafter control, MoE routing, dynamic error-check thresholds (`update_policy()`), and extensible specialist dictionary / DB / EHR adapters (`Ktr4AdapterCallback`).
 
-1. **Loosely-Coupled Heterogeneous PC Cluster over Ordinary `10GbE` (Architecture Blueprint, Untested On-Site)**:
-   - **Target**: Asymmetric leftover lab/office PCs (e.g., `32×` commodity `8 GB GPU + 32 GB DRAM` workstations = `256 GB` VRAM + `1 TB` DRAM, or mixed GPUs on ordinary `10GbE` LAN — zero NVLink / InfiniBand required).
-   - **Near-Memory MoE RPC (Ship Activations, Not Weights)**: Instead of pulling `9–18 MiB` expert weights across `10GbE` (`1.25 GB/s`), each worker pins its assigned MoE shard (`KTR3`/`SQ2` + `Exact 4-bit` local overlay) in local VRAM/DRAM and receives only the tiny FP16 activation vector (`10 KiB`/tok for DS41, `14 KiB`/tok for Kimi — **`~1,000×` smaller than weights**), returning the partial MoE sum (`~33.8 ms/round` single-hop wire baseline for `92L × T=16` on `10GbE`, scaling with per-layer worker fanout).
-   - **Asymmetric Role Assignment**: Stronger nodes host Spine + hot experts; commodity nodes host warm/cold shards and KTR4 Exact-4bit verification shards, invoked only on the few percent of low-margin tokens/rounds triggered by the Product Automaton.
-2. **Standalone Multi-GPU PCs (`176 GiB` VRAM + Host DRAM + Local NVMe SSD RAID, Zero `100GbE` Needed)**:
-   - **`8× V100 16GB + 2× RTX 3090 24GB`** (`7.2 TB/s` HBM2 + `1.87 TB/s` GDDR6X) & **`4× V100 32GB + 2× RTX 3090 24GB`** (`sm_70;sm_86`): turnkey install & run scripts included for both **DS41 552B KTR4** (`106.97 GiB` 100% Zero-SSD KTR3 EP + `32 GiB` Host-DRAM Exact-4bit overlay) and **Kimi 2.78T KTR4** (`2× 3090` Spine + `128 GiB` V100 HBM2 MoE LRU + Host DRAM second-tier cache + local NVMe RAID).
-3. **`1× DGX Spark` (`128 GB` UMA, Local NVMe) for DS41 `552B` & `2× 4TB DGX Spark` Dual (`256 GB` UMA, `200GbE` QSFP) for Kimi `2.78T`**:
-   - Verified on real silicon: DS41 `552B` `KTR4` runs standalone on `1× DGX Spark` with **`Swap = 0 B`** (`15.64 tok/s` Pure AR / `35.93 tok/s` Vision JSON peak, `5/5` KTR3 errors repaired); Kimi `2.78T` `KTR4` scales cleanly to whisper-quiet `~90W` `2× 4TB DGX Spark` Dual (`run_kimi_ktr4_dual_dgx_spark.sh`).
+### Vision: Loosely-Coupled Heterogeneous PC Clusters (`10GbE`, Architecture Blueprint — Untested On-Site)
+- **Target**: Asymmetric leftover lab/office PCs (e.g., `32×` commodity `8 GB GPU + 32 GB DRAM` workstations = `256 GB` VRAM + `1 TB` DRAM, or mixed GPUs on ordinary `10GbE` LAN — zero NVLink / InfiniBand required).
+- **Near-Memory MoE RPC (Ship Activations, Not Weights)**: Instead of pulling `9–18 MiB` expert weights across `10GbE` (`1.25 GB/s`), each worker pins its assigned MoE shard (`KTR3`/`SQ2` + `Exact 4-bit` local overlay) in local VRAM/DRAM and receives only the tiny FP16 activation vector (`10 KiB`/tok for DS41, `14 KiB`/tok for Kimi — **`~1,000×` smaller than weights**), returning the partial MoE sum (`~33.8 ms/round` single-hop wire baseline for `92L × T=16` on `10GbE`, scaling with per-layer worker fanout).
+- **Asymmetric Role Assignment**: Stronger nodes host Spine + hot experts; commodity nodes host warm/cold shards and KTR4 verification shards, invoked only on the small fraction of uncertain tokens/rounds selected by the Product Automaton.
+
+### 4 Primary Supported Hardware × Model Configurations
+
+| # | Platform | Target Model | Architecture & Memory Tiering | Turnkey Scripts | Status |
+|---|---|---|---|---|---|
+| **1** | **Single `1× DGX Spark`** (`128 GB` UMA, Local NVMe) | **`DeepSeek-V4.1-Flash-1214` (552B)** | `KTR4` Near-Lossless (`97.44 GiB` KTR3 + local NVMe Exact 4-bit MXFP4 Overlay) / `KTR3` Zero-SSD (`Swap = 0 B`) | [`ds41-trellis-v2/install_gb10.sh`](ds41-trellis-v2/install_gb10.sh) · [`run_server_dgx_spark.sh`](ds41-trellis-v2/scripts/run_server_dgx_spark.sh) | **Verified on silicon** (`KTR4` `15.64` AR / `35.93` Vision JSON; `KTR3` `19.95` AR / `38.03` Vision JSON) |
+| **2** | **Dual `2× 4TB DGX Spark`** (`256 GB` UMA, `200GbE` QSFP) | **`Kimi-K3.1-Pro` (2.78T)** | `KTR4` Automaton HARQ (`41.66 GiB` Spine + `~160 GiB` combined UMA SQ2/DRAM + `4 TB` NVMe backing, whisper-quiet `~90W`) | [`kimi-k31-pro-gb10/run_kimi_ktr4_dual_dgx_spark.sh`](kimi-k31-pro-gb10/run_kimi_ktr4_dual_dgx_spark.sh) | Turnkey `ROLE=backing\|compute` ready (untested on 2× Sparks) |
+| **3** | **`V100×N + RTX 3090×N` Standalone PC** (`sm_70;sm_86`, Zero `100GbE`) | **`DeepSeek-V4.1-Flash-1214` (552B)** | `KTR4` / `KTR3` (`106.97 GiB` 100% Zero-SSD EP + Host-DRAM Engram + `32 GiB` Host-DRAM Exact-4bit Overlay): `6× V100 16GB + 2× 3090` (`144 GiB`) & `4× V100 32GB + 2× 3090` (`176 GiB`) | [`ds41-trellis-v2/install_ktr4_v100_32g_3090.sh`](ds41-trellis-v2/install_ktr4_v100_32g_3090.sh) · [`run_server_ktr4_4xv100_32g_2x3090.sh`](ds41-trellis-v2/scripts/run_server_ktr4_4xv100_32g_2x3090.sh) | **Verified on `6× V100 16GB + 2× 3090`** (`KTR3` `52.60` Code / `67.44` Vision JSON); `4× V100 32GB + 2× 3090` `KTR4` turnkey ready |
+| **4** | **`V100×N + RTX 3090×N` Standalone PC** (`sm_70;sm_86`, Local NVMe RAID, Zero `100GbE`) | **`Kimi-K3.1-Pro` (2.78T)** | `KTR4` Automaton HARQ (`2× 3090` Spine + `128 GiB` V100 HBM2 MoE LRU + Host DRAM Tier-2 + local NVMe RAID): `8× V100 16GB + 2× 3090` (`7.2 TB/s` HBM2) & `4× V100 32GB + 2× 3090` | [`kimi-k31-pro-gb10/install_kimi_ktr4_4xv100_32g_2x3090.sh`](kimi-k31-pro-gb10/install_kimi_ktr4_4xv100_32g_2x3090.sh) · [`run_kimi_ktr4_8xv100_16g_2x3090.sh`](kimi-k31-pro-gb10/run_kimi_ktr4_8xv100_16g_2x3090.sh) · [`run_kimi_ktr4_4xv100_32g_2x3090.sh`](kimi-k31-pro-gb10/run_kimi_ktr4_4xv100_32g_2x3090.sh) | Turnkey standalone scripts ready (`10/10` Gate-1; live standalone bench scheduled next) |
 
 ---
 

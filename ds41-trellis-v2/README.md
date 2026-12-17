@@ -10,10 +10,11 @@ MIT-licensed CUDA kernels, `llama.cpp` runtime integration, deterministic encode
    - **Target**: Asymmetric leftover lab/office PCs (e.g., `32×` commodity `8 GB GPU + 32 GB DRAM` machines = `256 GB` VRAM + `1 TB` DRAM, or any mix of older/newer GPUs on standard `10GbE` LAN).
    - **Near-Memory MoE RPC (Ship Activations, Not Weights)**: Instead of pulling `9–18 MiB` expert weights across `10GbE` (`1.25 GB/s`), each worker pins its assigned MoE shard (`KTR3`/`SQ2` + `Exact 4-bit` local overlay) in local VRAM/DRAM and receives only the tiny FP16 activation vector (`10 KiB`/tok for DS41, `14 KiB`/tok for Kimi — **`~1,000×` smaller than weights**), returning the partial MoE sum (`~33.8 ms/round` single-hop wire baseline for `92L × T=16` on `10GbE`, scaling with per-layer worker fanout).
    - **Asymmetric Role Assignment**: Stronger nodes host Spine + hot experts; commodity nodes host warm/cold shards and KTR4 Exact-4bit verification shards, invoked only on the few percent of low-margin tokens/rounds selected by the Product Automaton.
-2. **Standalone Multi-GPU PC (`4× V100 32GB + 2× RTX 3090` or `8× V100 16GB + 2× RTX 3090`, `176 GiB` VRAM + Host DRAM + Local NVMe RAID)**:
-   - Zero network required (`100GbE`-free standalone box): runs DS41 `552B` (`106.97 GiB` 100% Zero-SSD KTR3 EP + `32 GiB` Host-DRAM Exact-4bit overlay) and Kimi `2.78T` (`2× 3090` Spine + `128 GiB` V100 HBM2 MoE LRU + Host DRAM + local NVMe RAID). Turnkey `sm_70;sm_86` install & run scripts included below.
-3. **Single `1× DGX Spark` (`128 GB` UMA, Local Internal NVMe, `Swap = 0 B`) & Dual `2× 4TB DGX Spark` (`256 GB` UMA, `200GbE` QSFP)**:
-   - Verified on real silicon: DS41 `552B` `KTR4` runs standalone on `1× DGX Spark` (`15.64 tok/s` Pure AR / `35.93 tok/s` Vision JSON peak, `Swap = 0 B`, `5/5` KTR3 errors repaired); Kimi `2.78T` `KTR4` scales to whisper-quiet `~90W` `2× 4TB DGX Spark` Dual.
+2. **Primary DS41 Targets**:
+   - **Single `1× DGX Spark` (`128 GB` UMA, Local Internal NVMe, `Swap = 0 B`)**: Verified on real silicon (`15.64 tok/s` Pure AR / `35.93 tok/s` Vision JSON `KTR4`; `19.95` AR / `38.03` Vision JSON `KTR3`, `5/5` KTR3 errors repaired).
+   - **`V100×N + RTX 3090×N` Standalone PC (`sm_70;sm_86`, Zero `100GbE`)**: Verified on `6× V100 16GB + 2× RTX 3090` (`144 GiB` VRAM, `KTR3` `52.60` Code / `67.44` Vision JSON, `0.000 GB` MoE SSD); turnkey `KTR4` scripts included for `4× V100 32GB + 2× RTX 3090` (`176 GiB` VRAM + `32 GiB` Host-DRAM Exact-4bit overlay).
+3. **Companion Kimi `2.78T` Targets** (in [`../kimi-k31-pro-gb10/`](../kimi-k31-pro-gb10/README.md)):
+   - **Dual `2× 4TB DGX Spark`** (`256 GB` UMA, `200GbE` QSFP) & **`V100×N + RTX 3090×N` Standalone PC** (`8× V100 16GB + 2× 3090` / `4× V100 32GB + 2× 3090`, local NVMe RAID, zero `100GbE`).
 
 ---
 

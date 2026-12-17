@@ -9,15 +9,15 @@
 - **Verification Contract & Escalation Tiers (Important Disclosure)**:
   - `--ktr4-verify-active-k 16 --ktr4-verify-fine-m 0` upgrades `k=8 → k=16` routing **still in 2-bit SQ2** (with quantized Spine); `--ktr4-verify-fine-m 256` (or `512`) further adds partial 4-bit SQ4 residual refinement (`8.3%–16.7%` of `3,072` neurons). Both modes are higher-fidelity **approximate** verifiers rather than bit-exact NVFP4. For true **Near-Lossless** escalation against full 4-bit MXFP4 weights, see [`../ds41-trellis-v2/`](../ds41-trellis-v2/README.md).
 
-### Deployment Targets (From Loosely-Coupled `10GbE` Clusters to Standalone Multi-GPU PCs & Dual Spark)
+### Deployment Targets (Dual `2× 4TB DGX Spark` · `V100×N + RTX 3090×N` Standalone PC · `10GbE` Cluster Blueprint)
 
 1. **Loosely-Coupled Heterogeneous PC Cluster (`10GbE` Near-Memory MoE RPC — Architecture Blueprint, Untested On-Site)**:
    - Runs `2.78T` Kimi across asymmetric leftover PCs (e.g., `32×` `8 GB GPU + 32 GB DRAM` = `256 GB` VRAM + `1 TB` DRAM on standard `10GbE`) by shipping only `14 KiB`/token FP16 activations (`~33.8 ms/round` single-hop wire baseline for `92L × T=16` over `10GbE`, scaling with per-layer worker fanout) instead of `8.86 MiB` expert weights (`~1,000×` less traffic). Stronger nodes host Spine + hot experts; commodity nodes host warm/cold & KTR4 verification shards.
-2. **Standalone Multi-GPU PC (`176 GiB` VRAM + Host DRAM + Local NVMe RAID — Zero `100GbE` Required)**:
+2. **Dual `2× 4TB DGX Spark` (`256 GB` UMA, `200GbE` QSFP, Whisper-Quiet `~90W`)**:
+   - [`./run_kimi_ktr4_dual_dgx_spark.sh`](run_kimi_ktr4_dual_dgx_spark.sh): Spark #2 (`ROLE=backing`) serves the full `2.78T` store from `4 TB` NVMe + `~102 GiB` DRAM cache; Spark #1 (`ROLE=compute`) runs Spine + `6,491`-slot SQ2 LRU + Product Automaton `KTR4` (`~160 GiB` combined Zero-SSD RAM).
+3. **`V100×N + RTX 3090×N` Standalone Multi-GPU PC (`176 GiB` VRAM + Host DRAM + Local NVMe RAID — Zero `100GbE` Required)**:
    - **`8× V100 16GB + 2× RTX 3090 24GB`** (`7.2 TB/s` HBM2 + `1.87 TB/s` GDDR6X): `./install_kimi_ktr4_4xv100_32g_2x3090.sh` → [`./run_kimi_ktr4_8xv100_16g_2x3090.sh`](run_kimi_ktr4_8xv100_16g_2x3090.sh) (`2× 3090` Spine + `8× V100 16GB` `~13,000` SQ2 LRU + `128 GB` DRAM Tier-2 + local NVMe RAID).
    - **`4× V100 32GB + 2× RTX 3090 24GB`**: `./install_kimi_ktr4_4xv100_32g_2x3090.sh` → [`./run_kimi_ktr4_4xv100_32g_2x3090.sh`](run_kimi_ktr4_4xv100_32g_2x3090.sh) (`MOE_DRAM_SQ2_SLOTS=20000/48000/70000` scales up to 100% Zero-SSD SQ2 on 768 GB–1 TB DRAM servers).
-3. **Dual `2× 4TB DGX Spark` (`256 GB` UMA, `200GbE` QSFP, Whisper-Quiet `~90W`)**:
-   - [`./run_kimi_ktr4_dual_dgx_spark.sh`](run_kimi_ktr4_dual_dgx_spark.sh): Spark #2 (`ROLE=backing`) serves the full `2.78T` store from `4 TB` NVMe + `~102 GiB` DRAM cache; Spark #1 (`ROLE=compute`) runs Spine + `6,491`-slot SQ2 LRU + Product Automaton `KTR4` (`~160 GiB` combined Zero-SSD RAM).
 
 > *Status Note*: Turnkey install & launch scripts for the standalone multi-GPU PC and `2× 4TB DGX Spark` targets are provided and syntax-verified (`bash -n`), and [`src/kimi_ktr4_automaton_ecc.py`](src/kimi_ktr4_automaton_ecc.py) passes **10/10** Gate-1 CPU invariants (including strict `rounds_with_top1_change` vs `token_top1_disagreements` separation). End-to-end Kimi `KTR4` (`k16` and `k16 + SQ4 Fine`) benchmarks on the standalone multi-GPU PC and Dual Spark configurations are scheduled next; earlier `1× GB10 + RDMA` experimental smoke JSONs remain preserved untouched in `results/` for auditability.
 
