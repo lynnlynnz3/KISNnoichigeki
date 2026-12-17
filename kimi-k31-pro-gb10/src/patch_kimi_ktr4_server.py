@@ -209,7 +209,7 @@ def main() -> int:
         "                                )\n"
         "                                if self._ktr4_ctrl.rounds_verified == 1 or (self._ktr4_ctrl.rounds_verified % 4) == 0:\n"
         "                                    kst = self._ktr4_ctrl.stats_dict()\n"
-        "                                    print(f'[KIMI-KTR4] rounds={kst[\"rounds_total\"]} verified={kst[\"rounds_verified\"]} ({kst[\"verify_round_pct\"]:.1f}%) flips={kst[\"flips_repaired\"]} avg_v={kst[\"avg_verify_ms\"]:.1f}ms reason={k_dec.reason}', flush=True)\n"
+        "                                    print(f'[KIMI-KTR4] rounds={kst[\"rounds_total\"]} verified={kst[\"rounds_verified\"]} ({kst[\"verify_round_pct\"]:.1f}%) chg_rounds={kst[\"rounds_with_top1_change\"]}/{kst[\"rounds_verified\"]} ({kst[\"round_top1_change_rate_pct\"]:.1f}%) tok_disagree={kst[\"token_top1_disagreements\"]}/{kst[\"tokens_verified\"]} avg_v={kst[\"avg_verify_ms\"]:.1f}ms reason={k_dec.reason}', flush=True)\n"
         "                                ver = ver_ex\n"
         "                                tree_res = {'token_ids': mini_toks, 'parent_idx': mini_parents}\n"
         "                                winner_nodes = winner_ex\n"

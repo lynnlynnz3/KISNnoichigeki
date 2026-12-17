@@ -38,7 +38,7 @@ def main() -> int:
         strict_state=True,
     )
     assert not d0.should_verify
-    print("[PASS 1/8] Default OFF opt-in invariant")
+    print("[PASS 1/10] Default OFF opt-in invariant")
 
     spy_events: list[KimiKtr4AdapterEvent] = []
     ctrl = KimiKtr4EccController(
@@ -65,7 +65,7 @@ def main() -> int:
         strict_state=True,
     )
     assert not d2.should_verify and d2.fast_top1_tokens == [3]
-    print("[PASS 2/8] High-margin Spark-local fast-path skip")
+    print("[PASS 2/10] High-margin Spark-local fast-path skip")
 
     # 3. PROSE_BODY low margin (< 0.80) triggers hard_prose
     l_prose = np.stack([make_logits(7, 2.0, 8, 1.4)], axis=0)
@@ -78,7 +78,7 @@ def main() -> int:
         strict_state=False,
     )
     assert d3.should_verify and d3.reason == "hard_prose"
-    print("[PASS 3/8] PROSE_BODY hard low-margin trigger")
+    print("[PASS 3/10] PROSE_BODY hard low-margin trigger")
 
     # 4. CODE_SYNTAX / FACT_LOCK tightened margin (1.10 < 1.40) triggers hard_strict
     l_code = np.stack([make_logits(11, 3.0, 12, 1.9)], axis=0)
@@ -91,7 +91,7 @@ def main() -> int:
         strict_state=True,
     )
     assert d4.should_verify and d4.reason == "hard_strict"
-    print("[PASS 4/8] CODE_SYNTAX / FACT_LOCK strict margin trigger")
+    print("[PASS 4/10] CODE_SYNTAX / FACT_LOCK strict margin trigger")
 
     # 5. Same margin (1.10) in PROSE with low exposure (0.18 < 0.25) skips!
     d5 = ctrl.evaluate_winner_path(
@@ -103,7 +103,7 @@ def main() -> int:
         strict_state=False,
     )
     assert not d5.should_verify
-    print("[PASS 5/8] PROSE + low-exposure skip")
+    print("[PASS 5/10] PROSE + low-exposure skip")
 
     # 6. Exact exposure (k=16, max_cold=-1, fine_m=256) yields 0.0 -> skips!
     exp_exact = estimate_round_exposure(active_k=16, max_cold=-1, fine_m=256, round_lru_sq2_hit_pct=100.0)
@@ -117,7 +117,7 @@ def main() -> int:
         strict_state=False,
     )
     assert not d6.should_verify
-    print("[PASS 6/8] Zero-exposure exact pass skip")
+    print("[PASS 6/10] Zero-exposure exact pass skip")
 
     # 7. n-gram flip learning + boost + Adapter callback
     # Margin 1.20 in PROSE with exposure 0.18 -> initially skipped
@@ -156,8 +156,11 @@ def main() -> int:
     )
     assert d7b.should_verify and d7b.ngram_hit and d7b.reason == "ngram_boosted"
     st = ctrl.stats_dict()
-    assert st["flips_repaired"] == 1 and st["ngram_entries"] == 1 and st["ngram_hits"] == 1
-    print("[PASS 7/8] n-gram flip memory + boost + adapter callback")
+    assert st["rounds_verified"] == 1 and st["rounds_with_top1_change"] == 1
+    assert st["round_top1_change_rate_pct"] == 100.0
+    assert st["tokens_verified"] == 1 and st["token_top1_disagreements"] == 1
+    assert st["ngram_entries"] == 1 and st["ngram_hits"] == 1
+    print("[PASS 7/10] n-gram flip memory + boost + adapter callback")
 
     # 8. Margin exactness with ties, negative values, and NaNs
     arr = np.array([-5.0, -2.5, math.nan, -1.0, -2.5, -1.0], dtype=np.float32)
@@ -166,7 +169,7 @@ def main() -> int:
     arr[5] = -3.75
     t2, m2, ok2 = compute_top1_top2_margin_np(arr)
     assert ok2 and t2 == 3 and abs(m2 - 1.5) < 1e-6
-    print("[PASS 8/9] NumPy Top-1/Top-2 margin exactness (ties, negatives, NaNs)")
+    print("[PASS 8/10] NumPy Top-1/Top-2 margin exactness (ties, negatives, NaNs)")
 
     # 9. Dynamic runtime policy update without server restart
     ctrl.update_policy(margin_hard_prose=0.20, margin_hard_strict=0.30, margin_soft=0.40, verify_active_k=12)
@@ -184,9 +187,54 @@ def main() -> int:
         committed_prefix_tail=[3001], exposure=0.45, strict_state=False,
     )
     assert d9b.should_verify
-    print("[PASS 9/9] Live dynamic runtime policy mutation & clamping")
+    print("[PASS 9/10] Live dynamic runtime policy mutation & clamping")
 
-    print("ALL 9/9 KIMI KTR4 AUTOMATON GATE-1 TESTS PASSED!")
+    # 10. Multi-token-per-round counter separation invariant (never mix rounds and token positions)
+    c10 = KimiKtr4EccController(KimiKtr4Config(enabled=True))
+    # Round 1: 3 checked tokens, 2 Top-1 disagreements -> 1 changed round (100%), 2/3 token disagreements (66.67%)
+    d10_1 = c10.record_verify_result(
+        committed_prefix_tail=[10],
+        winner_token_ids=[11, 12, 13],
+        fast_top1_tokens=[100, 200, 300],
+        exact_top1_tokens=[101, 200, 301],
+        min_margin_fast=0.3,
+        exposure=0.5,
+        reason="hard_prose",
+        strict_state=False,
+        verify_ms=10.0,
+    )
+    assert d10_1 == 2
+    st10_1 = c10.stats_dict()
+    assert st10_1["rounds_verified"] == 1
+    assert st10_1["rounds_with_top1_change"] == 1
+    assert st10_1["round_top1_change_rate_pct"] == 100.0
+    assert st10_1["tokens_verified"] == 3
+    assert st10_1["token_top1_disagreements"] == 2
+    assert abs(st10_1["token_top1_disagreement_pct"] - 66.67) < 0.02
+
+    # Round 2: 2 checked tokens, 0 disagreements -> 1/2 changed rounds (50%), 2/5 token disagreements (40%)
+    d10_2 = c10.record_verify_result(
+        committed_prefix_tail=[13],
+        winner_token_ids=[14, 15],
+        fast_top1_tokens=[400, 500],
+        exact_top1_tokens=[400, 500],
+        min_margin_fast=0.4,
+        exposure=0.5,
+        reason="hard_prose",
+        strict_state=False,
+        verify_ms=20.0,
+    )
+    assert d10_2 == 0
+    st10_2 = c10.stats_dict()
+    assert st10_2["rounds_verified"] == 2
+    assert st10_2["rounds_with_top1_change"] == 1
+    assert st10_2["round_top1_change_rate_pct"] == 50.0
+    assert st10_2["tokens_verified"] == 5
+    assert st10_2["token_top1_disagreements"] == 2
+    assert st10_2["token_top1_disagreement_pct"] == 40.0
+    print("[PASS 10/10] Strict round-level vs token-level Top-1 disagreement separation")
+
+    print("ALL 10/10 KIMI KTR4 AUTOMATON GATE-1 TESTS PASSED!")
     return 0
 
 

@@ -227,7 +227,8 @@ def main() -> int:
             ktr4_st = m.get("ktr4_ecc", {})
             print(
                 f"  [{pid:12s}] decode={nt/gen_s:5.2f} tok/s | e2e={nt/dt:5.2f} tok/s ({nt:3d} tok, tau={m.get('tau')}) | "
-                f"ktr4_v={ktr4_st.get('rounds_verified',0)}/{ktr4_st.get('rounds_total',0)} flips={ktr4_st.get('flips_repaired',0)} | "
+                f"ktr4_v={ktr4_st.get('rounds_verified',0)}/{ktr4_st.get('rounds_total',0)} "
+                f"chg_r={ktr4_st.get('rounds_with_top1_change',0)} tok_disagree={ktr4_st.get('token_top1_disagreements',0)} | "
                 f"{r['content'].replace(chr(10), ' ')[:80]!r}",
                 flush=True,
             )

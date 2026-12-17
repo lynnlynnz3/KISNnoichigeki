@@ -1577,10 +1577,22 @@ extern "C" __attribute__((visibility("default"))) void llama_ktr4_update_policy_
                         int nc = 0, nl = 0, nov = 0;
                         br.fn_get_exposure(k, &exp_k[k], &nc, &nl, &nov);
                         if (ok && nc > 0) {
-                            const bool dspark_agreed = (k + 1 < batch_inp.n_tokens) && (top1_k[k] == batch_inp.token[k + 1]);
+                            const bool has_draft_next = (k + 1 < batch_inp.n_tokens);
+                            const llama_token draft_tok = has_draft_next ? batch_inp.token[k + 1] : -1;
+                            const bool dspark_agreed = has_draft_next && (top1_k[k] == draft_tok);
+                            bool dspark_high_conf_disagree = false;
+                            if (has_draft_next && !dspark_agreed &&
+                                draft_tok >= 0 && static_cast<size_t>(draft_tok) < n_vocab &&
+                                exp_k[k] >= ctrl.config().exposure_thresh) {
+                                const float draft_gap = lrow[top1_k[k]] - lrow[draft_tok];
+                                const float max_gap = ctrl.config().dspark_disagree_gap;
+                                if (std::isfinite(draft_gap) && (max_gap <= 0.0f || draft_gap <= max_gap)) {
+                                    dspark_high_conf_disagree = true;
+                                }
+                            }
                             dec_k[k] = ctrl.evaluate_step(
                                 marg_k[k], exp_k[k], p2_k[k], batch_inp.token[k],
-                                /*dspark_high_conf_disagree=*/false, dspark_agreed);
+                                dspark_high_conf_disagree, dspark_agreed);
                             if (dec_k[k].should_verify && k_first < 0) {
                                 k_first = k;
                             }

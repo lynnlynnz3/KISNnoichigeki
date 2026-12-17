@@ -51,6 +51,8 @@ constexpr float    kDefaultNgramMarginBoost      = 0.60f;   // 過去反転 n-gr
 constexpr float    kDefaultExactMaxBits          = 1.75f;   // lowbit モード時に 4-bit 昇格対象とする平均ビット上限 [bits/weight]
 constexpr float    kDefaultMinRouterShare        = 0.0f;    // lowbit ミス読込を行う最小相対ルータ重み比 [0..1] (0=全 Top-K 対象、UMA ヒット済は常に昇格)
 constexpr float    kDefaultDsparkAgreedMargin    = 0.25f;   // DSpark ドラフタと KTR3 が Top-1 一致（二重検算通過）した位置の再検証マージン上限 [logits]
+constexpr float    kDefaultDsparkDisagreeMargin  = 2.50f;   // DSpark 独立不一致時の強制再検証マージン上限（<= 0 でマージン無制限）[logits]
+constexpr float    kDefaultDsparkDisagreeGap     = 3.00f;   // DSpark 提案トークンが KTR3 Top-1 からこのロジット差以内なら高確信不一致とみなす（<= 0 で無条件）[logits]
 constexpr uint32_t kDefaultExactPrefillFullCap   = 128u;    // exact_prefill=2(full) を適用する最大プロンプト長（超過時は lowbit へ自動降格）[tokens]
 constexpr uint32_t kDefaultNgramTableSize        = 4096u;   // n-gram 誤差記憶ハッシュ表のエントリ数 (2 の冪) [entries]
 constexpr uint32_t kDefaultNgramPromoteFlips     = 1u;      // 昇格警戒を有効化する最小反転観測回数 [flips]
@@ -98,9 +100,11 @@ struct Ktr4EccConfig {
     float    min_exp_for_hard   = kDefaultMinExposureForHard;
     float    ngram_boost        = kDefaultNgramMarginBoost;
     float    exact_max_bits     = kDefaultExactMaxBits;
-    float    min_router_share   = kDefaultMinRouterShare;
-    float    dspark_agreed_marg = kDefaultDsparkAgreedMargin;
-    bool     exact_mode_full    = true;   // true: 全 active 6 体 Exact 4-bit / false: lowbit のみ外科昇格
+    float    min_router_share     = kDefaultMinRouterShare;
+    float    dspark_agreed_marg   = kDefaultDsparkAgreedMargin;
+    float    dspark_disagree_marg = kDefaultDsparkDisagreeMargin;
+    float    dspark_disagree_gap  = kDefaultDsparkDisagreeGap;
+    bool     exact_mode_full      = true;   // true: 全 active 6 体 Exact 4-bit / false: lowbit のみ外科昇格
     bool     overlay_hot_use    = false;  // true: 通常パスでも昇格済み Exact 4-bit を再利用
     int      exact_prefill_mode = 0;      // 0: OFF / 1(lowbit): < exact_max_bits のみ Exact Prefill / 2(full): 全 6 体 Exact Prefill
     uint32_t exact_prefill_cap  = kDefaultExactPrefillFullCap;
@@ -133,6 +137,12 @@ struct Ktr4EccConfig {
         }
         if (const char* v = std::getenv("LLAMA_KTR4_DSPARK_AGREED_MARGIN")) {
             c.dspark_agreed_marg = std::max(0.0f, static_cast<float>(std::atof(v)));
+        }
+        if (const char* v = std::getenv("LLAMA_KTR4_DSPARK_DISAGREE_MARGIN")) {
+            c.dspark_disagree_marg = static_cast<float>(std::atof(v));
+        }
+        if (const char* v = std::getenv("LLAMA_KTR4_DSPARK_DISAGREE_GAP")) {
+            c.dspark_disagree_gap = static_cast<float>(std::atof(v));
         }
         if (const char* v = std::getenv("LLAMA_KTR4_EXACT_MODE")) {
             c.exact_mode_full = (std::strcmp(v, "lowbit") != 0);
@@ -237,8 +247,10 @@ struct Ktr4RuntimePolicy {
     float    exposure_thresh    = kDefaultExposureThresh;
     float    min_exp_for_hard   = kDefaultMinExposureForHard;
     float    ngram_boost        = kDefaultNgramMarginBoost;
-    float    dspark_agreed_marg = kDefaultDsparkAgreedMargin;
-    float    exact_max_bits     = kDefaultExactMaxBits;
+    float    dspark_agreed_marg   = kDefaultDsparkAgreedMargin;
+    float    dspark_disagree_marg = kDefaultDsparkDisagreeMargin;
+    float    dspark_disagree_gap  = kDefaultDsparkDisagreeGap;
+    float    exact_max_bits       = kDefaultExactMaxBits;
     float    min_router_share   = kDefaultMinRouterShare;
     bool     exact_mode_full    = true;
     int      exact_prefill_mode = 0;
@@ -261,8 +273,10 @@ public:
         cfg_.exposure_thresh    = std::max(0.0f, p.exposure_thresh);
         cfg_.min_exp_for_hard   = std::max(0.0f, p.min_exp_for_hard);
         cfg_.ngram_boost        = std::max(0.0f, p.ngram_boost);
-        cfg_.dspark_agreed_marg = std::max(0.0f, p.dspark_agreed_marg);
-        cfg_.exact_max_bits     = std::max(1.0f, p.exact_max_bits);
+        cfg_.dspark_agreed_marg   = std::max(0.0f, p.dspark_agreed_marg);
+        cfg_.dspark_disagree_marg = p.dspark_disagree_marg;
+        cfg_.dspark_disagree_gap  = p.dspark_disagree_gap;
+        cfg_.exact_max_bits       = std::max(1.0f, p.exact_max_bits);
         cfg_.min_router_share   = std::max(0.0f, std::min(1.0f, p.min_router_share));
         cfg_.exact_mode_full    = p.exact_mode_full;
         cfg_.exact_prefill_mode = (p.exact_prefill_mode <= 0) ? 0 : ((p.exact_prefill_mode >= 2) ? 2 : 1);
@@ -278,6 +292,8 @@ public:
             cfg_.min_exp_for_hard,
             cfg_.ngram_boost,
             cfg_.dspark_agreed_marg,
+            cfg_.dspark_disagree_marg,
+            cfg_.dspark_disagree_gap,
             cfg_.exact_max_bits,
             cfg_.min_router_share,
             cfg_.exact_mode_full,
@@ -347,7 +363,11 @@ public:
             return dec;
         }
 
-        if (dspark_high_conf_disagree && margin_logits < dec.eff_soft) {
+        // DSpark 独立不一致検出: 独立 8-bit ドラフタとの高確信不一致時は、低ビット側の高マージン誤答を
+        // 救済するため eff_soft を超えて dspark_disagree_marg（<= 0 でマージン無制限）まで強制再検証する。
+        if (dspark_high_conf_disagree &&
+            (cfg_.dspark_disagree_marg <= 0.0f ||
+             margin_logits < std::max(dec.eff_soft, cfg_.dspark_disagree_marg))) {
             dec.should_verify = true;
             dec.reason = VerifyReason::kDsparkDisagreed;
         } else if (margin_logits < cfg_.margin_hard) {

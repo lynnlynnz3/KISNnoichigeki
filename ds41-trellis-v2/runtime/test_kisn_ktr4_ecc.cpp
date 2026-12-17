@@ -38,7 +38,7 @@ int main() {
         Ktr4EccController ctrl(cfg);
         auto d = ctrl.evaluate_step(0.01f, 0.68f, 10, 20);
         check(!d.should_verify, "disabled controller must never verify");
-        std::printf("[PASS 1/8] Default OFF opt-in invariant\n");
+        std::printf("[PASS 1/11] Default OFF opt-in invariant\n");
     }
 
     Ktr4EccConfig cfg;
@@ -55,7 +55,7 @@ int main() {
     {
         auto d = ctrl.evaluate_step(3.20f, 0.68f, 1, 2);
         check(!d.should_verify, "high margin must skip verify");
-        std::printf("[PASS 2/8] High-margin Zero-SSD fast-path skip\n");
+        std::printf("[PASS 2/11] High-margin Zero-SSD fast-path skip\n");
     }
 
     // 3. Hard low margin (code_03 profile: margin=0.96, exposure=0.45) -> verify
@@ -63,7 +63,7 @@ int main() {
         auto d = ctrl.evaluate_step(0.96f, 0.45f, 11, 22);
         check(d.should_verify && d.reason == VerifyReason::kHardLowMargin,
               "hard low margin must trigger verify");
-        std::printf("[PASS 3/8] Hard low-margin verify trigger (code_03 profile)\n");
+        std::printf("[PASS 3/11] Hard low-margin verify trigger (code_03 profile)\n");
     }
 
     // 4. Soft low margin + high exposure -> verify
@@ -71,21 +71,21 @@ int main() {
         auto d = ctrl.evaluate_step(1.86f, 0.48f, 33, 44);
         check(d.should_verify && d.reason == VerifyReason::kSoftMarginAndLowB,
               "soft margin + high exposure must trigger verify");
-        std::printf("[PASS 4/8] Soft margin + high exposure verify trigger (math_02 profile)\n");
+        std::printf("[PASS 4/11] Soft margin + high exposure verify trigger (math_02 profile)\n");
     }
 
     // 5. Soft low margin + low exposure (3.0b hot experts only) -> skip!
     {
         auto d = ctrl.evaluate_step(1.86f, 0.18f, 55, 66);
         check(!d.should_verify, "soft margin with hot-expert low exposure must skip");
-        std::printf("[PASS 5/8] Soft margin + hot-expert low exposure skip\n");
+        std::printf("[PASS 5/11] Soft margin + hot-expert low exposure skip\n");
     }
 
     // 6. Overlay-healed zero exposure (< min_exp_for_hard) skips even below hard margin
     {
         auto d = ctrl.evaluate_step(0.50f, 0.02f, 77, 88);
         check(!d.should_verify, "overlay-healed near-zero exposure must skip");
-        std::printf("[PASS 6/8] Overlay-healed near-zero exposure skip\n");
+        std::printf("[PASS 6/11] Overlay-healed near-zero exposure skip\n");
     }
 
     // 7. n-gram flip learning + margin boost + Adapter callback invocation
@@ -107,7 +107,7 @@ int main() {
         auto st = ctrl.stats();
         check(st.flips_repaired == 1u && st.ngram_entries == 1u && st.ngram_hits == 1u,
               "telemetry counters mismatch");
-        std::printf("[PASS 7/8] n-gram flip memory + boost + adapter callback\n");
+        std::printf("[PASS 7/11] n-gram flip memory + boost + adapter callback\n");
     }
 
     // 8. Exact Top-1 / Top-2 logit margin computation (ties, negatives, NaNs)
@@ -123,7 +123,7 @@ int main() {
         check(compute_top1_top2_margin(logits.data(), static_cast<int32_t>(logits.size()), top1, margin),
               "margin computation 2 failed");
         check(top1 == 3 && std::fabs(margin - 1.5f) < 1e-6f, "negative logit margin must be exact (-1.0 - (-2.5) = 1.5)");
-        std::printf("[PASS 8/9] Top-1/Top-2 margin exactness (ties, negatives, NaNs)\n");
+        std::printf("[PASS 8/11] Top-1/Top-2 margin exactness (ties, negatives, NaNs)\n");
     }
 
     // 9. Exact Prefill mode parser (0 / 1 / lowbit / 2 / full)
@@ -142,7 +142,7 @@ int main() {
         check(da_hit.should_verify, "DSpark dual-consensus agreed token with tiny margin 0.15 must verify");
         auto dd_hit = ctrl.evaluate_step(0.40f, 0.55f, 301, 302, /*disagree=*/false, /*agreed=*/false);
         check(dd_hit.should_verify, "DSpark non-agreed token with margin 0.40 must verify");
-        std::printf("[PASS 9/10] Exact Prefill parser & DSpark Dual-Consensus invariant\n");
+        std::printf("[PASS 9/11] Exact Prefill parser & DSpark Dual-Consensus invariant\n");
     }
 
     // 10. Dynamic runtime policy update (e.g. relaxed prose -> strict medical/code mode without restart)
@@ -166,9 +166,35 @@ int main() {
         check(cur.margin_soft >= cur.margin_hard, "margin_soft clamp invariant failed");
         auto d_strict = ctrl.evaluate_step(0.50f, 0.35f, 401, 402, /*disagree=*/false, /*agreed=*/true);
         check(d_strict.should_verify, "strict dynamic policy must immediately verify 0.50 agreed margin");
-        std::printf("[PASS 10/10] Live dynamic runtime policy mutation & clamping\n");
+        std::printf("[PASS 10/11] Live dynamic runtime policy mutation & clamping\n");
     }
 
-    std::printf("ALL 10/10 KTR4 ECC GATE-1 TESTS PASSED!\n");
+    // 11. Independent DSpark high-confidence disagreement override above eff_soft (and unbounded mode <= 0)
+    {
+        auto p = ctrl.current_policy();
+        p.margin_hard = 0.45f;
+        p.margin_soft = 0.95f;
+        p.dspark_disagree_marg = 2.50f;
+        ctrl.update_policy(p);
+
+        // margin=2.10 exceeds eff_soft (0.95), but independent DSpark disagreement triggers verify!
+        auto d_hi = ctrl.evaluate_step(2.10f, 0.55f, 501, 502, /*disagree=*/true, /*agreed=*/false);
+        check(d_hi.should_verify && d_hi.reason == VerifyReason::kDsparkDisagreed,
+              "DSpark disagreement must override eff_soft up to dspark_disagree_marg");
+
+        // margin=4.00 skips under capped dspark_disagree_marg=2.50
+        auto d_cap = ctrl.evaluate_step(4.00f, 0.55f, 501, 502, /*disagree=*/true, /*agreed=*/false);
+        check(!d_cap.should_verify, "margin above dspark_disagree_marg cap must skip");
+
+        // Setting dspark_disagree_marg <= 0 enables unbounded independent override even at extreme margin=12.0
+        p.dspark_disagree_marg = 0.0f;
+        ctrl.update_policy(p);
+        auto d_unb = ctrl.evaluate_step(12.0f, 0.55f, 501, 502, /*disagree=*/true, /*agreed=*/false);
+        check(d_unb.should_verify && d_unb.reason == VerifyReason::kDsparkDisagreed,
+              "unbounded dspark_disagree_marg<=0 must override extreme high-margin errors");
+        std::printf("[PASS 11/11] Independent DSpark high-confidence disagreement override\n");
+    }
+
+    std::printf("ALL 11/11 KTR4 ECC GATE-1 TESTS PASSED!\n");
     return 0;
 }

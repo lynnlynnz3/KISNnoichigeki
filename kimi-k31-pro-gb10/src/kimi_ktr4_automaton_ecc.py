@@ -173,7 +173,11 @@ class KimiKtr4EccController:
         self.rounds_total: int = 0
         self.tokens_checked: int = 0
         self.rounds_verified: int = 0
-        self.flips_repaired: int = 0
+        # ラウンド単位（<= rounds_verified）とトークン位置単位を厳密に分離し、
+        # 「Top-1 変化＝必ず誤り修正」と混同しないよう中立名で記録する。
+        self.rounds_with_top1_change: int = 0
+        self.tokens_verified: int = 0
+        self.token_top1_disagreements: int = 0
         self.ngram_hits: int = 0
         self.ngram_entries: int = 0
         self.sum_verify_ms: float = 0.0
@@ -296,13 +300,14 @@ class KimiKtr4EccController:
         strict_state: bool,
         verify_ms: float,
     ) -> int:
-        """Exact HARQ 再検証結果を記録し、反転観測コンテキストを 2-gram 昇格表へ登録する。"""
+        """HARQ 再検証結果を記録し、Top-1 不一致観測コンテキストを 2-gram 昇格表へ登録する。"""
         self.rounds_verified += 1
         self.sum_verify_ms += float(verify_ms)
 
-        flips_here = 0
+        disagreements_here = 0
         hist = list(committed_prefix_tail[-2:])
         n_cmp = min(len(winner_token_ids), len(fast_top1_tokens), len(exact_top1_tokens))
+        self.tokens_verified += n_cmp
         for i in range(n_cmp):
             cur_tok = int(winner_token_ids[i])
             prev2 = int(hist[-1]) if len(hist) >= 1 else kInvalidTokenId
@@ -312,8 +317,8 @@ class KimiKtr4EccController:
             t_fast = int(fast_top1_tokens[i])
             t_exact = int(exact_top1_tokens[i])
             if t_fast != t_exact:
-                flips_here += 1
-                self.flips_repaired += 1
+                disagreements_here += 1
+                self.token_top1_disagreements += 1
                 if prev1 >= 0:
                     key = _make_ngram_key(prev2, prev1)
                     idx = _hash_key_u32(key) & (kDefaultNgramTableSize - 1)
@@ -341,12 +346,24 @@ class KimiKtr4EccController:
                             strict_state=bool(strict_state),
                         )
                     )
-        return flips_here
+        if disagreements_here > 0:
+            self.rounds_with_top1_change += 1
+        return disagreements_here
 
     def stats_dict(self) -> dict[str, Any]:
         verify_pct = (
             100.0 * float(self.rounds_verified) / float(max(1, self.rounds_total))
             if self.rounds_total > 0
+            else 0.0
+        )
+        round_change_pct = (
+            100.0 * float(self.rounds_with_top1_change) / float(max(1, self.rounds_verified))
+            if self.rounds_verified > 0
+            else 0.0
+        )
+        tok_disagree_pct = (
+            100.0 * float(self.token_top1_disagreements) / float(max(1, self.tokens_verified))
+            if self.tokens_verified > 0
             else 0.0
         )
         avg_ms = (
@@ -360,7 +377,11 @@ class KimiKtr4EccController:
             "tokens_checked": int(self.tokens_checked),
             "rounds_verified": int(self.rounds_verified),
             "verify_round_pct": round(verify_pct, 2),
-            "flips_repaired": int(self.flips_repaired),
+            "rounds_with_top1_change": int(self.rounds_with_top1_change),
+            "round_top1_change_rate_pct": round(round_change_pct, 2),
+            "tokens_verified": int(self.tokens_verified),
+            "token_top1_disagreements": int(self.token_top1_disagreements),
+            "token_top1_disagreement_pct": round(tok_disagree_pct, 2),
             "ngram_hits": int(self.ngram_hits),
             "ngram_entries": int(self.ngram_entries),
             "avg_verify_ms": round(avg_ms, 2),

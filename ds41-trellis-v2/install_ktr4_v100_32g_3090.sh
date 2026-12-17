@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # ============================================================================
-# KISN KTR4 (ECC-KTR4: 99.n% Verified Lossless) インストーラ — DeepSeek-V4.1 (552B)
+# KISN KTR4 (ECC-KTR4: Near-Lossless Selective Exact-4bit Re-Verification) インストーラ — DeepSeek-V4.1 (552B)
 # 対象構成: 4x Tesla V100 32GB (128 GiB, sm_70) + 2x RTX 3090 24GB (48 GiB, sm_86)
 #           = 合計 176 GiB VRAM (100% Zero-SSD Multi-GPU EP + Host-DRAM Engram
 #             + Host-DRAM Exact-4bit MXFP4 Overlay)
@@ -10,7 +10,7 @@
 #   1. V100 (sm_70) + RTX 3090 (sm_86) 混在ファットバイナリ (`--arch "70;86"`) 向けに
 #      CUDA 環境・GPU ECC 健全性・Python 仮想環境を検査・構築する。
 #   2. KTR3/Grouped/Bus-Priority GPU Gate-1、DSpark Auto-Bypass Gate-1 (6/6)、
-#      および KTR4 ECC CPU Gate-1 (`test_kisn_ktr4_ecc.cpp`, 10/10, -Wall -Wextra -Werror)
+#      および KTR4 ECC CPU Gate-1 (`test_kisn_ktr4_ecc.cpp`, 11/11, -Wall -Wextra -Werror)
 #      をビルド＆実機実行し、数値・同期・動的ポリシー更新の不変条件を検証する。
 #   3. `--llama-src` 指定時は `scripts/build_llama_ktr3.sh` で sm_70;sm_86 `llama-server`
 #      を構築し、KTR4 オーバーレイ（Margin-Lock + ルータ重み選別 + DSpark 二重一致 +
