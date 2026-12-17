@@ -22,7 +22,7 @@
 # ============================================================================
 set -euo pipefail
 
-PKG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PKG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_DIR="${VENV_DIR:-${PKG_ROOT}/.venv-ktr3-v100-3090}"
 BUILD_DIR="${BUILD_DIR:-${PKG_ROOT}/build-ktr3-v100-3090}"
 # 既定で Tesla V100 (sm_70) + RTX 3090 (sm_86) の両方を単一バイナリへ収録

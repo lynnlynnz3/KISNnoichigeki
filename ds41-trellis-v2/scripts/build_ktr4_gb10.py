@@ -1731,11 +1731,70 @@ def setup_isolated_out_dir(out_dir: Path) -> None:
         dst.symlink_to(src_item.resolve())
 
 
+def patch_llama_src_portable(llama_src: Path, pkg_root: Path) -> int:
+    """外部環境の任意の llama.cpp ソースツリーへ KTR4 (ECC-KTR4) フックを冪等適用する。
+
+    ハードコードされた開発ホストパスを一切使わず、`pkg_root` 内のヘッダのみを参照する。
+    """
+    cuda_dir = llama_src / "ggml/src/ggml-cuda"
+    src_dir = llama_src / "src"
+    unit_p = cuda_dir / "unit-gpu-r822.cu"
+    ctx_p = src_dir / "llama-context.cpp"
+    for req in (unit_p, ctx_p):
+        if not req.is_file():
+            raise FileNotFoundError(
+                f"Expected KISN-patched llama.cpp source file: {req}\n"
+                "Apply the base KISN unit-gpu-r822 patch (see KISNnoichigeki/patches/gb10/) first."
+            )
+
+    # 1. Stage KTR4 headers + KTR4-patched Trellis v3 runtime inside llama-src
+    (cuda_dir / "runtime").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(pkg_root / "runtime/kisn_ktr4_ecc.h", src_dir / "kisn_ktr4_ecc.h")
+    shutil.copy2(pkg_root / "runtime/kisn_ktr4_ecc.h", cuda_dir / "kisn_ktr4_ecc.h")
+    for hdr in ("kimi_v7_rdma_proto.h", "kimi_v7_rdma_client.h"):
+        hp = pkg_root / "runtime" / hdr
+        if hp.is_file():
+            shutil.copy2(hp, cuda_dir / hdr)
+
+    rt_src = (pkg_root / "runtime/kisn_trellis_v3_runtime.cuh").read_text(encoding="utf-8")
+    rt_patched = rt_src if "ktr4_avg_bits" in rt_src else patch_trellis_v3_runtime(rt_src)
+    (cuda_dir / "runtime/kisn_trellis_v3_runtime.cuh").write_text(rt_patched, encoding="utf-8")
+
+    # 2. Ensure base KTR3 include is present before applying KTR4 unit-gpu-r822.cu hooks
+    u_txt = unit_p.read_text(encoding="utf-8")
+    if "kisn_ktr4_begin_step_c" in u_txt:
+        print(f"[PATCH] KTR4 hooks already present in {unit_p}")
+    else:
+        if '#include "runtime/kisn_trellis_v3_runtime.cuh"' not in u_txt:
+            u_txt = '#define KISN_TRELLIS_DEFINE_C_HOOKS\n#include "runtime/kisn_trellis_v3_runtime.cuh"\n' + u_txt
+        u_txt = patch_unit_gpu_ktr4(u_txt)
+        unit_p.write_text(u_txt, encoding="utf-8")
+        print(f"[PATCH] Applied KTR4 CUDA hooks to {unit_p}")
+
+    # 3. Apply KTR4 Margin-Lock & DSpark disagreement hooks to llama-context.cpp
+    c_txt = ctx_p.read_text(encoding="utf-8")
+    if "kisn_ktr4::Ktr4EccController" in c_txt:
+        print(f"[PATCH] KTR4 Margin-Lock hooks already present in {ctx_p}")
+    else:
+        c_txt = patch_llama_context_ktr4(c_txt)
+        ctx_p.write_text(c_txt, encoding="utf-8")
+        print(f"[PATCH] Applied KTR4 Margin-Lock hooks to {ctx_p}")
+
+    print(f"[OK] Portable KTR4 source patch complete in {llama_src}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--patch-llama-src", type=Path, default=None,
+                    help="Portable mode: idempotently patch any KISN llama.cpp source tree for CMake build")
+    ap.add_argument("--pkg-root", type=Path, default=Path(__file__).resolve().parent.parent)
     ap.add_argument("--work-dir", type=Path, default=kDefaultWorkDir)
     ap.add_argument("--out-dir", type=Path, default=kDefaultOutDir)
     args = ap.parse_args()
+
+    if args.patch_llama_src is not None:
+        return patch_llama_src_portable(args.patch_llama_src.resolve(), args.pkg_root.resolve())
 
     out_dir = args.out_dir
     src_dir = out_dir / "src"

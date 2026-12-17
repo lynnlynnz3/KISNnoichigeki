@@ -10,7 +10,7 @@
 # ============================================================================
 set -euo pipefail
 
-PKG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PKG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_DIR="${VENV_DIR:-${PKG_ROOT}/.venv-gb10}"
 BUILD_DIR="${BUILD_DIR:-${PKG_ROOT}/build-gb10}"
 LLAMA_SRC=""

@@ -14,10 +14,12 @@
 1. **Loosely-Coupled Heterogeneous PC Cluster (`10GbE` Near-Memory MoE RPC — Architecture Blueprint, Untested On-Site)**:
    - Runs `2.78T` Kimi across asymmetric leftover PCs (e.g., `32×` `8 GB GPU + 32 GB DRAM` = `256 GB` VRAM + `1 TB` DRAM on standard `10GbE`) by shipping only `14 KiB`/token FP16 activations (`~33.8 ms/round` single-hop wire baseline for `92L × T=16` over `10GbE`, scaling with per-layer worker fanout) instead of `8.86 MiB` expert weights (`~1,000×` less traffic). Stronger nodes host Spine + hot experts; commodity nodes host warm/cold & KTR4 verification shards.
 2. **Dual `2× 4TB DGX Spark` (`256 GB` UMA, `200GbE` QSFP, Whisper-Quiet `~90W`)**:
-   - [`./run_kimi_ktr4_dual_dgx_spark.sh`](run_kimi_ktr4_dual_dgx_spark.sh): Spark #2 (`ROLE=backing`) serves the full `2.78T` store from `4 TB` NVMe + `~102 GiB` DRAM cache; Spark #1 (`ROLE=compute`) runs Spine + `6,491`-slot SQ2 LRU + Product Automaton `KTR4` (`~160 GiB` combined Zero-SSD RAM).
+   - Install (both Sparks): [`./install_kimi_ktr4_dgx_spark.sh`](install_kimi_ktr4_dgx_spark.sh) (builds all 5 native libs + `kimi_v7_rdma_server` + generates `kimi_ktr4_server.py` + `10/10` KTR4 & `12/12` Automaton Gate-1).
+   - Launch: [`./run_kimi_ktr4_dual_dgx_spark.sh`](run_kimi_ktr4_dual_dgx_spark.sh) (`ROLE=backing` on Spark #2 + `ROLE=compute` on Spark #1).
 3. **`V100×N + RTX 3090×N` Standalone Multi-GPU PC (`176 GiB` VRAM + Host DRAM + Local NVMe RAID — Zero `100GbE` Required)**:
-   - **`8× V100 16GB + 2× RTX 3090 24GB`** (`7.2 TB/s` HBM2 + `1.87 TB/s` GDDR6X): `./install_kimi_ktr4_4xv100_32g_2x3090.sh` → [`./run_kimi_ktr4_8xv100_16g_2x3090.sh`](run_kimi_ktr4_8xv100_16g_2x3090.sh) (`2× 3090` Spine + `8× V100 16GB` `~13,000` SQ2 LRU + `128 GB` DRAM Tier-2 + local NVMe RAID).
-   - **`4× V100 32GB + 2× RTX 3090 24GB`**: `./install_kimi_ktr4_4xv100_32g_2x3090.sh` → [`./run_kimi_ktr4_4xv100_32g_2x3090.sh`](run_kimi_ktr4_4xv100_32g_2x3090.sh) (`MOE_DRAM_SQ2_SLOTS=20000/48000/70000` scales up to 100% Zero-SSD SQ2 on 768 GB–1 TB DRAM servers).
+   - Install (verified on real CUDA 12.4 `sm_70;sm_86` silicon — all 5 libs + `10/10` KTR4 + `12/12` Automaton PASS): [`./install_kimi_ktr4_4xv100_32g_2x3090.sh`](install_kimi_ktr4_4xv100_32g_2x3090.sh)
+   - Launch **`8× V100 16GB + 2× RTX 3090 24GB`** (`7.2 TB/s` HBM2 + `1.87 TB/s` GDDR6X): [`./run_kimi_ktr4_8xv100_16g_2x3090.sh`](run_kimi_ktr4_8xv100_16g_2x3090.sh) (`2× 3090` Spine + `8× V100 16GB` `~13,000` SQ2 LRU + `128 GB` DRAM Tier-2 + local NVMe RAID).
+   - Launch **`4× V100 32GB + 2× RTX 3090 24GB`**: [`./run_kimi_ktr4_4xv100_32g_2x3090.sh`](run_kimi_ktr4_4xv100_32g_2x3090.sh) (`MOE_DRAM_SQ2_SLOTS=20000/48000/70000` scales up to 100% Zero-SSD SQ2 on 768 GB–1 TB DRAM servers).
 
 > *Status Note*: Turnkey install & launch scripts for the standalone multi-GPU PC and `2× 4TB DGX Spark` targets are provided and syntax-verified (`bash -n`), and [`src/kimi_ktr4_automaton_ecc.py`](src/kimi_ktr4_automaton_ecc.py) passes **10/10** Gate-1 CPU invariants (including strict `rounds_with_top1_change` vs `token_top1_disagreements` separation). End-to-end Kimi `KTR4` (`k16` and `k16 + SQ4 Fine`) benchmarks on the standalone multi-GPU PC and Dual Spark configurations are scheduled next; earlier `1× GB10 + RDMA` experimental smoke JSONs remain preserved untouched in `results/` for auditability.
 
@@ -208,10 +210,10 @@ Five additional prompts not used during development tuning were sent to the live
 cd kimi-k31-pro-gb10
 
 # Local NVMe build (default; compiles with -Wall -Wextra -Werror):
-bash build_gb10.sh
+bash legacy_v7/build_gb10.sh
 
 # Or with optional 100GbE RoCEv2 RDMA client enabled:
-ENABLE_RDMA=1 bash build_gb10.sh
+ENABLE_RDMA=1 bash legacy_v7/build_gb10.sh
 
 # Gate-1 GPU & CPU self-tests (run GPU binaries before launching the ~100 GiB server):
 ./build/test_kimi_v7_gb10_spine_quant_gpu --self-test
@@ -298,7 +300,7 @@ ulimit -l unlimited
 STORE_ROOT=/path/to/kimi-k31-v7-store \
 TOK_MODEL=/path/to/tiktoken.model \
 DSPARK_DIR=/path/to/kimi-k31-pro-dspark-or-dflash2 \
-bash run_gb10_server.sh
+bash legacy_v7/run_gb10_server.sh
 
 # Optional: set MOE_RDMA_HOST=<storage-host-ip> (with ENABLE_RDMA=1 build) for remote NVMe backing,
 # WFSA_PATH=./build/kimi_v7_static.kwfsa for static WFSA,
@@ -311,8 +313,10 @@ bash run_gb10_server.sh
 
 ## 5. Files
 
-- [`build_gb10.sh`](build_gb10.sh) — Builds `libkimi_v7_fast_engine.so`, `libkimi_v7_moe.so`, `libkimi_v7_tp8_loop.so`, `libkimi_v7_automaton_drafter.so`, `libkimi_v7_cpu_fastops.so`, `kimi_v7_pack_converter`, and Gate-1 GPU test binaries (`-Wall -Wextra -Werror`).
-- [`run_gb10_server.sh`](run_gb10_server.sh) — Launches the OpenAI-compatible + WebUI server (`127.0.0.1` default, `balanced` Spine, `M=0` SQ2, Sparse Top-256 Markov, C++ Product Automaton, State-Adaptive MoE Routing).
+- [`install_kimi_ktr4_dgx_spark.sh`](install_kimi_ktr4_dgx_spark.sh) — **[CURRENT]** Dual `2× 4TB DGX Spark` (`sm_121a`) KTR4 builder (all 5 libs + `kimi_v7_rdma_server` + `kimi_ktr4_server.py` + `10/10` & `12/12` Gate-1).
+- [`install_kimi_ktr4_4xv100_32g_2x3090.sh`](install_kimi_ktr4_4xv100_32g_2x3090.sh) — **[CURRENT]** `V100×N + RTX 3090×N` (`sm_70;sm_86`) KTR4 builder (verified on real CUDA 12.4 silicon).
+- [`run_kimi_ktr4_dual_dgx_spark.sh`](run_kimi_ktr4_dual_dgx_spark.sh) / [`run_kimi_ktr4_8xv100_16g_2x3090.sh`](run_kimi_ktr4_8xv100_16g_2x3090.sh) / [`run_kimi_ktr4_4xv100_32g_2x3090.sh`](run_kimi_ktr4_4xv100_32g_2x3090.sh) — **[CURRENT]** KTR4 launchers.
+- [`legacy_v7/build_gb10.sh`](legacy_v7/build_gb10.sh) & [`legacy_v7/run_gb10_server.sh`](legacy_v7/run_gb10_server.sh) — Archived `V7` single-GB10 build & launch scripts.
 - [`src/`](src/) — Standalone C++/CUDA kernels, C++ Product Automaton, RDMA storage server, WFSA corpus compiler, converter, optional DFlash2 training scripts, and Gate-1 tests.
 - [`benchmarks/eval_v7_10q_and_heldout5q.py`](benchmarks/eval_v7_10q_and_heldout5q.py) — Exact verbatim 15-question prompts (`Q01..Q10` + `H01..H05`), isolated opt-in subprocess grader (`--allow-unsafe-code-exec`, `--grader-version v1|v2`), strict offline JSON re-grader, and live server runner.
 - [`benchmarks/sample_dflash2_prompts.jsonl`](benchmarks/sample_dflash2_prompts.jsonl) — 16 MIT zero-leak bilingual/code sample prompts for smoke-testing `src/collect_kimi_dflash2_traces.py`.

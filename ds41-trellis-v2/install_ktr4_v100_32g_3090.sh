@@ -98,7 +98,7 @@ for a in "${ARCH_LIST[@]}"; do
   GENCODE_FLAGS+=(-gencode "arch=compute_${a%a},code=sm_${a}")
 done
 
-echo "[BUILD] Compiling KTR4 ECC Gate-1 CPU self-test (10/10, -Wall -Wextra -Werror)..."
+echo "[BUILD] Compiling KTR4 ECC Gate-1 CPU self-test (11/11, -Wall -Wextra -Werror)..."
 g++ -std=c++17 -O2 -Wall -Wextra -Werror \
   -I"${PKG_ROOT}/runtime" \
   "${PKG_ROOT}/runtime/test_kisn_ktr4_ecc.cpp" \
@@ -152,18 +152,18 @@ for dev_id in "${DEV_LIST[@]}"; do
   fi
 done
 
-# 3. 任意: sm_70;sm_86 llama-server ビルド + KTR4 ヘッダ配置
+# 3. 任意: sm_70;sm_86 KTR4 llama-server ビルド (ポータブル自動パッチ)
 if [[ -n "${LLAMA_SRC}" ]]; then
-  cp -f "${PKG_ROOT}/runtime/kisn_ktr4_ecc.h" "${LLAMA_SRC}/src/kisn_ktr4_ecc.h"
-  cp -f "${PKG_ROOT}/runtime/kisn_ktr4_ecc.h" "${LLAMA_SRC}/ggml/src/ggml-cuda/kisn_ktr4_ecc.h"
+  echo "[PATCH] Applying portable KTR4 hooks to ${LLAMA_SRC}..."
+  python3 "${PKG_ROOT}/scripts/build_ktr4_gb10.py" \
+    --patch-llama-src "${LLAMA_SRC}" \
+    --pkg-root "${PKG_ROOT}"
   bash "${PKG_ROOT}/scripts/build_llama_ktr3.sh" \
     --src "${LLAMA_SRC}" \
     --build "${BUILD_DIR}/llama" \
     --arch "${CUDA_ARCH}" \
     -j "${JOBS}"
-  echo "[READY] Built base KTR3/EP llama-server at: ${BUILD_DIR}/llama/bin/llama-server"
-  echo "        To overlay KTR4 ECC hooks onto libggml-cuda.so + libllama.so, see scripts/build_ktr4_gb10.py"
-  echo "        (point kBuildRoot=${BUILD_DIR}/llama and kSrcRoot=${LLAMA_SRC})."
+  echo "[READY] Built KTR4 sm_70;sm_86 llama-server at: ${BUILD_DIR}/llama/bin/llama-server"
 else
   echo "[INFO] --llama-src not provided; skipped llama-server build."
 fi

@@ -145,10 +145,9 @@ python3 benchmarks/eval_kl_top1_lossless_vs_trellis.py \
 
 ```text
 .
-├── install_gb10.sh                              # 1x DGX Spark (GB10, sm_121a) setup & Gate-1 verifier
-├── install_ktr4_v100_32g_3090.sh                # 4x V100 32GB + 2x RTX 3090 (sm_70;sm_86) KTR4 setup & Gate-1 (10/10) verifier
-├── install_ktr3_v100_32g_3090.sh                # 4x V100 32GB + 2x RTX 3090 (sm_70;sm_86) KTR3 setup & Gate-1 verifier
-├── install_v100.sh                              # 4x V100 (sm_70) setup & Gate-1 verifier
+├── install_ktr4_dgx_spark.sh                    # [CURRENT] 1x DGX Spark (sm_121a) KTR4 setup + 11/11 Gate-1 + llama-server build
+├── install_ktr4_v100_32g_3090.sh                # [CURRENT] V100xN + RTX 3090xN (sm_70;sm_86) KTR4 setup + 11/11 Gate-1 + build
+├── legacy/                                      # Archived KTR2/KTR3 installers & launch scripts (install_gb10.sh, install_v100.sh, etc.)
 ├── configs/
 │   ├── bitmap_ktr3_97g_zerossd.json             # 100% MIT KTR3 map (97.44 GiB, 9/9 blks, 2.195b weighted)
 │   ├── bitmap_ktr3_107g_ep.json                 # 100% MIT KTR3 map (106.97 GiB, 9/9 blks, 2.385b weighted)
@@ -166,7 +165,9 @@ python3 benchmarks/eval_kl_top1_lossless_vs_trellis.py \
 │   └── test_kisn_trellis_v2.cu                  # Legacy KTR2 Gate-1 & PRNG microbenchmark
 ├── runtime/
 │   ├── kisn_ktr4_ecc.h                          # Opt-in KTR4 (ECC-KTR4) Margin-Lock + n-gram + Dynamic Policy + Adapter header
-│   ├── test_kisn_ktr4_ecc.cpp                   # Gate-1 CPU unit test (10/10 invariants, -Wall -Wextra -Werror) for KTR4
+│   ├── test_kisn_ktr4_ecc.cpp                   # Gate-1 CPU unit test (11/11 invariants, -Wall -Wextra -Werror) for KTR4
+│   ├── kimi_v7_rdma_proto.h                     # Optional RDMA/TCP protocol header for remote exact-pack backing
+│   ├── kimi_v7_rdma_client.h                    # Optional RDMA/TCP client header (compiles without libibverbs by default)
 │   ├── kisn_trellis_v3_runtime.cuh              # Unified KTR2/KTR3 runtime (64 MiB stream load, Grouped-Expert, EP, LRU, BUS_PRIO)
 │   ├── kisn_trellis_v2_runtime.cuh              # Compatibility include forwarding to kisn_trellis_v3_runtime.cuh
 │   ├── kisn_dspark_autobypass.h                 # Opt-in lossless DSpark adaptive Pure-AR Auto-Bypass controller
@@ -179,18 +180,15 @@ python3 benchmarks/eval_kl_top1_lossless_vs_trellis.py \
 │   └── encode_from_bitmap.py                    # Legacy KTR2 encoder
 ├── scripts/
 │   ├── setup_venv.sh                            # Python venv setup (PyTorch + NumPy)
-│   ├── build_llama_ktr3.sh                      # Idempotent KTR2/KTR3 llama-server patcher & CMake builder
-│   ├── build_ktr4_gb10.py                       # Isolated KTR4 overlay builder for 1x DGX Spark (GB10, sm_121a)
+│   ├── build_llama_ktr3.sh                      # Idempotent KTR3/KTR4 llama-server CMake builder (`sm_121a` / `sm_70;sm_86`)
+│   ├── build_ktr4_gb10.py                       # Portable `--patch-llama-src` KTR4 hook patcher & isolated GB10 overlay builder
 │   ├── run_ds41_ktr4_bench.py                   # DS41 KTR4 8-query error-repair & Pure AR/DSpark benchmark harness
 │   ├── run_ds41_ktr4_allinone_8task.py          # DS41 KTR4 All-in-One 8-task (DSpark + BF16 Vision + Grouped) benchmark harness
 │   ├── build_autobypass_lib_gb10.py             # Non-destructive Auto-Bypass overlay builder for libllama-common
 │   ├── build_mtmd_deepseek41v_gb10.py           # ABI-safe causal deepseek41v BF16 Vision backport builder for libmtmd
 │   ├── bench_ktr3_dspark_vision_autobypass.py   # End-to-end Text + Long Prefill + Camera/Vision PNG verifier
-│   ├── build_llama_trellis.sh                   # Legacy build script
-│   ├── run_server_dgx_spark.sh                  # 1x DGX Spark launcher (Pure AR Zero-SSD or opt-in KTR4 / DSpark + Vision + Grouped)
-│   ├── run_server_ktr4_4xv100_32g_2x3090.sh     # 4x V100 32GB + 2x RTX 3090 (Zero-SSD EP + DRAM Engram + KTR4 Exact Overlay) launcher
-│   ├── run_server_ktr3_4xv100_32g_2x3090.sh     # 4x V100 32GB + 2x RTX 3090 (Zero-SSD EP + DRAM Engram) launcher
-│   └── run_server_4x_v100_32gb.sh               # 4x V100 32GB launcher
+│   ├── run_server_dgx_spark.sh                  # [CURRENT] 1x DGX Spark KTR4/KTR3 launcher (`LLAMA_KTR4_ECC=1` auto-wires exact overlay)
+│   └── run_server_ktr4_4xv100_32g_2x3090.sh     # [CURRENT] V100xN + RTX 3090xN (Zero-SSD EP + DRAM Engram + KTR4 Exact Overlay) launcher
 └── benchmarks/
     ├── bench_ktr4_lowbit_ar_nvme_v3_fullpre.json # KTR4 v3 Pure AR 15.64 tok/s + 5/5 error repairs (1x DGX Spark local NVMe, Swap=0 B)
     ├── bench8_ktr4_dspark_vision_v31_nvme_gb10.json # KTR4 v3.1 All-in-One 35.93 tok/s Vision JSON / 29.10 Seq (1x DGX Spark, Swap=0 B)
@@ -212,29 +210,32 @@ python3 benchmarks/eval_kl_top1_lossless_vs_trellis.py \
 
 ## Quick Start
 
-### 1. `1× NVIDIA DGX Spark` (`128 GB` UMA, `GB10`, `sm_121a`) — `97.44 GiB` Zero-SSD
+### 1. `1× NVIDIA DGX Spark` (`128 GB` UMA, `GB10`, `sm_121a`) — `KTR4` / `KTR3`
 
-Place the official GGUF shards (`$HOME/ds41_1214_gguf/`), the `97.44 GiB` KTR3 pack (`$HOME/ds41_1214_ktr3_97g/`), and the Engram shards `00043/00044` (`$HOME/engram/ds41_1214/`) on local internal NVMe SSD.
+Place the official GGUF shards (`$HOME/ds41_1214_gguf/`), the `97.44 GiB` KTR3 pack (`$HOME/ds41_1214_ktr3_97g/`), the Exact 4-bit MXFP4 pack (`$HOME/ds41_1214_exact_pack/`), and the Engram shards `00043/00044` (`$HOME/engram/ds41_1214/`) on local internal NVMe SSD.
 
 ```bash
-# 1. Setup venv, run Gate-1 CUDA verifiers on GB10, and build llama-server:
-./install_gb10.sh --llama-src /path/to/llama-src
+# 1. Setup venv, run 11/11 KTR4 + 6/6 Auto-Bypass + GB10 GPU Gate-1, and build KTR4 llama-server:
+./install_ktr4_dgx_spark.sh --llama-src /path/to/llama-src
 
-# 2. Launch llama-server (100% Zero-SSD MoE, Swap = 0 B, pure AR):
-SERVER_BIN=./build-gb10/llama/bin/llama-server \
-LIB_DIR=./build-gb10/llama/bin \
+# 2. Launch llama-server with KTR4 enabled (Local NVMe Exact Overlay, Swap = 0 B):
+LLAMA_KTR4_ECC=1 \
+SERVER_BIN=./build-ktr4-gb10/llama/bin/llama-server \
+LIB_DIR=./build-ktr4-gb10/llama/bin \
 MODEL_GGUF=$HOME/ds41_1214_gguf/DeepSeek-V4.1-Flash-1214-MXFP4-experts-r844-00001-of-00044.gguf \
 TRELLIS_DIR=$HOME/ds41_1214_ktr3_97g \
+EXACT_PACK_DIR=$HOME/ds41_1214_exact_pack \
+H64_STUB_DIR=$HOME/ds41_1214_meta_h64_stub \
 ENGRAM_DIR=$HOME/engram/ds41_1214 \
 ./scripts/run_server_dgx_spark.sh
 ```
 
-Set `ENABLE_WEBUI=1 HOST=0.0.0.0` to expose the built-in browser chat UI on your LAN.
+Set `LLAMA_KTR4_ECC=0` for pure Zero-SSD `KTR3`, or `ENABLE_WEBUI=1 HOST=0.0.0.0` to expose the built-in browser chat UI on your LAN.
 
-### 2. `4× Tesla V100 32GB + 2× RTX 3090 24GB` (`176 GiB` VRAM, `sm_70;sm_86`)
+### 2. `V100×N + RTX 3090×N` Standalone PC (`sm_70;sm_86`)
 
 ```bash
-# KTR4 (ECC-KTR4, recommended — includes 10/10 KTR4 Gate-1 + sm_70;sm_86 GPU Gate-1):
+# KTR4 (verified on real CUDA 12.4 sm_70;sm_86 silicon — 11/11 KTR4 + 6/6 Auto-Bypass + all GPU Gate-1):
 ./install_ktr4_v100_32g_3090.sh --llama-src /path/to/llama-src
 
 # Launch KTR4 (100% Zero-SSD KTR3 EP + Host-DRAM Engram + 32 GiB Host-DRAM Exact-4bit MXFP4 Overlay):
@@ -247,10 +248,9 @@ EXACT_PACK_DIR=$HOME/ds41_1214_exact_pack \
 H64_STUB_DIR=$HOME/ds41_1214_meta_h64_stub \
 ENGRAM_DIR=$HOME/engram/ds41_1214 \
 ./scripts/run_server_ktr4_4xv100_32g_2x3090.sh
-
-# Or KTR3 only (Zero-SSD Multi-GPU EP + Host-DRAM Engram):
-./install_ktr3_v100_32g_3090.sh --llama-src /path/to/llama-src
 ```
+
+*(Older KTR2/KTR3 installers & scripts are archived under [`legacy/`](legacy/).)*
 
 ### 3. Deterministic Encoding (`trellis-L00..39.bin`)
 

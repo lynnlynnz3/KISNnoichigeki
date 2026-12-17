@@ -3,7 +3,7 @@
 # Build all KISNnoichigeki V7 GB10 (sm_121a) native shared libraries, converter, and Gate-1 GPU tests.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC_DIR="${SCRIPT_DIR}/src"
 BUILD_DIR="${BUILD_DIR:-${SCRIPT_DIR}/build}"
 NVCC="${NVCC:-/usr/local/cuda/bin/nvcc}"

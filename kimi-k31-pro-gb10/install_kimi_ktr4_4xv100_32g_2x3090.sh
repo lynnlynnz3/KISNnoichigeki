@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # ============================================================================
 # KISN KTR4 (ECC-KTR4) インストーラ — Kimi-K3.1-Pro (2.78T)
-# 対象構成: 4x Tesla V100 32GB (128 GiB HBM2, sm_70) + 2x RTX 3090 24GB (48 GiB, sm_86)
+# 対象構成: 8x Tesla V100 16GB / 4x Tesla V100 32GB (128 GiB HBM2, sm_70) + 2x RTX 3090 24GB (48 GiB, sm_86)
 #           = 合計 176 GiB VRAM
 #
 # 配置設計 (176 GiB VRAM の黄金分割):
@@ -115,6 +115,14 @@ g++ -O3 -std=c++17 -Wall -Wextra -Werror -fopenmp \
   -I"${SRC_DIR}" "${SRC_DIR}/kimi_v7_pack_converter.cpp" \
   -o "${BUILD_DIR}/kimi_v7_pack_converter"
 
+if [[ "${ENABLE_RDMA}" == "1" ]]; then
+  echo "[BUILD] Optional kimi_v7_rdma_server (ENABLE_RDMA=1)..."
+  g++ -O3 -std=c++17 -Wall -Wextra -Werror -DKIMI_V7_ENABLE_RDMA=1 \
+    -I"${SRC_DIR}" "${SRC_DIR}/kimi_v7_rdma_server.cpp" \
+    -libverbs -lpthread \
+    -o "${BUILD_DIR}/kimi_v7_rdma_server"
+fi
+
 # 3. KTR4 オートマトン埋め込みサーバを非破壊生成
 if [[ -f "${SRC_DIR}/patch_kimi_ktr4_server.py" && -f "${SRC_DIR}/kimi_v7_server.py" ]]; then
   echo "[PATCH] Generating isolated KTR4 server at ${BUILD_DIR}/kimi_ktr4_server.py..."
@@ -124,8 +132,8 @@ if [[ -f "${SRC_DIR}/patch_kimi_ktr4_server.py" && -f "${SRC_DIR}/kimi_v7_server
   cp -f "${SRC_DIR}/kimi_ktr4_automaton_ecc.py" "${BUILD_DIR}/kimi_ktr4_automaton_ecc.py"
 fi
 
-# 4. Gate-1 自己検証 (KTR4 Automaton ECC 9/9 + Automaton + Sparse Markov)
-echo "[GATE-1] Running Kimi KTR4 Automaton ECC self-test (9/9)..."
+# 4. Gate-1 自己検証 (KTR4 Automaton ECC 10/10 + Product Automaton 12/12)
+echo "[GATE-1] Running Kimi KTR4 Automaton ECC self-test (10/10)..."
 PYTHONPATH="${SRC_DIR}:${BUILD_DIR}:${PYTHONPATH:-}" python3 "${SRC_DIR}/test_kimi_ktr4_automaton_ecc.py"
 if [[ -f "${SRC_DIR}/test_kimi_v7_automaton_drafter_cpu.py" ]]; then
   echo "[GATE-1] Running Product Automaton CPU self-test..."

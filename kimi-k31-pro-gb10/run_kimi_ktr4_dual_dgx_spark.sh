@@ -28,7 +28,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_DIR="${SCRIPT_DIR}/src"
-BUILD_DIR="${BUILD_DIR:-${SCRIPT_DIR}/build}"
+BUILD_DIR="${BUILD_DIR:-${SCRIPT_DIR}/build-ktr4-gb10}"
 ROLE="${ROLE:?Set ROLE=backing (Spark #2) or ROLE=compute (Spark #1)}"
 RDMA_PORT="${RDMA_PORT:-19890}"
 RDMA_DEV="${RDMA_DEV:-rocep1s0f1}"
@@ -38,18 +38,20 @@ ulimit -l unlimited || true
 
 if [[ "${ROLE}" == "backing" ]]; then
   STORE_ROOT="${STORE_ROOT:?Set STORE_ROOT to the full 2.78T kimi-k31-v7-store on 4TB NVMe}"
-  RDMA_BIN="${RDMA_BIN:-${BUILD_DIR}/kimi_v7_rdma_bus_server}"
-  DRAM_CACHE_MIB="${DRAM_CACHE_MIB:-104448}"  # ~102 GiB DRAM Tier-1 cache on 128 GB Spark #2 (Swap=0 B)
-  echo "[DUAL-SPARK BACKING] Starting 200GbE RoCEv2 backing server (${DRAM_CACHE_MIB} MiB DRAM + 4TB NVMe)..."
+  RDMA_BIN="${RDMA_BIN:-${BUILD_DIR}/kimi_v7_rdma_server}"
+  if [[ ! -x "${RDMA_BIN}" ]]; then
+    echo "[ERROR] Missing ${RDMA_BIN}. Run ./install_kimi_ktr4_dgx_spark.sh first." >&2
+    exit 1
+  fi
+  echo "[DUAL-SPARK BACKING] Starting 200GbE RoCEv2 backing server (${RDMA_BIN})..."
   exec "${RDMA_BIN}" \
     --store-root "${STORE_ROOT}" \
     --host 0.0.0.0 \
     --port "${RDMA_PORT}" \
     --dev "${RDMA_DEV}" \
-    --gid-index "${RDMA_GID}" \
+    --gid "${RDMA_GID}" \
     --threads "${RDMA_THREADS:-16}" \
-    --staging-mib "${RDMA_STAGING_MIB:-256}" \
-    --dram-cache-mib "${DRAM_CACHE_MIB}"
+    --staging-mib "${RDMA_STAGING_MIB:-256}"
 elif [[ "${ROLE}" == "compute" ]]; then
   BACKING_HOST="${BACKING_HOST:?Set BACKING_HOST=<Spark #2 RoCEv2 IP>}"
   STORE_ROOT="${STORE_ROOT:?Set STORE_ROOT to metadata + spine store on Spark #1}"
@@ -57,7 +59,9 @@ elif [[ "${ROLE}" == "compute" ]]; then
   DSPARK_DIR="${DSPARK_DIR:?Set DSPARK_DIR to DFlash2 / DSpark directory}"
   SERVER_PY="${SERVER_PY:-${BUILD_DIR}/kimi_ktr4_server.py}"
   if [[ ! -f "${SERVER_PY}" ]]; then
+    mkdir -p "${BUILD_DIR}"
     python3 "${SRC_DIR}/patch_kimi_ktr4_server.py" --src "${SRC_DIR}/kimi_v7_server.py" --dst "${SERVER_PY}"
+    cp -f "${SRC_DIR}/kimi_ktr4_automaton_ecc.py" "${BUILD_DIR}/kimi_ktr4_automaton_ecc.py"
   fi
   export OMP_NUM_THREADS="${OMP_NUM_THREADS:-16}"
   export PYTHONUNBUFFERED=1

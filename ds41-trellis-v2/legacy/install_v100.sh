@@ -11,7 +11,7 @@
 # ============================================================================
 set -euo pipefail
 
-PKG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PKG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_DIR="${VENV_DIR:-${PKG_ROOT}/.venv-v100}"
 BUILD_DIR="${BUILD_DIR:-${PKG_ROOT}/build-v100}"
 CUDA_ARCH="${CUDA_ARCH:-70}"

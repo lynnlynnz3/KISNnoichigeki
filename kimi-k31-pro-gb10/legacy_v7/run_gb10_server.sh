@@ -4,7 +4,7 @@
 # Default profile: V7 Always State-Dependent Automaton Selection + State-Adaptive MoE Routing + Sparse Top-256 Markov.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC_DIR="${SCRIPT_DIR}/src"
 BUILD_DIR="${BUILD_DIR:-${SCRIPT_DIR}/build}"
 
