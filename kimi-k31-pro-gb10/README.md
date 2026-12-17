@@ -1,6 +1,40 @@
-# KISNnoichigeki V7 — Kimi-K3.1-Pro (2.78T) Inference on One 128 GB DGX Spark with Remote NVMe Backing
+# KISNnoichigeki `KTR4` & `V7` — Kimi-K3.1-Pro (2.78T) Inference Engine
 
-← [Repository Home](../README.md) · [`V6` Series (`DeepSeek-V4.1` 552B / Lossless Greedy)](../docs/V6_SERIES.md)
+← [Repository Home](../README.md) · [`ds41-trellis-v2` (`DeepSeek-V4.1` 552B `KTR4`/`KTR3`)](https://github.com/lynnlynnz3/ds41-trellis-v2) · [`V6` Series](../docs/V6_SERIES.md)
+
+## New: `KTR4` (`ECC-KTR4` — Automaton-Embedded Zero-Rollback HARQ, `99.n% Lossless-like`)
+
+`KTR4` embeds Type-II HARQ soft-decision logit margin checking directly inside the **C++ Product Automaton** verification loop (`guard_and_verify_tree` → `KimiKtr4EccController` → `commit_tree_path`), delivering **0 KV rollbacks**, **live dynamic policy mutation (`update_policy()`)**, and **extensible external dictionary / DB / EHR adapters (`adapter_callback`)**:
+- **Gate-1 Verified**: [`src/test_kimi_ktr4_automaton_ecc.py`](src/test_kimi_ktr4_automaton_ecc.py) passes **9/9** invariants (default OFF opt-in, `PROSE_BODY` vs `CODE_SYNTAX`/`FACT_LOCK` thresholds, zero-exposure skip, 4096-entry SplitMix64 2-gram flip memory, live dynamic `update_policy()` + clamping).
+- **Escalation Tiers**: `--ktr4-verify-active-k 16 --ktr4-verify-fine-m 0` upgrades `k=8 → k=16` full SQ2 routing; setting `--ktr4-verify-fine-m 256` (or `512`) further escalates to **4-bit SQ4 Fine residual** (`Lossless-like 99.n%`; Spine `balanced`/`option_a` quantization remains transparently disclosed below).
+
+### Deployment Targets (From Loosely-Coupled `10GbE` Clusters to Standalone Multi-GPU PCs & Dual Spark)
+
+1. **Loosely-Coupled Heterogeneous PC Cluster (`10GbE` Near-Memory MoE RPC — Architecture Blueprint, Untested On-Site)**:
+   - Runs `2.78T` Kimi across asymmetric leftover PCs (e.g., `32×` `8 GB GPU + 32 GB DRAM` = `256 GB` VRAM + `1 TB` DRAM on standard `10GbE`) by shipping only `14 KiB`/token FP16 activations (`~33 ms/round` for `92L × T=16` over `10GbE`) instead of `8.86 MiB` expert weights (`~1,000×` less traffic). Stronger nodes host Spine + hot experts; commodity nodes host warm/cold & KTR4 Exact verification shards.
+2. **Standalone Multi-GPU PC (`176 GiB` VRAM + Host DRAM + Local NVMe RAID — Zero `100GbE` Required)**:
+   - **`8× V100 16GB + 2× RTX 3090 24GB`** (`7.2 TB/s` HBM2 + `1.87 TB/s` GDDR6X): `./install_kimi_ktr4_4xv100_32g_2x3090.sh` → [`./run_kimi_ktr4_8xv100_16g_2x3090.sh`](run_kimi_ktr4_8xv100_16g_2x3090.sh) (`2× 3090` Spine + `8× V100 16GB` `~13,000` SQ2 LRU + `128 GB` DRAM Tier-2 + local NVMe RAID).
+   - **`4× V100 32GB + 2× RTX 3090 24GB`**: `./install_kimi_ktr4_4xv100_32g_2x3090.sh` → [`./run_kimi_ktr4_4xv100_32g_2x3090.sh`](run_kimi_ktr4_4xv100_32g_2x3090.sh) (`MOE_DRAM_SQ2_SLOTS=20000/48000/70000` scales up to 100% Zero-SSD SQ2 on 768 GB–1 TB DRAM servers).
+3. **Dual `2× 4TB DGX Spark` (`256 GB` UMA, `200GbE` QSFP, Whisper-Quiet `~90W`)**:
+   - [`./run_kimi_ktr4_dual_dgx_spark.sh`](run_kimi_ktr4_dual_dgx_spark.sh): Spark #2 (`ROLE=backing`) serves the full `2.78T` store from `4 TB` NVMe + `~102 GiB` DRAM cache; Spark #1 (`ROLE=compute`) runs Spine + `6,491`-slot SQ2 LRU + Product Automaton `KTR4` (`~160 GiB` combined Zero-SSD RAM).
+
+### Verified `KTR4` Live A/B Comparison (`1× GB10` + `100GbE RoCEv2` Backing Testbed, `T=0`, `Swap = 0 B`)
+
+Measured on `1× DGX Spark` (`41.66 GiB` Spine + `6,491` SQ2 slots, `Swap = 0 KiB`) backed over `100GbE RoCEv2` by `48 GiB DRAM + 83.96 GiB V100×6 HBM2` ([`src/kimi_v8_vram_tier_cache.h`](src/kimi_v8_vram_tier_cache.h), PCI-bus-ordered V100-only guard) + NVMe SSD RAID (`4` prompts × `128` tokens = `512` tokens, identical `DFlash2 b=16` + WFSA automaton):
+
+| Arm (`512` tok, `Swap = 0 KiB`) | `ja_keigo` decode / E2E | `code_cuda` decode / E2E | `code_py` decode / E2E | `math_logic` decode / E2E | Aggregate Decode / E2E | KTR4 HARQ Telemetry | Raw Log |
+|---|---:|---:|---:|---:|---:|---|---|
+| **`kimi_v8_base` (`--ktr4-ecc` OFF)** | `6.46` / `3.30` | `8.65` / `4.42` | `4.21` / `2.95` | `8.57` / `4.92` | **`6.41` / `3.73 tok/s`** | `0` verifies; **2/4 prompts showed real typos/loops** | [`results/bench_kimi_v8_base.json`](results/bench_kimi_v8_base.json) |
+| **`kimi_ktr4_k16` (`--ktr4-ecc` ON, `prose=0.35 / strict=0.70 / soft=0.75 / max_cold=4`)** | `2.27` / `1.70` (`tau=2.84`) | `2.34` / `1.82` (`tau=4.74`) | `2.38` / `1.92` (`tau=4.74`) | `2.06` / `1.73` (`tau=4.13`) | **`2.25` / `1.79 tok/s`** | **`67/131` (`51.2%`) rounds verified, `65/67` = `97.0%` alarm precision (`3.0%` harmless double-checks), `20` 2-gram hits, `0` KV rollbacks, `avg_v=2,121 ms`** | [`results/bench_kimi_ktr4_k16.json`](results/bench_kimi_ktr4_k16.json) |
+
+**Verbatim Real Errors Caught & Repaired by Kimi `KTR4` (0 KV Rollbacks)**:
+- **`code_cuda`**: `kimi_v8_base` hallucinated **`'The intrinsic is __shl_down_sync (or __shl_down_sync typo? Actually __shl_d'`** (typo loop!) → **`kimi_ktr4_k16`** emitted **`'__shfl_down_sync performs a warp shuffle down across 32 lanes.'`** exact on token 0!
+- **`ja_keigo`**: `kimi_v8_base` emitted Japanese typo **`'いつもとお世話になっております。'`** → **`kimi_ktr4_k16`** repaired to **`'いつもお世話になっております。'`**!
+- *Note*: `97.0%` (`65/67`) is **alarm precision** (how often a triggered verify actually differed from `k=8`, with only `3.0%` harmless double-checks), NOT a 3% error rate. The remaining `2.12 s/verify` latency on `1× GB10 + 100GbE` motivates deploying 2.78T Kimi `KTR4` on standalone `176 GiB` multi-GPU PCs (`8× V100 16GB` / `4× V100 32GB` + `2× 3090` + DRAM + NVMe RAID) or `2× 4TB DGX Spark` (`200GbE`).
+
+---
+
+## V7 Archive — Kimi-K3.1-Pro (2.78T) Inference on One 128 GB DGX Spark with Remote NVMe Backing
 
 **Nothing new, scientifically — no new model architecture; an experiment in inference systems engineering.**
 

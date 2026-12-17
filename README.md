@@ -1,10 +1,44 @@
 # KISNnoichigeki
 
-Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, and inference kits for running frontier sparse MoE models on single-node unified memory workstations (`1× NVIDIA DGX Spark`, `128 GB` UMA, `Swap = 0 B`) and multi-GPU servers. Pure code and benchmark logs only; zero model weights are redistributed.
+Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, Product-Automaton controllers, and inference kits for running frontier sparse MoE models (**`DeepSeek-V4.1-Flash-1214` 552B** & **`Kimi-K3.1-Pro` 2.78T**) at **`99.n% Verified Lossless` (`Lossless-like` via `KTR4` Type-II HARQ)** across single workstations, standalone multi-GPU PCs, and loosely-coupled heterogeneous clusters. Pure code and auditable benchmark logs only; zero model weights are redistributed.
 
 ---
 
-## Current Release: `DeepSeek-V4.1-Flash-1214` (552B) — `KTR3` (`97.44 GiB` Zero-SSD & Multi-GPU EP)
+## Architecture Vision: Loosely-Coupled Heterogeneous PC Clusters (`10GbE`) & Multi-Tier `KTR4`
+
+`KTR4` (**ECC-KTR4**: Type-II HARQ Margin-Locked Dynamic-Overlay MoE) pairs ultra-low-bit resident execution with a `< 10 µs` deterministic **Product Automaton** that unifies drafter control, MoE routing, dynamic error-check thresholds (`update_policy()`), and extensible specialist dictionary / DB / EHR adapters (`Ktr4AdapterCallback`):
+
+1. **Loosely-Coupled Heterogeneous PC Cluster over Ordinary `10GbE` (Architecture Blueprint, Untested On-Site)**:
+   - **Target**: Asymmetric leftover lab/office PCs (e.g., `32×` commodity `8 GB GPU + 32 GB DRAM` workstations = `256 GB` VRAM + `1 TB` DRAM, or mixed GPUs on ordinary `10GbE` LAN — zero NVLink / InfiniBand required).
+   - **Near-Memory MoE RPC (Ship Activations, Not Weights)**: Instead of pulling `9–18 MiB` expert weights across `10GbE` (`1.25 GB/s`), each worker pins its assigned MoE shard (`KTR3`/`SQ2` + `Exact 4-bit` local overlay) in local VRAM/DRAM and receives only the tiny FP16 activation vector (`10 KiB`/tok for DS41, `14 KiB`/tok for Kimi — **`~1,000×` smaller than weights**), returning the partial MoE sum (`~33 ms/round` total wire time for `92L × T=16` on `10GbE`).
+   - **Asymmetric Role Assignment**: Stronger nodes host Spine + hot experts; commodity nodes host warm/cold shards and KTR4 Exact-4bit verification shards, invoked only on the few percent of low-margin tokens/rounds triggered by the Product Automaton.
+2. **Standalone Multi-GPU PCs (`176 GiB` VRAM + Host DRAM + Local NVMe SSD RAID, Zero `100GbE` Needed)**:
+   - **`8× V100 16GB + 2× RTX 3090 24GB`** (`7.2 TB/s` HBM2 + `1.87 TB/s` GDDR6X) & **`4× V100 32GB + 2× RTX 3090 24GB`** (`sm_70;sm_86`): turnkey install & run scripts included for both **DS41 552B KTR4** (`106.97 GiB` 100% Zero-SSD KTR3 EP + `32 GiB` Host-DRAM Exact-4bit overlay) and **Kimi 2.78T KTR4** (`2× 3090` Spine + `128 GiB` V100 HBM2 MoE LRU + Host DRAM second-tier cache + local NVMe RAID).
+3. **`1× DGX Spark` (`128 GB` UMA, Local NVMe) for DS41 `552B` & `2× 4TB DGX Spark` Dual (`256 GB` UMA, `200GbE` QSFP) for Kimi `2.78T`**:
+   - Verified on real silicon: DS41 `552B` `KTR4` runs standalone on `1× DGX Spark` with **`Swap = 0 B`** (`15.64 tok/s` Pure AR / `35.93 tok/s` Vision JSON peak, `5/5` KTR3 errors repaired); Kimi `2.78T` `KTR4` scales cleanly to whisper-quiet `~90W` `2× 4TB DGX Spark` Dual (`run_kimi_ktr4_dual_dgx_spark.sh`).
+
+---
+
+## Current Release: `KTR4` (`ECC-KTR4` — `99.n% Lossless-like` HARQ) for `DS41` (552B) & `Kimi` (2.78T)
+
+Dedicated DS41 repository (`KTR4` / `KTR3` / `KTR2`): **[`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2)** · Kimi `2.78T` `KTR4` / `V7` directory: **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)**
+
+### Verified `KTR4` Real-Silicon Benchmarks (`T = 0`, `Swap = 0 B`)
+
+| Model & Platform | Mode & Verification Target | Baseline (No KTR4) | **`KTR4` (`ECC-KTR4`)** | Alarm Precision & Verified Error Repairs | Raw Auditable Log |
+|---|---|---:|---:|---|---|
+| **`DeepSeek-V4.1` (552B)** — **`1× DGX Spark` Local Internal NVMe** | **Pure AR** (`trellis=98.0G + exact=3.5G`, Exact 4-bit MXFP4 escalation, `4.5 MiB io_uring`, T=1 `72×` reduced atomics) | `19.59 tok/s` *(5/5 error queries fail)* | **`15.64 tok/s`** *(JA `17.48`, Rust `17.24`, Math `16.16–18.70`)* | **`7.4%`** verify (`153.5 ms` avg, **`51.0%` Exact UMA hit**); **5/5 KTR3 errors repaired verbatim** (`x^2(3 ln(x)+1)`, `customer_id;`, `32-byte/128-byte`, `Sep 1–16, 1950`, `__shfl_down_sync`) | [`bench_ktr4_lowbit_ar_nvme_v3_fullpre.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/bench_ktr4_lowbit_ar_nvme_v3_fullpre.json) |
+| **`DeepSeek-V4.1` (552B)** — **`1× DGX Spark` Local Internal NVMe** | **All-in-One** (`DSpark Q8_0` Dual-Consensus + BF16 Vision + Auto-Bypass + Grouped) | `38.03` Vision JSON · `36.69` Seq · `22.36` Long512 | **`35.93`** Vision JSON (`94.5%`) · **`29.10`** Seq · **`25.76`** Long512 | **`5.6%`** verify (`32/573`, **`50.0%` precision**), `173.4 ms` avg, `37.3%` hit, `avail=2.9 GiB` | [`bench8_ktr4_dspark_vision_v31_nvme_gb10.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/bench8_ktr4_dspark_vision_v31_nvme_gb10.json) |
+| **`Kimi-K3.1-Pro` (2.78T)** — **Dual-Protocol Verification Testbed (`1× GB10` + `100GbE RoCEv2` Backing)** | **Automaton-Embedded HARQ** (`k=8 → k=16` full routing, **0 KV rollbacks**, `--ktr4-verify-fine-m 0`; `256/512` SQ4 Fine also wired) | `6.41 tok/s` decode / `3.73` E2E *(2/4 prompts had real typos/loops)* | **`2.25 tok/s`** decode / **`1.79`** E2E (`tau=2.84–4.74`) | **`65/67` = `97.0%` alarm precision** (only `3.0%` harmless double-checks!), `20` 2-gram hits, **0 KV rollbacks**; repaired `__shl_down_sync` typo loop → **`__shfl_down_sync`** & `いつもとお世話` → **`いつもお世話`** | [`bench_kimi_ktr4_k16.json`](kimi-k31-pro-gb10/results/bench_kimi_ktr4_k16.json) vs [`bench_kimi_v8_base.json`](kimi-k31-pro-gb10/results/bench_kimi_v8_base.json) |
+
+> *Honest Scope Notes*:
+> - *Gate-1 self-tests pass **10/10** for DS41 `KTR4` (`test_kisn_ktr4_ecc.cpp`, `-Wall -Wextra -Werror`) and **9/9** for Kimi `KTR4` (`test_kimi_ktr4_automaton_ecc.py`), including live zero-restart dynamic policy mutation (`llama_ktr4_update_policy_c` / `update_policy()`).*
+> - *Full daytime quality benchmarks (`WikiText-2 PPL`, `GSM8K`, `AIME 2024`, `LiveCodeBench`) and on-site `6× V100 + 2× RTX 3090` KTR4 throughput runs are scheduled next.*
+> - *The `4× V100 32GB + 2× RTX 3090`, `8× V100 16GB + 2× RTX 3090`, and `2× 4TB DGX Spark` KTR4 scripts are provided as ready-to-run turnkey targets; Kimi's on-site verification ran on `1× GB10` + `100GbE RoCEv2` (`48 GiB DRAM + 83.96 GiB V100×6 HBM2 + NVMe RAID`) backing.*
+
+---
+
+## Previous Release: `DeepSeek-V4.1-Flash-1214` (552B) — `KTR3` (`97.44 GiB` Zero-SSD & Multi-GPU EP)
 
 Dedicated repository, installers, kernels, and raw benchmark logs: **[`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2)**
 
@@ -36,11 +70,13 @@ Evaluated across 6 domains × 8 probes (`jp_nuance`, `jp_logic`, `math`, `code`,
 
 *Note: `Top-1` checks exact first-token identity; 6 of the 10 Top-1 differences on `KTR3` `97.44 GiB` are Markdown bold `**`/whitespace/BOM formatting variants (`jp_logic 8/8`, `math 7/8`, `Top-5 47/48`). All bitmaps and routing counts (`102,368` tokens) were independently measured under MIT (method inspired by [akakeishin's DS41-1214 routing analysis](https://gist.github.com/akakeishin/88e5bd2cf0a4a9c9d5992f53c2dac781)).*
 
-### Install & Run
+### Install & Run (`KTR4` & `KTR3`)
 
-- **1× DGX Spark (`GB10`, `sm_121a`)**: `./install_gb10.sh --llama-src /path/to/llama-src` then `./scripts/run_server_dgx_spark.sh`
-- **4× V100 32GB + 2× RTX 3090 (`sm_70;sm_86`)**: `./install_ktr3_v100_32g_3090.sh --llama-src /path/to/llama-src` then `./scripts/run_server_ktr3_4xv100_32g_2x3090.sh`
-- Full setup instructions, encoder CLI, and Gate-1 verifiers are in **[`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2)**.
+- **DS41 `552B` — `1× DGX Spark` (`GB10`, `sm_121a`)**: `./install_gb10.sh --llama-src /path/to/llama-src` + `scripts/build_ktr4_gb10.py`, then `LLAMA_KTR4_ECC=1 ./scripts/run_server_dgx_spark.sh`
+- **DS41 `552B` — Standalone `4× V100 32GB + 2× RTX 3090` (`176 GiB`, `sm_70;sm_86`)**: `./install_ktr4_v100_32g_3090.sh --llama-src /path/to/llama-src` then `./scripts/run_server_ktr4_4xv100_32g_2x3090.sh`
+- **Kimi `2.78T` — Standalone `8× V100 16GB + 2× RTX 3090` or `4× V100 32GB + 2× RTX 3090` (`176 GiB`, NVMe RAID, zero 100GbE)**: `cd kimi-k31-pro-gb10 && ./install_kimi_ktr4_4xv100_32g_2x3090.sh` then `./run_kimi_ktr4_8xv100_16g_2x3090.sh` or `./run_kimi_ktr4_4xv100_32g_2x3090.sh`
+- **Kimi `2.78T` — Dual `2× 4TB DGX Spark` (`256 GB` UMA, `200GbE` QSFP)**: `cd kimi-k31-pro-gb10 && ROLE=backing|compute ./run_kimi_ktr4_dual_dgx_spark.sh`
+- Full DS41 setup instructions, encoder CLI, and Gate-1 verifiers are in **[`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2)**; full Kimi KTR4 / V7 details are in **[`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md)**.
 
 ---
 

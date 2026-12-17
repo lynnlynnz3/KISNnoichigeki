@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# ============================================================================
+# KISN KTR4 (ECC-KTR4) 起動ランチャ — Kimi-K3.1-Pro (2.78T)
+# 対象構成: 4x Tesla V100 32GB (128 GiB HBM2, sm_70) + 2x RTX 3090 24GB (48 GiB, sm_86)
+#           または 8x Tesla V100 16GB (128 GiB HBM2) + 2x RTX 3090 24GB (48 GiB)
+#           = 合計 176 GiB VRAM + Host DRAM + ローカル NVMe SSD RAID (100GbE 不要の単独機完結)
+#   ※ 8x V100 16GB の場合: CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7,8,9 MOE_GPU_INDICES=2,3,4,5,6,7,8,9 MOE_GPU_WEIGHTS=1,1,1,1,1,1,1,1
+#
+# 配置設計:
+#   - CUDA_VISIBLE_DEVICES の先頭 2 枚 (相対 GPU 0,1) に RTX 3090 24GB x2 (= 48 GiB):
+#       93 層 balanced Spine (41.66 GiB) を 2 枚へ分割常駐 (`--spine-gpu-indices 0,1`) し、
+#       GPU 0 へ DFlash2 / DSpark ドラフタを配置。
+#   - 後半 4 枚 (相対 GPU 2,3,4,5) に Tesla V100 32GB x4 (= 128 GiB HBM2):
+#       MoE SQ2 ホット LRU (~13,400 エキスパート / ~116 GiB、単機 Spark の 2.5 倍！)
+#       および任意の SQ4 Fine 残差キャッシュを均等 4 分散 (`--moe-gpu-indices 2,3,4,5`)。
+#   - KTR4 オートマトン埋め込み HARQ (`--ktr4-ecc`, KV ロールバック 0 回) により、
+#     PROSE/CODE/FACT_LOCK の各状態でマージン低下時のみ `k=16` (+ 任意 Fine) で自動修復。
+# ============================================================================
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC_DIR="${SCRIPT_DIR}/src"
+BUILD_DIR="${BUILD_DIR:-${SCRIPT_DIR}/build-ktr4-v100-3090}"
+SERVER_PY="${SERVER_PY:-${BUILD_DIR}/kimi_ktr4_server.py}"
+
+STORE_ROOT="${STORE_ROOT:?Set STORE_ROOT to your converted kimi-k31-v7-store directory}"
+TOK_MODEL="${TOK_MODEL:?Set TOK_MODEL to your Kimi-K3.1-Pro tiktoken.model path}"
+DSPARK_DIR="${DSPARK_DIR:?Set DSPARK_DIR to your Kimi-K3.1-Pro DFlash2 / DSpark drafter directory}"
+
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+# 先頭 2 枚 = RTX 3090 24GB (Spine+Drafter)、後半 4 枚 = V100 32GB (MoE HBM2 LRU 128 GiB)
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3,4,5}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-16}"
+export PYTHONUNBUFFERED=1
+export PYTHONPATH="${BUILD_DIR}:${SRC_DIR}:${PYTHONPATH:-}"
+
+HOST="${HOST:-127.0.0.1}"
+PORT="${PORT:-18450}"
+SPINE_GPU_INDICES="${SPINE_GPU_INDICES:-0,1}"
+MOE_GPU_INDICES="${MOE_GPU_INDICES:-2,3,4,5}"
+MOE_GPU_WEIGHTS="${MOE_GPU_WEIGHTS:-1,1,1,1}"
+DSPARK_GPU_IDX="${DSPARK_GPU_IDX:-0}"
+SPINE_QUANT_PROFILE="${SPINE_QUANT_PROFILE:-option_a}"     # sm_70/sm_86 安全既定: INT8-g128 中心 (Blackwell 専用命令不使用)
+SPINE_MIN_FREE_MIB="${SPINE_MIN_FREE_MIB:-1536}"
+MOE_MIN_FREE_MIB="${MOE_MIN_FREE_MIB:-2048}"
+# Host DRAM SQ2 第2キャッシュ (0=OFF / 256GB DRAM: 20000 / 512GB DRAM: 48000 / 768GB-1TB DRAM: 70000 で全 2.78T SQ2 Zero-SSD!)
+MOE_DRAM_SQ2_SLOTS="${MOE_DRAM_SQ2_SLOTS:-0}"
+# 4x V100 32GB (128 GiB HBM2) の大容量を活かして 1 層あたり 128 体 (~11,776 体) をプリウォーム可能
+PREWARM_PER_LAYER="${PREWARM_PER_LAYER:-128}"
+HOT_SNAPSHOT="${HOT_SNAPSHOT:-}"
+WFSA_PATH="${WFSA_PATH:-}"
+ENABLE_HIPPOCAMPUS="${ENABLE_HIPPOCAMPUS:-0}"
+
+# ---- KTR4 オートマトン埋め込み HARQ パラメータ (環境変数＋実行中 update_policy() で可変) ----
+ENABLE_KTR4="${ENABLE_KTR4:-1}"
+KTR4_MARGIN_HARD_PROSE="${KTR4_MARGIN_HARD_PROSE:-0.35}"
+KTR4_MARGIN_HARD_STRICT="${KTR4_MARGIN_HARD_STRICT:-0.70}"
+KTR4_MARGIN_SOFT="${KTR4_MARGIN_SOFT:-0.75}"
+KTR4_EXPOSURE_THRESH="${KTR4_EXPOSURE_THRESH:-0.42}"
+KTR4_VERIFY_ACTIVE_K="${KTR4_VERIFY_ACTIVE_K:-16}"
+KTR4_VERIFY_FINE_M="${KTR4_VERIFY_FINE_M:-0}"       # 256/512 にすると SQ4 Fine 残差検証まで有効化
+KTR4_VERIFY_MAX_COLD="${KTR4_VERIFY_MAX_COLD:-4}"
+MOE_LRU_FINE_NEURONS="${MOE_LRU_FINE_NEURONS:-0}"   # KTR4_VERIFY_FINE_M > 0 時は 262144 等を指定
+
+if [[ ! -f "${SERVER_PY}" ]]; then
+  SERVER_PY="${SRC_DIR}/kimi_v7_server.py"
+fi
+
+EXTRA_ARGS=()
+if [[ -n "${MOE_RDMA_HOST:-}" ]]; then
+  ulimit -l unlimited || true
+  EXTRA_ARGS+=(
+    --moe-rdma-host "${MOE_RDMA_HOST}"
+    --moe-rdma-port "${MOE_RDMA_PORT:-19890}"
+    --moe-rdma-dev "${MOE_RDMA_DEV:-rocep97s0f0}"
+    --moe-rdma-gid "${MOE_RDMA_GID:-3}"
+    --moe-rdma-staging-mib "${MOE_RDMA_STAGING_MIB:-256}"
+  )
+fi
+if [[ -n "${HOT_SNAPSHOT}" && -f "${HOT_SNAPSHOT}" ]]; then
+  EXTRA_ARGS+=(--hot-experts-snapshot "${HOT_SNAPSHOT}" --prewarm-max-experts-per-layer "${PREWARM_PER_LAYER}")
+fi
+if [[ -n "${WFSA_PATH}" && -f "${WFSA_PATH}" ]]; then
+  EXTRA_ARGS+=(--automaton-wfsa-path "${WFSA_PATH}")
+fi
+if [[ "${ENABLE_HIPPOCAMPUS}" == "1" ]]; then
+  EXTRA_ARGS+=(--automaton-hippocampus)
+fi
+if [[ "${ENABLE_KTR4}" == "1" ]]; then
+  EXTRA_ARGS+=(
+    --ktr4-ecc
+    --ktr4-margin-hard-prose "${KTR4_MARGIN_HARD_PROSE}"
+    --ktr4-margin-hard-strict "${KTR4_MARGIN_HARD_STRICT}"
+    --ktr4-margin-soft "${KTR4_MARGIN_SOFT}"
+    --ktr4-exposure-thresh "${KTR4_EXPOSURE_THRESH}"
+    --ktr4-verify-active-k "${KTR4_VERIFY_ACTIVE_K}"
+    --ktr4-verify-fine-m "${KTR4_VERIFY_FINE_M}"
+    --ktr4-verify-max-cold "${KTR4_VERIFY_MAX_COLD}"
+  )
+fi
+
+exec python3 -u "${SERVER_PY}" \
+  --host "${HOST}" \
+  --port "${PORT}" \
+  --store-root "${STORE_ROOT}" \
+  --tok-model "${TOK_MODEL}" \
+  --dspark-dir "${DSPARK_DIR}" \
+  --fast-lib "${BUILD_DIR}/libkimi_v7_fast_engine.so" \
+  --moe-lib "${BUILD_DIR}/libkimi_v7_moe.so" \
+  --tp8-c-loop-lib "${BUILD_DIR}/libkimi_v7_tp8_loop.so" \
+  --spine-gpu-idx 0 \
+  --spine-gpu-indices "${SPINE_GPU_INDICES}" \
+  --moe-gpu-idx 2 \
+  --moe-gpu-indices "${MOE_GPU_INDICES}" \
+  --moe-gpu-weights "${MOE_GPU_WEIGHTS}" \
+  --dspark-gpu-idx "${DSPARK_GPU_IDX}" \
+  --spine-quant-profile "${SPINE_QUANT_PROFILE}" \
+  --resident-spine \
+  --resident-int8 \
+  --overlap-shared-moe \
+  --spine-min-free-mib "${SPINE_MIN_FREE_MIB}" \
+  --moe-min-free-mib "${MOE_MIN_FREE_MIB}" \
+  --moe-lru-sq2-slots -1 \
+  --moe-dram-sq2-slots "${MOE_DRAM_SQ2_SLOTS}" \
+  --moe-lru-fine-neurons "${MOE_LRU_FINE_NEURONS}" \
+  --nozo-layer-m-schedule "${M_SCHEDULE:-all:0}" \
+  --nozo-active-experts 8 \
+  --nozo-cache-bias "${NOZO_CACHE_BIAS:-0.20}" \
+  --nozo-max-cold-experts "${NOZO_MAX_COLD:-0}" \
+  --nozo-cold-anchor-only \
+  --nozo-cold-score-margin "${NOZO_COLD_MARGIN:-0.65}" \
+  --prefill-cold-cap \
+  --prefill-max-cold-experts "${PREFILL_MAX_COLD:-24}" \
+  --topic-decay-shift "${TOPIC_DECAY_SHIFT:-0}" \
+  --repetition-penalty "${REPETITION_PENALTY:-1.0}" \
+  --adaptive-tree \
+  --tree-budget "${TREE_BUDGET:-16}" \
+  --spec-branch-pool-cap 0 \
+  --dspark-sparse-markov-topk "${SPARSE_MARKOV_TOPK:-256}" \
+  --state-adaptive-routing \
+  --prose-spec-branch-pool-cap "${PROSE_POOL_CAP:-16}" \
+  --prose-active-experts "${PROSE_ACTIVE_K:-8}" \
+  --code-active-experts "${CODE_ACTIVE_K:-12}" \
+  --code-cache-bias "${CODE_CACHE_BIAS:-0.05}" \
+  --code-max-cold-experts "${CODE_MAX_COLD:-2}" \
+  --automaton-drafter \
+  --automaton-logit-guard \
+  --automaton-lib "${BUILD_DIR}/libkimi_v7_automaton_drafter.so" \
+  --crossword-margin "${CROSSWORD_MARGIN:-2.0}" \
+  --crossword-min-prob-ratio "${CROSSWORD_MIN_PROB_RATIO:-0.12}" \
+  --crossword-code-margin "${CROSSWORD_CODE_MARGIN:-0.0}" \
+  --crossword-protect-first-n-gen "${CROSSWORD_PROTECT_FIRST_N:-2}" \
+  --prefix-cache \
+  "${EXTRA_ARGS[@]}" \
+  "$@"
