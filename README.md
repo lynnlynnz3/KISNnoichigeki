@@ -1,48 +1,82 @@
-# KISNnoichigeki (`V7` / `V6` Series)
+# KISNnoichigeki
 
-**Open-source MIT patches and inference architectures for running frontier sparse MoE models — `Kimi-K3.1-Pro` (2.78T, `V7`) and `DeepSeek-V4.1` (552B, `V6.6.1`) / `LingSante-3.1-flash` (560B) — on Single-Node Unified Memory workstations (`Swap = 0 B`, pure code — zero redistributed model weights).**
-
-*単一 **NVIDIA DGX Spark / ThinkStation PGX（128 GB GB10、`Swap = 0 B`）** を中心に、2.78T（`V7`: Kimi-K3.1-Pro）および 552B / 560B 級フロンティア MoE モデル（`V6` シリーズ）を実用速度で動かす MIT 推論キット＆パッチ集です。`V7` と `V6` シリーズは目的・精度契約が異なるため、それぞれ専用ページに分けて掲載しています。*
+Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, and inference kits for running frontier sparse MoE models on single-node unified memory workstations (`1× NVIDIA DGX Spark`, `128 GB` UMA, `Swap = 0 B`) and multi-GPU servers. Pure code and benchmark logs only; zero model weights are redistributed.
 
 ---
 
-## 🚀 Editions / シリーズ別専用ページ
+## Current Release: `DeepSeek-V4.1-Flash-1214` (552B) — `KTR3` (`97.44 GiB` Zero-SSD & Multi-GPU EP)
 
-| Edition | Target Model & Hardware | Key Characteristics | Dedicated Page |
+Dedicated repository, installers, kernels, and raw benchmark logs: **[`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2)**
+
+`KTR3` (**K**ISN **T**rellis **R**ate-allocated **v3**) compresses all `40 layers × 384 routed experts` (`9/9` neuron blocks per expert, zero neuron pruning) of `DeepSeek-V4.1-Flash-1214` into **`97.44 GiB`** (`2.195 bpw` routing-weighted / `1.477 bpw` unweighted) using unified `v=2` Bitshift Trellis (`L=10`, `G=256`, Warp-SOA) with per-block rates from `1.00b` to `3.00b`. On a single `128 GB` DGX Spark, all 40 MoE layers stay resident in unified memory with **`0.000 GB` MoE SSD reads** and **`Swap = 0 B`**.
+
+### Measured Throughput (`DeepSeek-V4.1-Flash-1214`, Pure AR, `T=0`, No Drafter)
+
+| Hardware | Format & MoE Size | Residency & Engram | Mean Decode | Peak Decode | Prefill (`pp`) | MoE SSD / Prompt | Swap | Status |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| **`1× DGX Spark` (`128 GB`, `GB10`)** | **`KTR3` (`97.44 GiB`, 9/9 blks)** | **100% Zero-SSD MoE** (`384/384`) + local NVMe Engram | **`19.95 tok/s`** | **`20.25 tok/s`** | **`86.7–101.7 tok/s`** | **`0.000 GB`** *(Engram `0.049–0.069 GB`)* | **`0 B`** | Verified ([raw log](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/bench6_ktr3_mit_97g_zerossd_gb10.json)) |
+| `1× DGX Spark` (`128 GB`, `GB10`) | `KTR2` (`106.79 GiB`) | Hybrid `98 GiB` UMA (`337/384`) + local NVMe Trellis & Engram | `18.84 tok/s` | `19.47 tok/s` | `41.5–57.3 tok/s` | `~0.4–1.0 GB` | `0 B` | Verified |
+| `6× V100 16GB + 2× RTX 3090 24GB` (`144 GiB`) | `KTR2` (`106.79 GiB`, 8-GPU EP) | **100% Zero-SSD** (`384/384`) + Host-DRAM Engram | **`35.54 tok/s`** | **`41.20 tok/s`** | **`111.4–263.5 tok/s`** | **`0.000 GB`** | `< 4 MiB` | Verified |
+| `6× V100 16GB` (`96 GiB` HBM2) | `KTR2` (`106.79 GiB`, Hybrid `68 GiB`) | `221/384` HBM2 + Host RAM + local NVMe Engram | `13.31 tok/s` | `14.76 tok/s` | `13.9–20.9 tok/s` | Host RAM / NVMe | `< 1 MiB` | Verified |
+| `4× V100 32GB + 2× RTX 3090 24GB` (`176 GiB`) | `KTR3` (`106.97 GiB`, 9/9 blks) | Same `sm_70;sm_86` EP + Host-DRAM Engram path | — | — | — | `0.000 GB` (design) | — | Supported target (untested on-site) |
+| `2× DGX Spark` (`256 GB`, `200GbE`) | `KTR3` (`106.97 GiB` / `97.44 GiB`) | Full Zero-SSD MoE + `~130+ GB` headroom | — | — | — | `0.000 GB` (design) | — | Architecture target (untested on-site) |
+
+### Accuracy vs Official 4-bit MXFP4 Lossless (`48` Multi-Domain Probes, `n_probs = 64`)
+
+Evaluated across 6 domains × 8 probes (`jp_nuance`, `jp_logic`, `math`, `code`, `systems`, `clinical_sci`, zero exclusions):
+
+| Target vs Official 4-bit MXFP4 Lossless | Top-1 Exact | Top-5 Containment | Top-10 Containment | Mean KL (`nats`) | Median KL (`nats`) | P90 KL (`nats`) | Auditable Raw Log |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`KTR3` `97.44 GiB` Zero-SSD (`1× DGX Spark`)** | **`38/48` (`79.2%`)** | **`47/48` (`97.9%`)** | **`47/48` (`97.9%`)** | **`0.3097`** | **`0.0854`** | **`0.7376`** | [`probes48_ktr3_mit_97g_zerossd_gb10.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/probes48_ktr3_mit_97g_zerossd_gb10.json) |
+| `KTR2` `106.79 GiB` (`1× DGX Spark`) | `40/48` (`83.3%`) | `48/48` (`100.0%`) | `48/48` (`100.0%`) | `0.3422` | `0.1172` | `0.7729` | [`probes48_trellis_gb10.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/probes48_trellis_gb10.json) |
+| `KTR2` `106.79 GiB` (`8-GPU EP`) | `39/48` (`81.2%`) | `48/48` (`100.0%`) | `48/48` (`100.0%`) | `0.3358` | `0.1150` | `0.7582` | [`probes48_trellis_8gpu_ep.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/probes48_trellis_8gpu_ep.json) |
+| Official 4-bit MXFP4 Lossless (Reference) | `48/48` | `48/48` | `48/48` | `0.0000` | `0.0000` | `0.0000` | [`probes48_lossless_ref.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/probes48_lossless_ref.json) |
+
+*Note: `Top-1` checks exact first-token identity; 6 of the 10 Top-1 differences on `KTR3` `97.44 GiB` are Markdown bold `**`/whitespace/BOM formatting variants (`jp_logic 8/8`, `math 7/8`, `Top-5 47/48`). All bitmaps and routing counts (`102,368` tokens) were independently measured under MIT (method inspired by [akakeishin's DS41-1214 routing analysis](https://gist.github.com/akakeishin/88e5bd2cf0a4a9c9d5992f53c2dac781)).*
+
+### Install & Run
+
+- **1× DGX Spark (`GB10`, `sm_121a`)**: `./install_gb10.sh --llama-src /path/to/llama-src` then `./scripts/run_server_dgx_spark.sh`
+- **4× V100 32GB + 2× RTX 3090 (`sm_70;sm_86`)**: `./install_ktr3_v100_32g_3090.sh --llama-src /path/to/llama-src` then `./scripts/run_server_ktr3_4xv100_32g_2x3090.sh`
+- Full setup instructions, encoder CLI, and Gate-1 verifiers are in **[`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2)**.
+
+---
+
+## Previous Series Archive (`V7` / `V6` Series)
+
+Earlier `KISNnoichigeki` series remain fully preserved in this repository with separate accuracy contracts and target models:
+
+| Edition | Target Model & Hardware | Summary | Dedicated Page |
 |---|---|---|---|
-| **🆕 `V7` Edition** | **2.78T `Kimi-K3.1-Pro`** on **1× 128 GB DGX Spark (`GB10`) + Remote NVMe Backing** | *Nothing new, scientifically — no new model architecture; an experiment in inference systems engineering.* **Approximate 2-bit SQ2 pipeline (Non-Lossless)**: `41.66 GiB` `balanced` Spine + `5,217` SQ2 Hot Experts (`45.17 GiB`) + Sparse Top-256 CPU INT8 Markov + C++ Product Automaton + State-Adaptive MoE Routing + 100GbE RoCEv2 backing. Prose `8.25` arith / `7.11` agg / `11.81` peak `tok/s`, E2E `2.14 tok/s`, `v1 10/10` (`v2 9/10`) Dev & `v1 4/5` (`v2 3/5`) Held-Out, host `Swap = 0 B` snapshot. | **[👉 Open `V7` Dedicated Page (`kimi-k31-pro-gb10/README.md`)](kimi-k31-pro-gb10/README.md)** |
-| **🟢 `V6` Series (`V6.6.2`–`V6.1`)** | **552B `DeepSeek-V4.1`** & **560B `LingSante-3.1-flash`** on **1× DGX Spark (`GB10`)** / **Apple Silicon Mac (`64 GB+`)** / **2-Box** | **Certified Lossless Greedy Speculative Decoding** (`V6.6.1` Track A `22.86 tok/s`, `100/100` `32,386` tok `0/0/0` & Track C `10/10` `0/0/0`, `92/92` adv, `9/9` KV `128..32K` 0-bit, `40/40` het 0-bit), Dynamic Elastic UMA (`Swap = 0 B`), `V6.6.2` 30-second install kit (auto-resolves `benchmarks/kisn-v6-kit`), Apple Silicon Metal & 2-Box (`35.4–40.4 tok/s`), and LingSante 560B clinical guide. | **[👉 Open `V6` Series Dedicated Page (`docs/V6_SERIES.md`)](docs/V6_SERIES.md)** |
+| **`V7` Edition** | **2.78T `Kimi-K3.1-Pro`** on **1× 128 GB DGX Spark (`GB10`) + Remote NVMe Backing** | Approximate 2-bit SQ2 pipeline (Non-Lossless): `41.66 GiB` `balanced` Spine + `5,217` SQ2 Hot Experts (`45.17 GiB`) + Sparse Top-256 CPU INT8 Markov + C++ Product Automaton + State-Adaptive MoE Routing + 100GbE RoCEv2 backing. Prose `8.25` arith / `7.11` agg / `11.81` peak `tok/s`, E2E `2.14 tok/s`, `v1 10/10` (`v2 9/10`) Dev & `v1 4/5` (`v2 3/5`) Held-Out, host `Swap = 0 B` snapshot. | **[`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md)** |
+| **`V6` Series (`V6.6.2`–`V6.1`)** | **552B `DeepSeek-V4.1`** & **560B `LingSante-3.1-flash`** on **1× DGX Spark (`GB10`)** / **Apple Silicon Mac (`64 GB+`)** / **2-Box** | Certified Lossless Greedy Speculative Decoding (`V6.6.1` Track A `22.86 tok/s`, `100/100` `32,386` tok `0/0/0` & Track C `10/10` `0/0/0`, `92/92` adv, `9/9` KV `128..32K` 0-bit, `40/40` het 0-bit), Dynamic Elastic UMA (`Swap = 0 B`), `V6.6.2` 30-second install kit (`benchmarks/kisn-v6-kit`), Apple Silicon Metal & 2-Box (`35.4–40.4 tok/s`), and LingSante 560B clinical guide. | **[`docs/V6_SERIES.md`](docs/V6_SERIES.md)** |
 
----
-
-## 🧭 Hardware & Track Directory / ハードウェア別ガイド
+### Hardware & Track Directory (`V7` / `V6` / Legacy)
 
 | Hardware / Track | Series | Dedicated Page |
 |---|---|---|
-| **🆕 Single DGX Spark (`1× GB10`) + Remote NVMe — 2.78T `Kimi-K3.1-Pro`** | **`V7`** *(Approximate, Non-Lossless)* | **[`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md)** |
-| **🟢 Single DGX Spark (`1× GB10`) — 552B `DeepSeek-V4.1`** | **`V6.6.1`** *(Lossless Greedy Track A/C)* | **[`V6` Series Hub](docs/V6_SERIES.md)** · [Single Spark Guide](docs/architectures/SINGLE_DGX_SPARK.md) · [V6.6.1 Certification](docs/V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md) |
-| **🧪 Dual / Multi-DGX Spark (`2×+ GB10`, 200GbE QSFP)** | **`V6.5.1`** *(alpha — untested on 2× Sparks)* | **[Dual DGX Spark Testbed & RFCs](docs/DUAL_DGX_SPARK_TWIN_TESTBED.md)** |
-| **🍎 Apple Silicon Mac (`64 GB+` UMA) & Mac + Spark 2-Box** | **`V5.1`–`V6.1`** | **[Apple Silicon & 2-Box Guide](docs/architectures/APPLE_SILICON_AND_2BOX.md)** |
-| **🩺 Medical Multimodal (`LingSante-3.1-flash` 560B on 1× Spark)** | **`V6.1`** | **[かんたん導入ガイド（初心者向け）](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md)** · [Architecture](docs/LINGSANTE_560B_MULTIMODAL_ARCHITECTURE_AND_INSTALL.md) |
-| **📦 Discrete Multi-GPU PC / PC SSD Streaming & Legacy 2.78T RoCEv2** | **`V1`–`V5`** *(Archive)* | **[Discrete PC & 2.78T Archive](docs/architectures/DISCRETE_PC_AND_2.78T_ROCE_ARCHIVE.md)** |
+| Single DGX Spark (`1× GB10`) + Remote NVMe — 2.78T `Kimi-K3.1-Pro` | `V7` *(Approximate, Non-Lossless)* | [`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md) |
+| Single DGX Spark (`1× GB10`) — 552B `DeepSeek-V4.1` | `V6.6.1` *(Lossless Greedy Track A/C)* | [`V6` Series Hub](docs/V6_SERIES.md) · [Single Spark Guide](docs/architectures/SINGLE_DGX_SPARK.md) · [V6.6.1 Certification](docs/V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md) |
+| Dual / Multi-DGX Spark (`2×+ GB10`, 200GbE QSFP) | `V6.5.1` *(alpha — untested on 2× Sparks)* | [Dual DGX Spark Testbed & RFCs](docs/DUAL_DGX_SPARK_TWIN_TESTBED.md) |
+| Apple Silicon Mac (`64 GB+` UMA) & Mac + Spark 2-Box | `V5.1`–`V6.1` | [Apple Silicon & 2-Box Guide](docs/architectures/APPLE_SILICON_AND_2BOX.md) |
+| Medical Multimodal (`LingSante-3.1-flash` 560B on 1× Spark) | `V6.1` | [かんたん導入ガイド（初心者向け）](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md) · [Architecture](docs/LINGSANTE_560B_MULTIMODAL_ARCHITECTURE_AND_INSTALL.md) |
+| Discrete Multi-GPU PC / PC SSD Streaming & Legacy 2.78T RoCEv2 | `V1`–`V5` *(Archive)* | [Discrete PC & 2.78T Archive](docs/architectures/DISCRETE_PC_AND_2.78T_ROCE_ARCHIVE.md) |
 
----
+### Repository Map & Full Chronological Archive
 
-## 📂 Repository Map & Full Version Archive
-
-- **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)** — **`V7`** Single-GB10 `Kimi-K3.1-Pro` (2.78T) engine, C++ Product Automaton, RDMA server, WFSA/DFlash2 tooling, 15-question isolated grader, and audited JSON logs.
-- **[`docs/V6_SERIES.md`](docs/V6_SERIES.md)** — **`V6`** Series hub (`V6.6.1` Lossless Greedy Certification, Official 6-Prompt tables, Dynamic Elastic UMA, and 30-second installer quickstart).
-- **[`patches/gb10/`](patches/gb10/)** — Single-Spark (`GB10`) `V6.x` C++/CUDA patches (`apply_v66_oracle_parity_fixes.py`, `verify_v661_exp2_exp3_gb10.cpp`, `kisn_v651_dynamic_elastic_pool.cuh`, `apply_crossword_relaxed_r689_v651.py`).
-- **[`scripts/`](scripts/)** — Pure MIT `V6.x` self-distillation (`dspark_v651_2bit_self_distill.py`), official `mtp.*` exporter, Dual Spark alpha testbed, and telemetry UI.
-- **[`benchmarks/kisn-v6-kit/`](benchmarks/kisn-v6-kit/README.md)** — Universal `V6`/`V6.1` install kit + verified raw JSON logs.
-- **[`docs/CORE_TECHNOLOGY.md`](docs/CORE_TECHNOLOGY.md)** & **[`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md)** — Original ideas vs. upstream foundations (`llama.cpp`, `io_uring`, GCLOCK, MTP) and contributor guide.
+- [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md) — `V7` Single-GB10 `Kimi-K3.1-Pro` (2.78T) engine, C++ Product Automaton, RDMA server, WFSA/DFlash2 tooling, 15-question isolated grader, and audited JSON logs.
+- [`docs/V6_SERIES.md`](docs/V6_SERIES.md) — `V6` Series hub (`V6.6.1` Lossless Greedy Certification, Official 6-Prompt tables, Dynamic Elastic UMA, and 30-second installer quickstart).
+- [`patches/gb10/`](patches/gb10/) — Single-Spark (`GB10`) `V6.x` C++/CUDA patches (`apply_v66_oracle_parity_fixes.py`, `verify_v661_exp2_exp3_gb10.cpp`, `kisn_v651_dynamic_elastic_pool.cuh`, `apply_crossword_relaxed_r689_v651.py`).
+- [`scripts/`](scripts/) — Pure MIT `V6.x` self-distillation (`dspark_v651_2bit_self_distill.py`), official `mtp.*` exporter, Dual Spark alpha testbed, and telemetry UI.
+- [`benchmarks/kisn-v6-kit/`](benchmarks/kisn-v6-kit/README.md) — Universal `V6`/`V6.1` install kit + verified raw JSON logs.
+- [`docs/CORE_TECHNOLOGY.md`](docs/CORE_TECHNOLOGY.md) & [`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md) — Original ideas vs. upstream foundations (`llama.cpp`, `io_uring`, GCLOCK, MTP) and contributor guide.
 
 <details>
-<summary><b>📚 Full Chronological Version Archive (`V7 → V1`) & Papers (click to expand)</b></summary>
+<summary><b>Full Chronological Version Archive (`V7 → V1`) & Papers (click to expand)</b></summary>
 
 | Version | Dedicated Page | Focus |
 |---|---|---|
-| **🆕 V7** | [`V7: Kimi-K3.1-Pro (2.78T) on Single 128 GB GB10 + Remote NVMe`](kimi-k31-pro-gb10/README.md) | 93L `balanced` Spine (`41.66 GiB`) + `5,217` SQ2 (`45.17 GiB`) + Sparse Top-256 Markov + C++ Product Automaton + State-Adaptive Routing (Prose `8.25` arith / `7.11` agg / `11.81` peak, E2E `2.14`, `v1 10/10` / `v2 9/10` Dev, `v1 4/5` / `v2 3/5` Held-Out) |
+| **V7** | [`V7: Kimi-K3.1-Pro (2.78T) on Single 128 GB GB10 + Remote NVMe`](kimi-k31-pro-gb10/README.md) | 93L `balanced` Spine (`41.66 GiB`) + `5,217` SQ2 (`45.17 GiB`) + Sparse Top-256 Markov + C++ Product Automaton + State-Adaptive Routing (Prose `8.25` arith / `7.11` agg / `11.81` peak, E2E `2.14`, `v1 10/10` / `v2 9/10` Dev, `v1 4/5` / `v2 3/5` Held-Out) |
 | **V6.6.1** | [`V6.6.1: Lossless Greedy Speculative Decoding Certification & Bug #5 Multi-Step KV Fix`](docs/V6_6_1_LOSSLESS_GREEDY_CERTIFICATION.md) | Exp #1 (`100` unseen Track A `32,386` tok + `10` Track C `1,573` tok `0/0/0`), Exp #2 (`92/92` adv), Exp #3a (`9/9` KV `128..32K` 0-bit + Bug #5 fix), Exp #3b (`40/40` het `6×40L` 0-bit), Exp #4 inductive proof |
 | **V6.6** | [`V6.6: 4-Bit Oracle Hidden Quantization-Boundary Bug Fixes & 6/6 Exact Target Parity`](docs/V6_6_ORACLE_HIDDEN_QUANT_BOUNDARY_AND_LOSSLESS_PARITY.md) | 4 oracle-caught bugs fixed (`R841`, `mmvq/mmvf/cublas`, `fattn 255|256`, `unit_gpu` Q33.30+E8M0); Track A/B/C `6/6` parity + `40/40` layer & `8/8` prompt audit (`Swap=0 B`) |
 | **V6.5.1** | [`V6.5.1: Dynamic Elastic UMA, 2-Bit SD DSpark, Crossword R689 & Dual Spark`](docs/V6_5_1_DYNAMIC_UMA_DSPARK_AND_TWIN_SPARK.md) | Single Gen4 Spark `25.45–25.86` avg / `29.82` pk (`ev=0`), Live `+2.89 GiB` Shrink PASS, Dual Spark alpha testbed & RFCs |
@@ -62,4 +96,4 @@
 
 ## License
 
-MIT License — see [`LICENSE`](LICENSE). Original source code, patches, and scripts only; no model weights are distributed. Users must obtain any third-party model and drafter weights separately and comply with their respective licenses (such as the NVIDIA Open Model Agreement and the Kimi-K3.1-Pro License for `Kimi-K3.1-Pro` V7).
+MIT License — see [`LICENSE`](LICENSE). Original source code, patches, and scripts only; no model weights are distributed. Users must obtain any third-party model and drafter weights separately and comply with their respective licenses (such as the MIT license for `DeepSeek-V4.1-Flash-1214`, the NVIDIA Open Model Agreement, and the Kimi-K3.1-Pro License for `Kimi-K3.1-Pro` V7).
