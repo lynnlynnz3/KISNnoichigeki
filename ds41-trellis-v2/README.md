@@ -1,6 +1,6 @@
 # ds41-trellis-v2 (`KTR4` / `KTR3` / `KTR2`)
 
-MIT-licensed CUDA kernels, `llama.cpp` runtime integration, deterministic encoders, turnkey installers, and auditable benchmark logs for running **`DeepSeek-V4.1-Flash-1214`** (`552B` total parameters, `40` MoE layers × `384` routed experts, `top_k = 6` + `1` shared expert) at ~1.5–2.2 effective bits per weight with zero SSD reads on the fast path — plus opt-in **`KTR4` (`ECC-KTR4`: `Near-Lossless` Selective Exact-4bit MXFP4 Re-Verification)** via Type-II HARQ Margin-Lock.
+MIT-licensed CUDA kernels, `llama.cpp` runtime integration, deterministic encoders, turnkey installers, and auditable benchmark logs for running **`DeepSeek-V4.1-Flash-1214`** (`552B` total parameters, `40` MoE layers × `384` routed experts, `top_k = 6` + `1` shared expert) at ~1.5–2.2 effective bits per weight with zero SSD reads on the fast path — plus opt-in **`KTR4` (`ECC-KTR4`: Adaptive Mixed-Precision Selective Exact-4bit MXFP4 Re-Verification)** via Type-II HARQ Margin-Lock.
 
 ### Architecture Vision: From Single Workstations to Loosely-Coupled Heterogeneous PC Clusters (`10GbE`)
 

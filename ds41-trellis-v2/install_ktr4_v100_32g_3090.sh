@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # ============================================================================
-# KISN KTR4 (ECC-KTR4: Near-Lossless Selective Exact-4bit Re-Verification) インストーラ — DeepSeek-V4.1 (552B)
+# KISN KTR4 (ECC-KTR4: Adaptive Mixed-Precision Selective Exact-4bit Re-Verification) インストーラ — DeepSeek-V4.1 (552B)
 # 対象構成: 4x Tesla V100 32GB (128 GiB, sm_70) + 2x RTX 3090 24GB (48 GiB, sm_86)
 #           = 合計 176 GiB VRAM (100% Zero-SSD Multi-GPU EP + Host-DRAM Engram
 #             + Host-DRAM Exact-4bit MXFP4 Overlay)
