@@ -1,0 +1,11 @@
+.venv*/
+build*/
+__pycache__/
+*.pyc
+*.so
+*.o
+*.bin
+!configs/ds41_vocab_auto_lut.bin
+*.gguf
+*.tmp*
+.DS_Store

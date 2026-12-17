@@ -1,0 +1,98 @@
+[
+  {
+    "id": "Code_Python",
+    "kind": "text",
+    "wall_s": 2.928,
+    "pp_tps": 68.74,
+    "tg_tps": 52.6,
+    "pred_n": 128,
+    "draft_acc": 98,
+    "draft_n": 116,
+    "acc_pct": 84.5,
+    "answer": "```python\ndef merge_intervals(intervals: list[list[int]]) -> list[list[int]]:\n    \"\"\"Merge overlapping intervals into a sorted list of disjoint intervals.\n\n    Args:\n        intervals: A list of [start, end] pairs representing intervals.\n\n    Returns:\n        A list of merged, non-overlapping intervals sorted by start time.\n\n    Example:\n        >>> merge_intervals([[1, 3], [2, 6], [8, 10], [15, 18]])\n        [[1, 6], [8, 10], [15, 18]]\n    \"\"\"\n    if not"
+  },
+  {
+    "id": "Sequence_Math",
+    "kind": "text",
+    "wall_s": 2.601,
+    "pp_tps": 78.91,
+    "tg_tps": 56.11,
+    "pred_n": 126,
+    "draft_acc": 100,
+    "draft_n": 104,
+    "acc_pct": 96.2,
+    "answer": "0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181, 6765, 10946, 17711, 28657, 46368\n\nRecurrence relation: F(n) = F(n-1) + F(n-2) for n ≥ 2, with F(0) = 0 and F(1) = 1."
+  },
+  {
+    "id": "EN_Tech",
+    "kind": "text",
+    "wall_s": 4.613,
+    "pp_tps": 76.93,
+    "tg_tps": 29.74,
+    "pred_n": 128,
+    "draft_acc": 10,
+    "draft_n": 24,
+    "acc_pct": 41.7,
+    "answer": "Speculative decoding uses a smaller draft model to propose several future tokens in parallel, which the larger target model then verifies in a single forward pass. Because the target model's verification is batched across multiple positions, it reuses the same weight reads for many tokens, amortizing the memory-bandwidth cost that dominates autoregressive decoding. Accepted draft tokens are kept and rejected ones are corrected, so the output distribution matches the target model exactly while reducing the number of sequential target-model calls. The net speedup comes from trading extra draft-model compute for fewer bandwidth-bound target-model passes, which is profitable when the draft model is cheap and its acceptance"
+  },
+  {
+    "id": "JA_Science",
+    "kind": "text",
+    "wall_s": 2.426,
+    "pp_tps": 82.32,
+    "tg_tps": 30.21,
+    "pred_n": 62,
+    "draft_acc": 0,
+    "draft_n": 0,
+    "acc_pct": 0.0,
+    "answer": "太陽の光には、青い色の光がたくさん含まれています。空気の中の小さな粒にぶつかると、青い光だけが強く散らばって、空いっぱいに広がります。だから、空は青く見えるのです。"
+  },
+  {
+    "id": "JA_Chat",
+    "kind": "text",
+    "wall_s": 1.889,
+    "pp_tps": 89.68,
+    "tg_tps": 30.43,
+    "pred_n": 40,
+    "draft_acc": 0,
+    "draft_n": 0,
+    "acc_pct": 0.0,
+    "answer": "まあ、ピンクのお花を見つけたのね！ひまりちゃん、よく見つけられたねえ。どんな形のお花だった？ママにも教えてくれる？"
+  },
+  {
+    "id": "Long_Prefill_512",
+    "kind": "text",
+    "wall_s": 3.103,
+    "pp_tps": 218.22,
+    "tg_tps": 51.39,
+    "pred_n": 12,
+    "draft_acc": 9,
+    "draft_n": 12,
+    "acc_pct": 75.0,
+    "answer": "Six routed experts per layer are active on each token."
+  },
+  {
+    "id": "Vision_Camera_Panel_JA",
+    "kind": "vision",
+    "wall_s": 4.946,
+    "pp_tps": 197.36,
+    "tg_tps": 29.69,
+    "pred_n": 112,
+    "draft_acc": 5,
+    "draft_n": 20,
+    "acc_pct": 25.0,
+    "answer": "この画像の表示内容は以下の通りです。\n\n* **ゲート名**: GATE B2 | PLATFORM 3\n* **温度**: TEMP: 24.5 C\n* **時刻**: TIME: 10:45 AM\n* **ステータス**: STATUS: NORMAL（左下に ALARM OFF、右下に POWER ON の表示あり）\n* **左右の図形**: 左側は赤色の円形、右側は緑色の四角形（長方形）です。"
+  },
+  {
+    "id": "Vision_Chart_JSON",
+    "kind": "vision",
+    "wall_s": 1.596,
+    "pp_tps": 206.35,
+    "tg_tps": 67.44,
+    "pred_n": 26,
+    "draft_acc": 20,
+    "draft_n": 20,
+    "acc_pct": 100.0,
+    "answer": "{\"cpu\": 42, \"gpu\": 88, \"mem\": 65, \"disk\": 31}"
+  }
+]

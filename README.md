@@ -21,14 +21,27 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, Product-Automato
 
 ## Current Release: `KTR4` (`ECC-KTR4` — `99.n% Lossless-like` HARQ) for `DS41` (552B) & `Kimi` (2.78T)
 
-Dedicated DS41 repository (`KTR4` / `KTR3` / `KTR2`): **[`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2)** · Kimi `2.78T` `KTR4` / `V7` directory: **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)**
+Both flagship `KTR4` engines now live directly under `KISNnoichigeki/`:
+- **DeepSeek-V4.1-Flash-1214 (552B) `KTR4` / `KTR3` / `KTR2`**: **[`ds41-trellis-v2/`](ds41-trellis-v2/README.md)** *(standalone mirror: [`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2))*
+- **Kimi-K3.1-Pro (2.78T) `KTR4` / `V7`**: **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)**
+
+```text
+KISNnoichigeki/
+├── ds41-trellis-v2/        # DeepSeek-V4.1-Flash-1214 (552B) KTR4 / KTR3 / KTR2
+├── kimi-k31-pro-gb10/      # Kimi-K3.1-Pro (2.78T) KTR4 / V7 Automaton HARQ
+├── benchmarks/             # V6 / V5 / V4 / Multi-V100 / SM121 benchmarks & kits
+├── docs/                   # Architecture deep-dives, V6 Series, LingSante 560B guides
+├── patches/                # V6.x GB10 / Multi-GPU / Multimodel C++/CUDA patches
+├── scripts/                # V6.x self-distillation, telemetry UI, Dual Spark testbed
+└── paper/                  # Technical papers (V1–V4)
+```
 
 ### Verified `KTR4` Real-Silicon Benchmarks (`T = 0`, `Swap = 0 B`)
 
 | Model & Platform | Mode & Verification Target | Baseline (No KTR4) | **`KTR4` (`ECC-KTR4`)** | Alarm Precision & Verified Error Repairs | Raw Auditable Log |
 |---|---|---:|---:|---|---|
-| **`DeepSeek-V4.1` (552B)** — **`1× DGX Spark` Local Internal NVMe** | **Pure AR** (`trellis=98.0G + exact=3.5G`, Exact 4-bit MXFP4 escalation, `4.5 MiB io_uring`, T=1 `72×` reduced atomics) | `19.59 tok/s` *(5/5 error queries fail)* | **`15.64 tok/s`** *(JA `17.48`, Rust `17.24`, Math `16.16–18.70`)* | **`7.4%`** verify (`153.5 ms` avg, **`51.0%` Exact UMA hit**); **5/5 KTR3 errors repaired verbatim** (`x^2(3 ln(x)+1)`, `customer_id;`, `32-byte/128-byte`, `Sep 1–16, 1950`, `__shfl_down_sync`) | [`bench_ktr4_lowbit_ar_nvme_v3_fullpre.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/bench_ktr4_lowbit_ar_nvme_v3_fullpre.json) |
-| **`DeepSeek-V4.1` (552B)** — **`1× DGX Spark` Local Internal NVMe** | **All-in-One** (`DSpark Q8_0` Dual-Consensus + BF16 Vision + Auto-Bypass + Grouped) | `38.03` Vision JSON · `36.69` Seq · `22.36` Long512 | **`35.93`** Vision JSON (`94.5%`) · **`29.10`** Seq · **`25.76`** Long512 | **`5.6%`** verify (`32/573`, **`50.0%` precision**), `173.4 ms` avg, `37.3%` hit, `avail=2.9 GiB` | [`bench8_ktr4_dspark_vision_v31_nvme_gb10.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/bench8_ktr4_dspark_vision_v31_nvme_gb10.json) |
+| **`DeepSeek-V4.1` (552B)** — **`1× DGX Spark` Local Internal NVMe** | **Pure AR** (`trellis=98.0G + exact=3.5G`, Exact 4-bit MXFP4 escalation, `4.5 MiB io_uring`, T=1 `72×` reduced atomics) | `19.59 tok/s` *(5/5 error queries fail)* | **`15.64 tok/s`** *(JA `17.48`, Rust `17.24`, Math `16.16–18.70`)* | **`7.4%`** verify (`153.5 ms` avg, **`51.0%` Exact UMA hit**); **5/5 KTR3 errors repaired verbatim** (`x^2(3 ln(x)+1)`, `customer_id;`, `32-byte/128-byte`, `Sep 1–16, 1950`, `__shfl_down_sync`) | [`bench_ktr4_lowbit_ar_nvme_v3_fullpre.json`](ds41-trellis-v2/benchmarks/bench_ktr4_lowbit_ar_nvme_v3_fullpre.json) |
+| **`DeepSeek-V4.1` (552B)** — **`1× DGX Spark` Local Internal NVMe** | **All-in-One** (`DSpark Q8_0` Dual-Consensus + BF16 Vision + Auto-Bypass + Grouped) | `38.03` Vision JSON · `36.69` Seq · `22.36` Long512 | **`35.93`** Vision JSON (`94.5%`) · **`29.10`** Seq · **`25.76`** Long512 | **`5.6%`** verify (`32/573`, **`50.0%` precision**), `173.4 ms` avg, `37.3%` hit, `avail=2.9 GiB` | [`bench8_ktr4_dspark_vision_v31_nvme_gb10.json`](ds41-trellis-v2/benchmarks/bench8_ktr4_dspark_vision_v31_nvme_gb10.json) |
 | **`Kimi-K3.1-Pro` (2.78T)** — **Dual-Protocol Verification Testbed (`1× GB10` + `100GbE RoCEv2` Backing)** | **Automaton-Embedded HARQ** (`k=8 → k=16` full routing, **0 KV rollbacks**, `--ktr4-verify-fine-m 0`; `256/512` SQ4 Fine also wired) | `6.41 tok/s` decode / `3.73` E2E *(2/4 prompts had real typos/loops)* | **`2.25 tok/s`** decode / **`1.79`** E2E (`tau=2.84–4.74`) | **`65/67` = `97.0%` alarm precision** (only `3.0%` harmless double-checks!), `20` 2-gram hits, **0 KV rollbacks**; repaired `__shl_down_sync` typo loop → **`__shfl_down_sync`** & `いつもとお世話` → **`いつもお世話`** | [`bench_kimi_ktr4_k16.json`](kimi-k31-pro-gb10/results/bench_kimi_ktr4_k16.json) vs [`bench_kimi_v8_base.json`](kimi-k31-pro-gb10/results/bench_kimi_v8_base.json) |
 
 > *Honest Scope Notes*:
@@ -40,7 +53,7 @@ Dedicated DS41 repository (`KTR4` / `KTR3` / `KTR2`): **[`lynnlynnz3/ds41-trelli
 
 ## Previous Release: `DeepSeek-V4.1-Flash-1214` (552B) — `KTR3` (`97.44 GiB` Zero-SSD & Multi-GPU EP)
 
-Dedicated repository, installers, kernels, and raw benchmark logs: **[`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2)**
+Directory, installers, kernels, and raw benchmark logs: **[`ds41-trellis-v2/`](ds41-trellis-v2/README.md)** *(standalone mirror: [`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2))*
 
 `KTR3` (**K**ISN **T**rellis **R**ate-allocated **v3**) compresses all `40 layers × 384 routed experts` (`9/9` neuron blocks per expert, zero neuron pruning) of `DeepSeek-V4.1-Flash-1214` into **`97.44 GiB`** (`2.195 bpw` routing-weighted / `1.477 bpw` unweighted) using unified `v=2` Bitshift Trellis (`L=10`, `G=256`, Warp-SOA) with per-block rates from `1.00b` to `3.00b`. On a single `128 GB` DGX Spark, all 40 MoE layers stay resident in unified memory with **`0.000 GB` MoE SSD reads** and **`Swap = 0 B`**.
 
@@ -48,9 +61,9 @@ Dedicated repository, installers, kernels, and raw benchmark logs: **[`lynnlynnz
 
 | Hardware | Format & MoE Size | Residency & Engram | Mean Decode | Peak Decode | Prefill (`pp`) | MoE SSD / Prompt | Swap | Status |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| **`6× V100 16GB + 2× RTX 3090 24GB` (`144 GiB`) — All-in-One (`DSpark` + Vision + Grouped)** | **`KTR3` (`106.97 GiB`) + Unsloth MIT `DSpark Q8_0` + BF16 Vision** | **100% Zero-SSD MoE** (`384/384` EP) + NVMe Engram (`O_DIRECT`) | **`52.60`** Code / **`56.11`** Seq / **`29.7–30.4`** EN·JA | **`67.44 tok/s`** *(Vision JSON, 100% acc)* | **`197.4–218.2 tok/s`** *(234–629 tok)* | **`0.000 GB`** | `4 MiB` | Verified ([raw log](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/bench8_ktr3_dspark_vision_grouped_orch_8gpu.json)) |
-| **`1× DGX Spark` (`128 GB`, `GB10`) — All-in-One (`DSpark` + Vision + Grouped)** | **`KTR3` (`97.44 GiB`) + Unsloth MIT `DSpark Q8_0` (`7.43 GiB`) + BF16 Vision (`0.91 GiB`)** | `88.5 GiB` pinned + Grouped-Expert (`<=4` tok/tile) + lossless Auto-Bypass (`384/384` unpruned) | **`32.78`** Code / **`36.69`** Seq / `13.8–16.8` EN·JA | **`38.03 tok/s`** *(Vision JSON, 100% acc)* | **`62.0–105.9 tok/s`** *(234–629 tok)* | Hybrid tail (`~9 GiB` cold) | **`0 B`** (`4.4 GiB` free) | Verified ([raw log](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/bench8_ktr3_dspark_vision_grouped_gb10.json)) |
-| **`1× DGX Spark` (`128 GB`, `GB10`) — Pure AR** | **`KTR3` (`97.44 GiB`, 9/9 blks)** | **100% Zero-SSD MoE** (`384/384`) + local NVMe Engram | **`19.95 tok/s`** | **`20.25 tok/s`** | **`86.7–101.7 tok/s`** | **`0.000 GB`** *(Engram `0.049–0.069 GB`)* | **`0 B`** | Verified ([raw log](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/bench6_ktr3_mit_97g_zerossd_gb10.json)) |
+| **`6× V100 16GB + 2× RTX 3090 24GB` (`144 GiB`) — All-in-One (`DSpark` + Vision + Grouped)** | **`KTR3` (`106.97 GiB`) + Unsloth MIT `DSpark Q8_0` + BF16 Vision** | **100% Zero-SSD MoE** (`384/384` EP) + NVMe Engram (`O_DIRECT`) | **`52.60`** Code / **`56.11`** Seq / **`29.7–30.4`** EN·JA | **`67.44 tok/s`** *(Vision JSON, 100% acc)* | **`197.4–218.2 tok/s`** *(234–629 tok)* | **`0.000 GB`** | `4 MiB` | Verified ([raw log](ds41-trellis-v2/benchmarks/bench8_ktr3_dspark_vision_grouped_orch_8gpu.json)) |
+| **`1× DGX Spark` (`128 GB`, `GB10`) — All-in-One (`DSpark` + Vision + Grouped)** | **`KTR3` (`97.44 GiB`) + Unsloth MIT `DSpark Q8_0` (`7.43 GiB`) + BF16 Vision (`0.91 GiB`)** | `88.5 GiB` pinned + Grouped-Expert (`<=4` tok/tile) + lossless Auto-Bypass (`384/384` unpruned) | **`32.78`** Code / **`36.69`** Seq / `13.8–16.8` EN·JA | **`38.03 tok/s`** *(Vision JSON, 100% acc)* | **`62.0–105.9 tok/s`** *(234–629 tok)* | Hybrid tail (`~9 GiB` cold) | **`0 B`** (`4.4 GiB` free) | Verified ([raw log](ds41-trellis-v2/benchmarks/bench8_ktr3_dspark_vision_grouped_gb10.json)) |
+| **`1× DGX Spark` (`128 GB`, `GB10`) — Pure AR** | **`KTR3` (`97.44 GiB`, 9/9 blks)** | **100% Zero-SSD MoE** (`384/384`) + local NVMe Engram | **`19.95 tok/s`** | **`20.25 tok/s`** | **`86.7–101.7 tok/s`** | **`0.000 GB`** *(Engram `0.049–0.069 GB`)* | **`0 B`** | Verified ([raw log](ds41-trellis-v2/benchmarks/bench6_ktr3_mit_97g_zerossd_gb10.json)) |
 | `1× DGX Spark` (`128 GB`, `GB10`) | `KTR2` (`106.79 GiB`) | Hybrid `98 GiB` UMA (`337/384`) + local NVMe Trellis & Engram | `18.84 tok/s` | `19.47 tok/s` | `41.5–57.3 tok/s` | `~0.4–1.0 GB` | `0 B` | Verified |
 | `6× V100 16GB + 2× RTX 3090 24GB` (`144 GiB`) | `KTR2` (`106.79 GiB`, 8-GPU EP) | **100% Zero-SSD** (`384/384`) + Host-DRAM Engram | **`35.54 tok/s`** | **`41.20 tok/s`** | **`111.4–263.5 tok/s`** | **`0.000 GB`** | `< 4 MiB` | Verified |
 | `6× V100 16GB` (`96 GiB` HBM2) | `KTR2` (`106.79 GiB`, Hybrid `68 GiB`) | `221/384` HBM2 + Host RAM + local NVMe Engram | `13.31 tok/s` | `14.76 tok/s` | `13.9–20.9 tok/s` | Host RAM / NVMe | `< 1 MiB` | Verified |
@@ -63,20 +76,20 @@ Evaluated across 6 domains × 8 probes (`jp_nuance`, `jp_logic`, `math`, `code`,
 
 | Target vs Official 4-bit MXFP4 Lossless | Top-1 Exact | Top-5 Containment | Top-10 Containment | Mean KL (`nats`) | Median KL (`nats`) | P90 KL (`nats`) | Auditable Raw Log |
 |---|---:|---:|---:|---:|---:|---:|---|
-| **`KTR3` `97.44 GiB` Zero-SSD (`1× DGX Spark`)** | **`38/48` (`79.2%`)** | **`47/48` (`97.9%`)** | **`47/48` (`97.9%`)** | **`0.3097`** | **`0.0854`** | **`0.7376`** | [`probes48_ktr3_mit_97g_zerossd_gb10.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/probes48_ktr3_mit_97g_zerossd_gb10.json) |
-| `KTR2` `106.79 GiB` (`1× DGX Spark`) | `40/48` (`83.3%`) | `48/48` (`100.0%`) | `48/48` (`100.0%`) | `0.3422` | `0.1172` | `0.7729` | [`probes48_trellis_gb10.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/probes48_trellis_gb10.json) |
-| `KTR2` `106.79 GiB` (`8-GPU EP`) | `39/48` (`81.2%`) | `48/48` (`100.0%`) | `48/48` (`100.0%`) | `0.3358` | `0.1150` | `0.7582` | [`probes48_trellis_8gpu_ep.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/probes48_trellis_8gpu_ep.json) |
-| Official 4-bit MXFP4 Lossless (Reference) | `48/48` | `48/48` | `48/48` | `0.0000` | `0.0000` | `0.0000` | [`probes48_lossless_ref.json`](https://github.com/lynnlynnz3/ds41-trellis-v2/blob/main/benchmarks/probes48_lossless_ref.json) |
+| **`KTR3` `97.44 GiB` Zero-SSD (`1× DGX Spark`)** | **`38/48` (`79.2%`)** | **`47/48` (`97.9%`)** | **`47/48` (`97.9%`)** | **`0.3097`** | **`0.0854`** | **`0.7376`** | [`probes48_ktr3_mit_97g_zerossd_gb10.json`](ds41-trellis-v2/benchmarks/probes48_ktr3_mit_97g_zerossd_gb10.json) |
+| `KTR2` `106.79 GiB` (`1× DGX Spark`) | `40/48` (`83.3%`) | `48/48` (`100.0%`) | `48/48` (`100.0%`) | `0.3422` | `0.1172` | `0.7729` | [`probes48_trellis_gb10.json`](ds41-trellis-v2/benchmarks/probes48_trellis_gb10.json) |
+| `KTR2` `106.79 GiB` (`8-GPU EP`) | `39/48` (`81.2%`) | `48/48` (`100.0%`) | `48/48` (`100.0%`) | `0.3358` | `0.1150` | `0.7582` | [`probes48_trellis_8gpu_ep.json`](ds41-trellis-v2/benchmarks/probes48_trellis_8gpu_ep.json) |
+| Official 4-bit MXFP4 Lossless (Reference) | `48/48` | `48/48` | `48/48` | `0.0000` | `0.0000` | `0.0000` | [`probes48_lossless_ref.json`](ds41-trellis-v2/benchmarks/probes48_lossless_ref.json) |
 
 *Note: `Top-1` checks exact first-token identity; 6 of the 10 Top-1 differences on `KTR3` `97.44 GiB` are Markdown bold `**`/whitespace/BOM formatting variants (`jp_logic 8/8`, `math 7/8`, `Top-5 47/48`). All bitmaps and routing counts (`102,368` tokens) were independently measured under MIT (method inspired by [akakeishin's DS41-1214 routing analysis](https://gist.github.com/akakeishin/88e5bd2cf0a4a9c9d5992f53c2dac781)).*
 
 ### Install & Run (`KTR4` & `KTR3`)
 
-- **DS41 `552B` — `1× DGX Spark` (`GB10`, `sm_121a`)**: `./install_gb10.sh --llama-src /path/to/llama-src` + `scripts/build_ktr4_gb10.py`, then `LLAMA_KTR4_ECC=1 ./scripts/run_server_dgx_spark.sh`
-- **DS41 `552B` — Standalone `4× V100 32GB + 2× RTX 3090` (`176 GiB`, `sm_70;sm_86`)**: `./install_ktr4_v100_32g_3090.sh --llama-src /path/to/llama-src` then `./scripts/run_server_ktr4_4xv100_32g_2x3090.sh`
+- **DS41 `552B` — `1× DGX Spark` (`GB10`, `sm_121a`)**: `cd ds41-trellis-v2 && ./install_gb10.sh --llama-src /path/to/llama-src` + `scripts/build_ktr4_gb10.py`, then `LLAMA_KTR4_ECC=1 ./scripts/run_server_dgx_spark.sh`
+- **DS41 `552B` — Standalone `4× V100 32GB + 2× RTX 3090` (`176 GiB`, `sm_70;sm_86`)**: `cd ds41-trellis-v2 && ./install_ktr4_v100_32g_3090.sh --llama-src /path/to/llama-src` then `./scripts/run_server_ktr4_4xv100_32g_2x3090.sh`
 - **Kimi `2.78T` — Standalone `8× V100 16GB + 2× RTX 3090` or `4× V100 32GB + 2× RTX 3090` (`176 GiB`, NVMe RAID, zero 100GbE)**: `cd kimi-k31-pro-gb10 && ./install_kimi_ktr4_4xv100_32g_2x3090.sh` then `./run_kimi_ktr4_8xv100_16g_2x3090.sh` or `./run_kimi_ktr4_4xv100_32g_2x3090.sh`
 - **Kimi `2.78T` — Dual `2× 4TB DGX Spark` (`256 GB` UMA, `200GbE` QSFP)**: `cd kimi-k31-pro-gb10 && ROLE=backing|compute ./run_kimi_ktr4_dual_dgx_spark.sh`
-- Full DS41 setup instructions, encoder CLI, and Gate-1 verifiers are in **[`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2)**; full Kimi KTR4 / V7 details are in **[`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md)**.
+- Full DS41 setup instructions, encoder CLI, and Gate-1 verifiers are in **[`ds41-trellis-v2/README.md`](ds41-trellis-v2/README.md)**; full Kimi KTR4 / V7 details are in **[`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md)**.
 
 ---
 
@@ -102,7 +115,8 @@ Earlier `KISNnoichigeki` series remain fully preserved in this repository with s
 
 ### Repository Map & Full Chronological Archive
 
-- [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md) — `V7` Single-GB10 `Kimi-K3.1-Pro` (2.78T) engine, C++ Product Automaton, RDMA server, WFSA/DFlash2 tooling, 15-question isolated grader, and audited JSON logs.
+- [`ds41-trellis-v2/`](ds41-trellis-v2/README.md) — `DeepSeek-V4.1-Flash-1214` (552B) `KTR4` / `KTR3` / `KTR2` CUDA kernels, `llama.cpp` runtime hooks, deterministic encoders, installers (`1× DGX Spark`, `4× V100 32GB + 2× RTX 3090`), fixed MIT bitmaps, and audited JSON logs.
+- [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md) — `Kimi-K3.1-Pro` (2.78T) `KTR4` Automaton-Embedded HARQ & `V7` engine, C++ Product Automaton, RDMA server, standalone multi-GPU & Dual Spark scripts, WFSA/DFlash2 tooling, and audited JSON logs.
 - [`docs/V6_SERIES.md`](docs/V6_SERIES.md) — `V6` Series hub (`V6.6.1` Lossless Greedy Certification, Official 6-Prompt tables, Dynamic Elastic UMA, and 30-second installer quickstart).
 - [`patches/gb10/`](patches/gb10/) — Single-Spark (`GB10`) `V6.x` C++/CUDA patches (`apply_v66_oracle_parity_fixes.py`, `verify_v661_exp2_exp3_gb10.cpp`, `kisn_v651_dynamic_elastic_pool.cuh`, `apply_crossword_relaxed_r689_v651.py`).
 - [`scripts/`](scripts/) — Pure MIT `V6.x` self-distillation (`dspark_v651_2bit_self_distill.py`), official `mtp.*` exporter, Dual Spark alpha testbed, and telemetry UI.

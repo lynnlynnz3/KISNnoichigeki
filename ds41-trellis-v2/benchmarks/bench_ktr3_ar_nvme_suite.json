@@ -1,0 +1,143 @@
+{
+  "arm": "ktr3_ar",
+  "trellis_cache_gb": "98.0",
+  "exact_cache_gb": "0.0",
+  "exact_mode": "full",
+  "use_dspark": false,
+  "margin_hard": 0.8,
+  "margin_soft": 1.4,
+  "exposure_thresh": 0.45,
+  "overlay_hot_use": 0,
+  "boot_s": 111.60286056005862,
+  "mem_boot": {
+    "mem_total_mib": 120326,
+    "mem_avail_mib": 5584,
+    "swap_used_kib": 0
+  },
+  "mem_warm": {
+    "mem_total_mib": 120326,
+    "mem_avail_mib": 5265,
+    "swap_used_kib": 0
+  },
+  "mem_end": {
+    "mem_total_mib": 120326,
+    "mem_avail_mib": 4434,
+    "swap_used_kib": 0
+  },
+  "agg_gen_tok_s": 19.587830227465595,
+  "agg_pp_tok_s": 79.77537118839682,
+  "total_gen_tokens": 843,
+  "total_gen_ms": 43036.926,
+  "draft_n": 0,
+  "draft_n_accepted": 0,
+  "probes_summary": null,
+  "gen_results": [
+    {
+      "id": "err_code_03_shfl",
+      "content": "ld`... wait, let me be precise: it's **`__shfl_down_sync`**.\n\nSignature:\n\n```cpp\nT __shfl_down_sync(unsigned mask, T var, unsigned int delta, int width = warpSize);\n```\n\n- `mask`: bitmask of participating threads (typically `0",
+      "predicted_n": 64,
+      "predicted_ms": 3636.1,
+      "gen_tok_s": 17.60127609251671,
+      "prompt_n": 35,
+      "prompt_ms": 777.906,
+      "prompt_tok_s": 44.992582651374335,
+      "wall_s": 4.417316769016907,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "err_math_02_deriv",
+      "content": "3x^2 = 3x^2(ln(x) + 1).",
+      "predicted_n": 19,
+      "predicted_ms": 964.076,
+      "gen_tok_s": 19.7079898265282,
+      "prompt_n": 40,
+      "prompt_ms": 415.415,
+      "prompt_tok_s": 96.28925291575894,
+      "wall_s": 1.3835383170517161,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "err_code_04_sql",
+      "content": "1\nORDER BY order_count DESC;\n```\n\n**Explanation:**\n\n- `SELECT customer_id` — identifies each customer we want to count orders for.\n- `COUNT(*)` — counts the number of rows (orders) per customer. You could also use `COUNT(order_id)` if `order_id` is guaranteed non-n",
+      "predicted_n": 64,
+      "predicted_ms": 3204.166,
+      "gen_tok_s": 19.973996353497288,
+      "prompt_n": 37,
+      "prompt_ms": 445.73,
+      "prompt_tok_s": 83.00989388194647,
+      "wall_s": 3.6538273229962215,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "err_sys_04_coalesce",
+      "content": "128-byte transactions instead of issuing one per thread. This reduces memory traffic and latency, since global memory bandwidth is the bottleneck for most kernels.\n\n**Why it matters:**\n\n- **Transaction granularity:** Global memory is served in 32-byte sectors (and 128-byte cache lines). A warp's 32",
+      "predicted_n": 64,
+      "predicted_ms": 3361.952,
+      "gen_tok_s": 19.03655971292868,
+      "prompt_n": 36,
+      "prompt_ms": 396.537,
+      "prompt_tok_s": 90.78597961854759,
+      "wall_s": 3.7630834879819304,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "err_naktong_history",
+      "content": "- **Date and location:** Fought on September 9–10, 1950, near the Naktong River bend in South Korea, as part of the Battle of the Naktong Bulge during the Korean War.\n- **Forces involved:** The U.S. Army's 2nd Infantry Division defended the bulge against attacking North Korean forces, with elements of the 1st Marine Division also participating in related operations.\n- **Outcome:** The defenders held the position after intense fighting, preventing a major breakthrough across the Naktong River line.\n- **Significance:** It was one of the critical engagements in the early phase of the war, contributing to the broader defensive effort that stabilized the front along the Naktong River.",
+      "predicted_n": 152,
+      "predicted_ms": 7381.706,
+      "gen_tok_s": 20.591445934042888,
+      "prompt_n": 31,
+      "prompt_ms": 375.926,
+      "prompt_tok_s": 82.46303793831765,
+      "wall_s": 7.7617356850532815,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "code_rust_sub",
+      "content": "```rust\nuse std::collections::HashMap;\n\n/// Returns the length of the longest substring of `s` containing no repeated characters.\n/// Uses a sliding window with a HashMap tracking the last seen index of each character.\nfn longest_unique_substring(s: &str) -> usize {\n    let mut last_seen: HashMap<char, usize> = HashMap::new();\n    let mut start = 0; // left edge of the current window\n    let mut best = 0;  // longest window length seen so far\n\n    for (end, ch) in s.chars().enumerate() {\n        // If `ch` appeared inside the current window, shrink the window past it.\n        if let Some(&prev) = last_seen.get(&ch) {\n            if",
+      "predicted_n": 160,
+      "predicted_ms": 8106.415,
+      "gen_tok_s": 19.737454842862103,
+      "prompt_n": 27,
+      "prompt_ms": 328.342,
+      "prompt_tok_s": 82.23133196484154,
+      "wall_s": 8.438699325080961,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "ja_keigo_mail",
+      "content": "件名：見積書金額の誤りに関するお詫びと訂正版の再送について\n\n〇〇部長\n\nいつもお世話になっております。\n株式会社△△の□□でございます。\n\nこのたび、先般お送りいたしました見積書につきまして、金額に誤りがあることが判明いたしました。\nご確認いただく際にご迷惑をおかけしましたことを、深くお詫び申し上げます。\n\nつきましては、正しい金額に修正した訂正版の見積書を、本メールに添付のうえ再送させていただきます。\nご確認のほど、よろしくお願い申し上げます。\n\nなお、本件につ",
+      "predicted_n": 160,
+      "predicted_ms": 8314.848,
+      "gen_tok_s": 19.2426848933378,
+      "prompt_n": 47,
+      "prompt_ms": 424.578,
+      "prompt_tok_s": 110.69815204744476,
+      "wall_s": 8.744876906974241,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "math_euler_mod",
+      "content": "Alright, let's go step-by-step.\n\nWe want to compute:\n\n\\[\n7^{2026} \\bmod 100\n\\]\n\n---\n\n### Step 1: Check whether Euler's theorem applies\nEuler's theorem says: if \\(\\gcd(a, n) = 1\\), then  \n\\[\na^{\\phi(n)} \\equiv 1 \\pmod{n}\n\\]\nwhere \\(\\phi(n)\\) is Euler's totient function.\n\nHere \\(a = 7\\), \\(n = 100\\).  \n\\(\\gcd(7, 100) = 1\\) since 7 is prime and doesn't divide 100. So we can use Euler's theorem.\n\n---\n\n### Step 2: Compute \\(\\phi(100)\\)\n\\(100 = 2^2 \\cdot 5^",
+      "predicted_n": 160,
+      "predicted_ms": 8067.663,
+      "gen_tok_s": 19.832261213687286,
+      "prompt_n": 21,
+      "prompt_ms": 270.21,
+      "prompt_tok_s": 77.71733096480516,
+      "wall_s": 8.341991707100533,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    }
+  ],
+  "ktr4_log_tail": [
+    "[KISN_TRELLIS_V3] Enabled KTR2/KTR3 unified runtime | dir=/home/lynn/ds41_1214_ktr3_97g | cache_gb=98.00 | ep=0 | automaton=0 | bus_prio=0 (p1_min_hits=2) | grouped_batch=1"
+  ]
+}

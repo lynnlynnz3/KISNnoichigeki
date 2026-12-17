@@ -1,0 +1,1934 @@
+#!/usr/bin/env python3
+"""KISN KTR4 (ECC-KTR4) — Isolated Builder for 1x DGX Spark (GB10 sm_121a).
+
+責務 (Responsibility):
+  1. まず Gate-1 CPU 単体自己検証 (`test_kisn_ktr4_ecc.cpp`, -Wall -Wextra -Werror) を
+     実行し、全 8 不変条件の PASS を確認してからビルドへ進む。
+  2. 封印済みビルド (`build-r869-h64vq`)、無劣化ビルド (`ds41_v66_lossless`)、
+     および現行 KTR3 ライブ (`/tmp/ds41_ktr3_live`, `/tmp/ktr3_universal`) を一切変更せず、
+     隔離ディレクトリ（既定 `/tmp/ds41_ktr4_live/`）へ KTR4 対応の
+     `libggml-cuda.so.0` と `libllama.so.0.4.1` を構築する。
+  3. 実装する通信理論的 HARQ / Margin-Locked ECC-KTR4 機能（すべて `LLAMA_KTR4_ECC=0` 既定 OFF）:
+       - `kisn_trellis_v3_runtime.cuh`: 層ロード時に KTR3/KTR2 ヘッダから各エキスパートの
+         平均ビット数 `h_ktr4_avg_bits` と静的量子化誤差 `d_ktr4_sigma` (60 KiB) を算出・常駐。
+       - `unit-gpu-r822.cu`:
+         * 1-warp GPU 被曝累積カーネル `kernel_ktr4_accum_exposure` (< 0.5 us, CPU 同期 0 回)
+         * `EXACT_MODE=full` (100% Exact 4-bit MXFP4) および `EXACT_MODE=lowbit` (< 1.75b 外科昇格)
+         * `OVERLAY_HOT_USE=1` (通常高速パスで Exact-4bit UMA キャッシュ済みの低ビット体を 0 B SSD で再利用)
+         * `kisn_ktr4_*_c` C ABI エクスポート
+       - `llama-context.cpp`:
+         * `LLAMA_KTR4_ECC=1` かつ `model.arch != LLM_ARCH_DFLASH` 時に `n_rs_seq >= 8` を自動確保
+         * `set_sampler()` で CPU 生ロジット取得へフォールバック（llama-server / chat API 全対応）
+         * `decode()` 末尾で Margin-Lock + Exposure + n-gram 判定を行い、危険トークンのみ
+           KV/Recurrent ロールバック + Exact 再検証でロジットをインプレース修復
+           （単一トークン AR / プロンプト末尾 / DSpark 投機バッチ T=2..8 全対応）
+
+ここでは扱わないこと (Out of Scope):
+  - サーバー起動・ベンチマーク実行・封印済みディレクトリの改変。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+kBuildRoot = Path("/home/lynn/q397-deepseek41-official-r821/build-r869-h64vq")
+kSrcRoot = Path("/home/lynn/q397-deepseek41-official-r821/src-r869-h64vq")
+kCudaBuildDir = kBuildRoot / "ggml/src/ggml-cuda"
+kSrcCudaDir = kSrcRoot / "ggml/src/ggml-cuda"
+kKtr3LiveDir = Path("/tmp/ds41_ktr3_live")
+kKtr3UniversalDir = Path("/tmp/ktr3_universal")
+kV66Dir = Path("/home/lynn/kisn-v6-builds/ds41_v66_lossless")
+kDefaultOutDir = Path("/tmp/ds41_ktr4_live")
+kDefaultWorkDir = Path("/tmp/ktr4_work")
+
+
+def replace_once(src: str, target: str, replacement: str, label: str) -> str:
+    cnt = src.count(target)
+    if cnt != 1:
+        raise RuntimeError(f"Patch anchor '{label}' expected 1 match, found {cnt}")
+    return src.replace(target, replacement, 1)
+
+
+def load_compile_cmd(compile_db: list[dict], suffix: str) -> list[str]:
+    for row in compile_db:
+        if row["file"].endswith(suffix):
+            return shlex.split(row["command"])
+    raise RuntimeError(f"Compile command not found for {suffix}")
+
+
+def rewrite_compile_cmd(
+    cmd: list[str], src_path: Path, obj_path: Path, extra_includes: list[Path]
+) -> list[str]:
+    out: list[str] = []
+    i = 0
+    while i < len(cmd):
+        tok = cmd[i]
+        if tok == "-c":
+            out.extend(["-c", str(src_path)])
+            i += 2
+            continue
+        if tok == "-o":
+            out.extend(["-o", str(obj_path)])
+            i += 2
+            continue
+        out.append(tok)
+        i += 1
+    for inc in extra_includes:
+        out.extend(["-I", str(inc)])
+    return out
+
+
+def run_gate1_cpu_selftest(work_dir: Path, out_dir: Path) -> None:
+    test_src = work_dir / "test_kisn_ktr4_ecc.cpp"
+    test_bin = out_dir / "test_kisn_ktr4_ecc"
+    cmd = [
+        "/usr/bin/g++",
+        "-std=c++17",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        f"-I{work_dir}",
+        str(test_src),
+        "-o",
+        str(test_bin),
+    ]
+    print("[GATE-1] Compiling & running KTR4 ECC CPU self-test (-Wall -Wextra -Werror)...", flush=True)
+    subprocess.run(cmd, check=True)
+    subprocess.run([str(test_bin)], check=True)
+
+
+def patch_trellis_v3_runtime(src: str) -> str:
+    """Add per-expert KTR4 avg_bits + static sigma table (60 KiB) on layer load."""
+    # 1. Include kisn_ktr4_ecc.h right after kisn_universal_automaton.cuh
+    src = replace_once(
+        src,
+        '#include "../cuda/kisn_universal_automaton.cuh"\n',
+        '#include "../cuda/kisn_universal_automaton.cuh"\n#include "kisn_ktr4_ecc.h"\n',
+        "trellis_v3_runtime include kisn_ktr4_ecc.h",
+    )
+
+    # 2. Add KTR4 avg_bits / sigma storage fields to LayerRuntime
+    src = replace_once(
+        src,
+        "    std::vector<ColdTransEntry> cold_trans;\n};",
+        "    std::vector<ColdTransEntry> cold_trans;\n"
+        "    // KTR4 ECC: 層ロード時に KTR3/KTR2 ヘッダから算出する静的量子化誤差テーブル (60 KiB 合計)\n"
+        "    std::vector<float> h_ktr4_avg_bits;\n"
+        "    std::vector<float> h_ktr4_sigma;\n"
+        "    float* d_ktr4_sigma = nullptr;\n"
+        "};",
+        "trellis_v3_runtime LayerRuntime ktr4 fields",
+    )
+
+    # 3. Populate h_ktr4_avg_bits / h_ktr4_sigma for KTR3
+    src = replace_once(
+        src,
+        "            lr.h_compiled_prose_mask[static_cast<size_t>(e)] = cmask;\n"
+        "        }\n"
+        "    } else if (magic_ver[0] == kTrellisFileMagicV2 && magic_ver[1] == kTrellisFileVersionV2) {",
+        "            lr.h_compiled_prose_mask[static_cast<size_t>(e)] = cmask;\n"
+        "        }\n"
+        "        lr.h_ktr4_avg_bits.assign(static_cast<size_t>(hdr3.n_experts), 2.0f);\n"
+        "        lr.h_ktr4_sigma.assign(static_cast<size_t>(hdr3.n_experts), kisn_ktr4::kSigma2p00Bit);\n"
+        "        for (int e = 0; e < hdr3.n_experts; ++e) {\n"
+        "            float sum_b = 0.0f;\n"
+        "            for (int b = 0; b < hdr3.n_blocks; ++b) {\n"
+        "                const uint8_t bm = hdr3.block_modes[e][b];\n"
+        "                if (bm != kisn_trellis::kModePruned0Bit) {\n"
+        "                    sum_b += kisn_trellis::mode_to_rate_bits(bm);\n"
+        "                }\n"
+        "            }\n"
+        "            const float avg_b = (hdr3.n_blocks > 0)\n"
+        "                ? (sum_b / static_cast<float>(hdr3.n_blocks)) : 2.0f;\n"
+        "            lr.h_ktr4_avg_bits[static_cast<size_t>(e)] = avg_b;\n"
+        "            lr.h_ktr4_sigma[static_cast<size_t>(e)] = kisn_ktr4::avg_bits_to_static_sigma(avg_b);\n"
+        "        }\n"
+        "    } else if (magic_ver[0] == kTrellisFileMagicV2 && magic_ver[1] == kTrellisFileVersionV2) {",
+        "trellis_v3_runtime KTR3 avg_bits/sigma compute",
+    )
+
+    # 4. Populate h_ktr4_avg_bits / h_ktr4_sigma for KTR2
+    src = replace_once(
+        src,
+        "        lr.file_offsets.assign(hdr2.expert_offsets, hdr2.expert_offsets + hdr2.n_experts + 1);\n"
+        "    } else {",
+        "        lr.file_offsets.assign(hdr2.expert_offsets, hdr2.expert_offsets + hdr2.n_experts + 1);\n"
+        "        lr.h_ktr4_avg_bits.assign(static_cast<size_t>(hdr2.n_experts), 2.0f);\n"
+        "        lr.h_ktr4_sigma.assign(static_cast<size_t>(hdr2.n_experts), kisn_ktr4::kSigma2p00Bit);\n"
+        "        for (int e = 0; e < hdr2.n_experts; ++e) {\n"
+        "            const float avg_b = kisn_trellis::mode_to_rate_bits(hdr2.expert_modes[e]);\n"
+        "            lr.h_ktr4_avg_bits[static_cast<size_t>(e)] = avg_b;\n"
+        "            lr.h_ktr4_sigma[static_cast<size_t>(e)] = kisn_ktr4::avg_bits_to_static_sigma(avg_b);\n"
+        "        }\n"
+        "    } else {",
+        "trellis_v3_runtime KTR2 avg_bits/sigma compute",
+    )
+
+    # 5. Upload lr.d_ktr4_sigma right after setting dev_id in ensure_layer_loaded_locked
+    src = replace_once(
+        src,
+        "    ensure_device_scratch_locked(dev_id, lr.hidden_dim, lr.ffn_dim);\n"
+        "    KTR_CUDA_CHECK(cudaSetDevice(dev_id));\n"
+        "    lr.device_id = dev_id;",
+        "    ensure_device_scratch_locked(dev_id, lr.hidden_dim, lr.ffn_dim);\n"
+        "    KTR_CUDA_CHECK(cudaSetDevice(dev_id));\n"
+        "    lr.device_id = dev_id;\n"
+        "    if (lr.d_ktr4_sigma == nullptr && !lr.h_ktr4_sigma.empty()) {\n"
+        "        KTR_CUDA_CHECK(cudaMalloc(&lr.d_ktr4_sigma, lr.h_ktr4_sigma.size() * sizeof(float)));\n"
+        "        KTR_CUDA_CHECK(cudaMemcpy(lr.d_ktr4_sigma, lr.h_ktr4_sigma.data(),\n"
+        "                                  lr.h_ktr4_sigma.size() * sizeof(float), cudaMemcpyHostToDevice));\n"
+        "    }",
+        "trellis_v3_runtime upload d_ktr4_sigma",
+    )
+
+    # 6. Expose KTR4 layer accessors right before closing namespace kisn_trellis_rt
+    src = replace_once(
+        src,
+        "}  // namespace kisn_trellis_rt",
+        "// KTR4 ECC 用アクセサ (層ロード完了後に読み取り専用参照を返す)\n"
+        "inline const float* get_layer_ktr4_avg_bits_host(int il) {\n"
+        "    if (il < 0 || il >= kMaxLayers) return nullptr;\n"
+        "    const LayerRuntime& lr = state().layers[il];\n"
+        "    return lr.h_ktr4_avg_bits.empty() ? nullptr : lr.h_ktr4_avg_bits.data();\n"
+        "}\n"
+        "inline const float* get_layer_ktr4_sigma_dev(int il) {\n"
+        "    if (il < 0 || il >= kMaxLayers) return nullptr;\n"
+        "    return state().layers[il].d_ktr4_sigma;\n"
+        "}\n"
+        "inline int get_layer_n_experts(int il) {\n"
+        "    if (il < 0 || il >= kMaxLayers) return 0;\n"
+        "    return state().layers[il].n_experts;\n"
+        "}\n\n"
+        "}  // namespace kisn_trellis_rt",
+        "trellis_v3_runtime KTR4 accessors",
+    )
+    return src
+
+
+def patch_unit_gpu_ktr4(src: str) -> str:
+    """Add KTR4 exposure kernel, selective Exact-MXFP4 overlay, and C ABI hooks to unit-gpu-r822.cu."""
+    # 1. Include kisn_ktr4_ecc.h + kimi_v7_rdma_client.h right after kisn_trellis_v3_runtime.cuh
+    src = replace_once(
+        src,
+        '#include "runtime/kisn_trellis_v3_runtime.cuh"\n',
+        '#include "runtime/kisn_trellis_v3_runtime.cuh"\n'
+        '#include "kisn_ktr4_ecc.h"\n'
+        '#include "kimi_v7_rdma_client.h"\n'
+        '#include <chrono>\n'
+        '#include <memory>\n',
+        "unit-gpu include kisn_ktr4_ecc.h and rdma client",
+    )
+
+    # 2. Track per-layer ExactExpertPool residency counts on eviction
+    src = replace_once(
+        src,
+        "    int32_t try_allocate_or_evict(int32_t new_key, int32_t* slot_of_table, int n_experts, bool& did_evict) {",
+        "    int32_t try_allocate_or_evict(int32_t new_key, int32_t* slot_of_table, int n_experts, bool& did_evict, std::atomic<int32_t>* layer_counts = nullptr) {",
+        "unit-gpu try_allocate_or_evict signature",
+    )
+    src = replace_once(
+        src,
+        "                slot_of_table[old_il * n_experts + old_e] = -1;\n            }",
+        "                slot_of_table[old_il * n_experts + old_e] = -1;\n"
+        "                if (layer_counts != nullptr && old_il >= 0 && old_il < 128) {\n"
+        "                    layer_counts[old_il].fetch_sub(1, std::memory_order_relaxed);\n"
+        "                }\n"
+        "            }",
+        "unit-gpu try_allocate_or_evict layer_counts dec",
+    )
+
+    # 3. Add exact_layer_count[], double-buffered sorted_pairs/t1_desc/pinned banks, profiling counters, and 100GbE RoCEv2 RDMA client to EngineState
+    src = replace_once(
+        src,
+        "    std::atomic<uint64_t> stat_exact_stream_fallbacks{0};",
+        "    std::atomic<uint64_t> stat_exact_stream_fallbacks{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_hot_upgrades{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_verify_layers{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_verify_exps_total{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_verify_exps_hit{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_verify_exps_miss{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_io_us{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_ids_sync_us{0};\n"
+        "    std::atomic<int32_t>  exact_layer_count[kMaxLayersSupported]{};\n"
+        "    int32_t* m_sorted_pairs_bank[kResidualBankCount] = {nullptr, nullptr};\n"
+        "    int32_t* m_t1_desc_bank[kResidualBankCount] = {nullptr, nullptr};  // [pair_p, src_slot] * kMaxTopK\n"
+        "    std::vector<int32_t> res_bank_pinned[kResidualBankCount];\n"
+        "    int next_res_bank = 0;\n"
+        "    bool exact_use_rdma = false;\n"
+        "    std::unique_ptr<kimi_v7::rdma::KimiV7RdmaClient> exact_rdma_cli;",
+        "unit-gpu EngineState exact_layer_count & rdma",
+    )
+
+    # 3a. Allocate m_sorted_pairs_bank[b] and m_t1_desc_bank[b] alongside m_res_desc_bank[b]
+    src = replace_once(
+        src,
+        "        V6_CUDA_CHECK(cudaMallocManaged(&s.m_res_desc_bank[b], kResidualBankUnits * sizeof(ResidualUnitDesc)));\n"
+        "        V6_CUDA_CHECK(cudaEventCreateWithFlags(&s.res_bank_done[b], cudaEventDisableTiming));\n"
+        "        s.res_bank_in_use[b] = false;",
+        "        V6_CUDA_CHECK(cudaMallocManaged(&s.m_res_desc_bank[b], kResidualBankUnits * sizeof(ResidualUnitDesc)));\n"
+        "        V6_CUDA_CHECK(cudaMallocManaged(&s.m_sorted_pairs_bank[b], kMaxPairs * sizeof(int32_t)));\n"
+        "        V6_CUDA_CHECK(cudaMallocManaged(&s.m_t1_desc_bank[b], static_cast<size_t>(kMaxTopK) * 2u * sizeof(int32_t)));\n"
+        "        V6_CUDA_CHECK(cudaEventCreateWithFlags(&s.res_bank_done[b], cudaEventDisableTiming));\n"
+        "        s.res_bank_in_use[b] = false;",
+        "unit-gpu allocate m_sorted_pairs_bank",
+    )
+
+    # 3b. Support 100GbE RoCEv2 RDMA exact pack fetch in ensure_residual_pack_ready (LLAMA_UNIT_GPU_EXACT_RDMA_HOST)
+    src = replace_once(
+        src,
+        "static void ensure_residual_pack_ready(EngineState& s) {\n"
+        "    if (s.pack_opened) return;\n"
+        "    const char* pack_dir = std::getenv(\"LLAMA_UNIT_GPU_PACK\");\n"
+        "    if (!pack_dir || pack_dir[0] == '\\0') {\n"
+        "        std::fprintf(stderr, \"[KISN_V6] LLAMA_UNIT_GPU_PACK is required for Exact-MXFP4 residual/lossless verify!\\n\");\n"
+        "        std::abort();\n"
+        "    }\n"
+        "    for (int il = 0; il < s.n_layers_span; ++il) {\n"
+        "        if (!s.layers[il].valid) { s.pack_fd[il] = -1; continue; }\n"
+        "        char path[1024];\n"
+        "        std::snprintf(path, sizeof(path), \"%s/hot-%02d.bin\", pack_dir, il);\n"
+        "        int fd = ::open(path, O_RDONLY | O_DIRECT);\n"
+        "        if (fd < 0) fd = ::open(path, O_RDONLY);\n"
+        "        s.pack_fd[il] = fd;\n"
+        "    }",
+        "static void ensure_residual_pack_ready(EngineState& s) {\n"
+        "    if (s.pack_opened) return;\n"
+        "    const char* rdma_host = std::getenv(\"LLAMA_UNIT_GPU_EXACT_RDMA_HOST\");\n"
+        "    if (rdma_host != nullptr && rdma_host[0] != '\\0') {\n"
+        "        const char* p_env = std::getenv(\"LLAMA_UNIT_GPU_EXACT_RDMA_PORT\");\n"
+        "        const char* d_env = std::getenv(\"LLAMA_UNIT_GPU_EXACT_RDMA_DEV\");\n"
+        "        const char* g_env = std::getenv(\"LLAMA_UNIT_GPU_EXACT_RDMA_GID\");\n"
+        "        const char* t_env = std::getenv(\"LLAMA_UNIT_GPU_EXACT_RDMA_TCP_ONLY\");\n"
+        "        const uint16_t port = (p_env && p_env[0]) ? static_cast<uint16_t>(std::atoi(p_env)) : 19890u;\n"
+        "        const std::string dev = (d_env && d_env[0]) ? std::string(d_env) : std::string(\"rocep1s0f1\");\n"
+        "        const int32_t gid = (g_env && g_env[0]) ? std::atoi(g_env) : 3;\n"
+        "        const bool tcp_only = (t_env && std::atoi(t_env) != 0);\n"
+        "        s.exact_rdma_cli = std::make_unique<kimi_v7::rdma::KimiV7RdmaClient>();\n"
+        "        std::string err;\n"
+        "        if (!s.exact_rdma_cli->connect_server(rdma_host, port, dev, gid, 256u, tcp_only, &err)) {\n"
+        "            std::fprintf(stderr, \"[KTR4_RDMA] FATAL: connect %s:%u failed: %s\\n\", rdma_host, port, err.c_str());\n"
+        "            std::abort();\n"
+        "        }\n"
+        "        s.exact_use_rdma = true;\n"
+        "        for (int il = 0; il < s.n_layers_span; ++il) {\n"
+        "            s.pack_fd[il] = s.layers[il].valid ? il : -1;\n"
+        "        }\n"
+        "        std::fprintf(stderr, \"[KTR4_RDMA] Connected 100GbE Exact-MXFP4 bus %s:%u (dev=%s gid=%d rdma=%d staging=%zu MiB)\\n\",\n"
+        "                     rdma_host, port, dev.c_str(), gid, s.exact_rdma_cli->is_rdma_mode() ? 1 : 0,\n"
+        "                     static_cast<size_t>(s.exact_rdma_cli->staging_bytes() / (1024ULL * 1024ULL)));\n"
+        "    } else {\n"
+        "        const char* pack_dir = std::getenv(\"LLAMA_UNIT_GPU_PACK\");\n"
+        "        if (!pack_dir || pack_dir[0] == '\\0') {\n"
+        "            std::fprintf(stderr, \"[KISN_V6] LLAMA_UNIT_GPU_PACK or LLAMA_UNIT_GPU_EXACT_RDMA_HOST is required!\\n\");\n"
+        "            std::abort();\n"
+        "        }\n"
+        "        for (int il = 0; il < s.n_layers_span; ++il) {\n"
+        "            if (!s.layers[il].valid) { s.pack_fd[il] = -1; continue; }\n"
+        "            char path[1024];\n"
+        "            std::snprintf(path, sizeof(path), \"%s/hot-%02d.bin\", pack_dir, il);\n"
+        "            int fd = ::open(path, O_RDONLY | O_DIRECT);\n"
+        "            if (fd < 0) fd = ::open(path, O_RDONLY);\n"
+        "            s.pack_fd[il] = fd;\n"
+        "        }\n"
+        "    }",
+        "unit-gpu ensure_residual_pack_ready RDMA connect",
+    )
+
+    # 3c. Execute exact read ops over 100GbE RoCEv2 RDMA when exact_use_rdma == true
+    src = replace_once(
+        src,
+        "static void execute_exact_read_ops(EngineState& s, int fd, const std::vector<ExactReadOp>& ops) {\n"
+        "    if (ops.empty()) return;\n",
+        "static void execute_exact_read_ops(EngineState& s, int fd, const std::vector<ExactReadOp>& ops) {\n"
+        "    if (ops.empty()) return;\n"
+        "    if (s.exact_use_rdma && s.exact_rdma_cli && s.exact_rdma_cli->is_connected()) {\n"
+        "        constexpr uint32_t kDs41ExactKind = 5u;\n"
+        "        const uint32_t fid = kimi_v7::rdma::make_rdma_file_id(static_cast<uint32_t>(fd), kDs41ExactKind);\n"
+        "        const size_t cap = s.exact_rdma_cli->staging_bytes();\n"
+        "        uint8_t* stg = s.exact_rdma_cli->staging_ptr();\n"
+        "        size_t i = 0;\n"
+        "        std::vector<kimi_v7::rdma::BatchItem> batch;\n"
+        "        std::vector<size_t> op_indices;\n"
+        "        while (i < ops.size()) {\n"
+        "            batch.clear();\n"
+        "            op_indices.clear();\n"
+        "            size_t off = 0;\n"
+        "            while (i < ops.size() && batch.size() < kimi_v7::rdma::kMaxBatchItemsPerRequest) {\n"
+        "                const auto& op = ops[i];\n"
+        "                if (off + op.n_bytes > cap && !batch.empty()) break;\n"
+        "                batch.push_back({fid, 0u, static_cast<uint64_t>(op.file_off), static_cast<uint64_t>(op.n_bytes), static_cast<uint64_t>(off)});\n"
+        "                op_indices.push_back(i);\n"
+        "                off += op.n_bytes;\n"
+        "                ++i;\n"
+        "            }\n"
+        "            kimi_v7::rdma::BatchDone done{};\n"
+        "            const int32_t rc = s.exact_rdma_cli->fetch_batch(batch.data(), static_cast<uint32_t>(batch.size()), &done);\n"
+        "            if (rc != kimi_v7::rdma::kRdmaStatusOk) {\n"
+        "                std::fprintf(stderr, \"[KTR4_RDMA] FATAL: fetch_batch layer=%d rc=%d\\n\", fd, rc);\n"
+        "                std::abort();\n"
+        "            }\n"
+        "            for (size_t bi = 0; bi < op_indices.size(); ++bi) {\n"
+        "                const auto& op = ops[op_indices[bi]];\n"
+        "                std::memcpy(op.dst, stg + batch[bi].dst_offset, op.n_bytes);\n"
+        "            }\n"
+        "        }\n"
+        "        return;\n"
+        "    }\n",
+        "unit-gpu execute_exact_read_ops RDMA fetch",
+    )
+
+    # 3d. Raise NVMe O_DIRECT coalesce chunk from 1 MiB (128u -> 2.35 GB/s) to 4.5 MiB (576u -> 6.62 GB/s QD=4!)
+    #     and use 9.0 MiB halves (n_ff/2 = 1152u) in 100GbE RDMA mode for 90% V100 10 MiB slab packing!
+    src = replace_once(
+        src,
+        "        while (j < n_units && (j - i) < kMaxCoalesceUnits &&\n"
+        "               descs[j].e_id == descs[j - 1].e_id && descs[j].u_id == descs[j - 1].u_id + 1) ++j;",
+        "        const int stream_coalesce = s.exact_use_rdma ? std::max(1, s.n_ff / 2) : std::max(1, s.n_ff / 4);\n"
+        "        while (j < n_units && (j - i) < stream_coalesce &&\n"
+        "               descs[j].e_id == descs[j - 1].e_id && descs[j].u_id == descs[j - 1].u_id + 1) ++j;",
+        "unit-gpu stream_mxfp4_chunk 4.5MiB coalesce",
+    )
+    src = replace_once(
+        src,
+        "    const int chunks_per_exp = (s.n_ff + kMaxCoalesceUnits - 1) / kMaxCoalesceUnits;\n"
+        "    ops.reserve(miss_jobs.size() * static_cast<size_t>(chunks_per_exp));\n"
+        "    for (const auto& job : miss_jobs) {\n"
+        "        const int32_t e_id = job.first;\n"
+        "        const int32_t sl = job.second;\n"
+        "        uint8_t* exp_dst = s.exact_pool.base + static_cast<size_t>(sl) * s.exact_pool.slot_bytes;\n"
+        "        const off_t exp_file_off = static_cast<off_t>(e_id) * s.n_ff * kMxfp4RecordBytes;\n"
+        "        for (int u0 = 0; u0 < s.n_ff; u0 += kMaxCoalesceUnits) {\n"
+        "            const int run = std::min(kMaxCoalesceUnits, s.n_ff - u0);",
+        "    const int step_u = s.exact_use_rdma ? std::max(1, s.n_ff / 2) : std::max(1, s.n_ff / 4);\n"
+        "    const int chunks_per_exp = (s.n_ff + step_u - 1) / step_u;\n"
+        "    ops.reserve(miss_jobs.size() * static_cast<size_t>(chunks_per_exp));\n"
+        "    for (const auto& job : miss_jobs) {\n"
+        "        const int32_t e_id = job.first;\n"
+        "        const int32_t sl = job.second;\n"
+        "        uint8_t* exp_dst = s.exact_pool.base + static_cast<size_t>(sl) * s.exact_pool.slot_bytes;\n"
+        "        const off_t exp_file_off = static_cast<off_t>(e_id) * s.n_ff * kMxfp4RecordBytes;\n"
+        "        for (int u0 = 0; u0 < s.n_ff; u0 += step_u) {\n"
+        "            const int run = std::min(step_u, s.n_ff - u0);",
+        "unit-gpu stream_exact_experts 4.5MiB NVMe / 9MiB RDMA chunks",
+    )
+
+    # 3e. Release per-bank refcounted exact_pool pins inside wait_res_bank_ready() + add async bank-pinned dispatch
+    src = replace_once(
+        src,
+        "static inline void wait_res_bank_ready(EngineState& s, int bank) {\n"
+        "    if (s.res_bank_in_use[bank]) {\n"
+        "        V6_CUDA_CHECK(cudaEventSynchronize(s.res_bank_done[bank]));\n"
+        "        s.res_bank_in_use[bank] = false;\n"
+        "    }\n"
+        "}",
+        "static inline void wait_res_bank_ready(EngineState& s, int bank) {\n"
+        "    if (s.res_bank_in_use[bank]) {\n"
+        "        V6_CUDA_CHECK(cudaEventSynchronize(s.res_bank_done[bank]));\n"
+        "        s.res_bank_in_use[bank] = false;\n"
+        "    }\n"
+        "    if (!s.res_bank_pinned[bank].empty()) {\n"
+        "        for (int32_t sl : s.res_bank_pinned[bank]) {\n"
+        "            if (sl >= 0 && sl < s.exact_pool.n_slots && s.exact_pool.pinned[sl] > 0) {\n"
+        "                --s.exact_pool.pinned[sl];\n"
+        "            }\n"
+        "        }\n"
+        "        s.res_bank_pinned[bank].clear();\n"
+        "    }\n"
+        "}\n\n"
+        "// KTR4 非同期ダブルバッファ投入: バンク専用 sorted_pairs と参照カウントピン留めを使い、\n"
+        "// 層末尾の sync_all_res_banks() を不要にして層 il の MXFP4 GPU 計算と層 il+1 の NVMe/Attention を重ねる。\n"
+        "static void dispatch_exact_unit_list_async(\n"
+        "    EngineState& s, int fd, const std::vector<ResidualUnitDesc>& units, bool needs_nvme_read,\n"
+        "    const int32_t* h_sorted_pairs, int n_sorted_pairs,\n"
+        "    const float* x_chunk, int top_k, float limit, float* out_chunk, cudaStream_t st) {\n"
+        "    if (units.empty()) return;\n"
+        "    const int cta_threads = s.n_embd / kMxfp4BlockElems;\n"
+        "    size_t emitted = 0;\n"
+        "    while (emitted < units.size()) {\n"
+        "        const size_t chunk_u = std::min(kResidualBankUnits, units.size() - emitted);\n"
+        "        const int bank = s.next_res_bank;\n"
+        "        s.next_res_bank ^= 1;\n"
+        "        wait_res_bank_ready(s, bank);\n"
+        "        std::memcpy(s.m_res_desc_bank[bank], units.data() + emitted, chunk_u * sizeof(ResidualUnitDesc));\n"
+        "        if (n_sorted_pairs > 0) {\n"
+        "            std::memcpy(s.m_sorted_pairs_bank[bank], h_sorted_pairs, static_cast<size_t>(n_sorted_pairs) * sizeof(int32_t));\n"
+        "        }\n"
+        "        // このチャンクが参照する ExactExpertPool スロットをバンク解放イベント完了までピン留めする\n"
+        "        int32_t last_sl = -1;\n"
+        "        for (size_t k = 0; k < chunk_u; ++k) {\n"
+        "            const int32_t sl = units[emitted + k].src_slot;\n"
+        "            if (sl >= 0 && sl != last_sl && sl < s.exact_pool.n_slots) {\n"
+        "                ++s.exact_pool.pinned[sl];\n"
+        "                s.res_bank_pinned[bank].push_back(sl);\n"
+        "                last_sl = sl;\n"
+        "            }\n"
+        "        }\n"
+        "        if (needs_nvme_read) {\n"
+        "            stream_mxfp4_chunk(s, fd, s.m_res_desc_bank[bank], static_cast<int>(chunk_u), s.h_res_bank[bank]);\n"
+        "        }\n"
+        "        kernel_mxfp4_residual_add<<<static_cast<int>(chunk_u), cta_threads, 0, st>>>(\n"
+        "            s.d_res_bank[bank], s.exact_pool.d_base, s.n_ff,\n"
+        "            s.m_res_desc_bank[bank], s.m_sorted_pairs_bank[bank], x_chunk, s.n_embd, top_k, limit, out_chunk);\n"
+        "        V6_CUDA_CHECK(cudaEventRecord(s.res_bank_done[bank], st));\n"
+        "        s.res_bank_in_use[bank] = true;\n"
+        "        emitted += chunk_u;\n"
+        "    }\n"
+        "}\n\n"
+        "// KTR4 T=1 専用レジスタ集約 MXFP4 カーネル (32 CTA/exp -> 72x atomicAdd 削減 + d_x 1回読込 + 0 CPU記述子配列)\n"
+        "static constexpr int kMxfp4T1Splits = 32;\n"
+        "__global__ void kernel_mxfp4_t1_reduced(\n"
+        "    const uint8_t* __restrict__ exact_pool_base,\n"
+        "    int n_ff,\n"
+        "    const int32_t* __restrict__ t1_descs,\n"
+        "    const float* __restrict__ d_x,\n"
+        "    int n_embd,\n"
+        "    float clamp_limit,\n"
+        "    float* __restrict__ d_out) {\n"
+        "    const int exp_i = blockIdx.x / kMxfp4T1Splits;\n"
+        "    const int split = blockIdx.x % kMxfp4T1Splits;\n"
+        "    const int n_blocks = n_embd / kMxfp4BlockElems;\n"
+        "    const int b = threadIdx.x;\n"
+        "    if (b >= n_blocks) return;\n"
+        "    const int lane = b & 31, wid = b >> 5;\n"
+        "    const int n_warps = n_blocks / kWarpSize;\n"
+        "    const int mat_bytes = n_blocks * kMxfp4BlockBytes;\n"
+        "    const int down_off = 2 * mat_bytes;\n"
+        "\n"
+        "    const int32_t pair_p = t1_descs[exp_i * 2 + 0];\n"
+        "    const int32_t src_slot = t1_descs[exp_i * 2 + 1];\n"
+        "    const uint8_t* exp_base = exact_pool_base +\n"
+        "        static_cast<size_t>(src_slot) * static_cast<size_t>(n_ff) * kMxfp4RecordBytes;\n"
+        "\n"
+        "    float xv[32];\n"
+        "    const float* xb = d_x + b * 32;\n"
+        "#pragma unroll\n"
+        "    for (int i = 0; i < 32; ++i) xv[i] = xb[i];\n"
+        "\n"
+        "    float acc[32];\n"
+        "#pragma unroll\n"
+        "    for (int i = 0; i < 32; ++i) acc[i] = 0.0f;\n"
+        "\n"
+        "    __shared__ float s_wg[kMxfp4MaxWarps], s_wu[kMxfp4MaxWarps], s_act;\n"
+        "    for (int u = split; u < n_ff; u += kMxfp4T1Splits) {\n"
+        "        const uint8_t* rec = exp_base + static_cast<size_t>(u) * kMxfp4RecordBytes;\n"
+        "        const float sg = e8m0_to_f32(rec[b]);\n"
+        "        const float su = e8m0_to_f32(rec[mat_bytes + b]);\n"
+        "        const uint8_t* gq = rec + n_blocks + b * 16;\n"
+        "        const uint8_t* uq = rec + mat_bytes + n_blocks + b * 16;\n"
+        "        float dg = 0.0f, du = 0.0f;\n"
+        "#pragma unroll\n"
+        "        for (int i = 0; i < 16; ++i) {\n"
+        "            const uint8_t gb = gq[i], ub = uq[i];\n"
+        "            const float x0 = xv[i], x1 = xv[i + 16];\n"
+        "            dg = fmaf(kDevFp4Lut[gb & 0x0Fu] * sg, x0, dg);\n"
+        "            dg = fmaf(kDevFp4Lut[(gb >> 4) & 0x0Fu] * sg, x1, dg);\n"
+        "            du = fmaf(kDevFp4Lut[ub & 0x0Fu] * su, x0, du);\n"
+        "            du = fmaf(kDevFp4Lut[(ub >> 4) & 0x0Fu] * su, x1, du);\n"
+        "        }\n"
+        "        dg = warp_reduce_sum(dg);\n"
+        "        du = warp_reduce_sum(du);\n"
+        "        if (lane == 0) { s_wg[wid] = dg; s_wu[wid] = du; }\n"
+        "        __syncthreads();\n"
+        "        if (b == 0) {\n"
+        "            float gt = 0.0f, ut = 0.0f;\n"
+        "            for (int w = 0; w < n_warps; ++w) { gt += s_wg[w]; ut += s_wu[w]; }\n"
+        "            const float gg = fminf(gt, clamp_limit);\n"
+        "            const float uu = fmaxf(-clamp_limit, fminf(ut, clamp_limit));\n"
+        "            s_act = (gg / (1.0f + __expf(-gg))) * uu;\n"
+        "        }\n"
+        "        __syncthreads();\n"
+        "        const float a = s_act;\n"
+        "        if (a != 0.0f) {\n"
+        "            const float sd = e8m0_to_f32(rec[down_off + b]);\n"
+        "            const uint8_t* dq = rec + down_off + n_blocks + b * 16;\n"
+        "            const float asd = a * sd;\n"
+        "#pragma unroll\n"
+        "            for (int i = 0; i < 16; ++i) {\n"
+        "                const uint8_t db = dq[i];\n"
+        "                acc[i]      = fmaf(kDevFp4Lut[db & 0x0Fu], asd, acc[i]);\n"
+        "                acc[i + 16] = fmaf(kDevFp4Lut[(db >> 4) & 0x0Fu], asd, acc[i + 16]);\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "    float* ob = d_out + static_cast<size_t>(pair_p) * n_embd + b * 32;\n"
+        "#pragma unroll\n"
+        "    for (int i = 0; i < 32; ++i) {\n"
+        "        if (acc[i] != 0.0f) atomicAdd(&ob[i], acc[i]);\n"
+        "    }\n"
+        "}\n\n"
+        "static void dispatch_exact_t1_async(\n"
+        "    EngineState& s, const std::vector<std::pair<int32_t, int32_t>>& pair_slot_list,\n"
+        "    const float* x_chunk, float limit, float* out_chunk, cudaStream_t st) {\n"
+        "    if (pair_slot_list.empty()) return;\n"
+        "    const int bank = s.next_res_bank;\n"
+        "    s.next_res_bank ^= 1;\n"
+        "    wait_res_bank_ready(s, bank);\n"
+        "    const int n_exps = static_cast<int>(pair_slot_list.size());\n"
+        "    for (int i = 0; i < n_exps; ++i) {\n"
+        "        s.m_t1_desc_bank[bank][i * 2 + 0] = pair_slot_list[static_cast<size_t>(i)].first;\n"
+        "        const int32_t sl = pair_slot_list[static_cast<size_t>(i)].second;\n"
+        "        s.m_t1_desc_bank[bank][i * 2 + 1] = sl;\n"
+        "        if (sl >= 0 && sl < s.exact_pool.n_slots) {\n"
+        "            ++s.exact_pool.pinned[sl];\n"
+        "            s.res_bank_pinned[bank].push_back(sl);\n"
+        "        }\n"
+        "    }\n"
+        "    const int cta_threads = s.n_embd / kMxfp4BlockElems;\n"
+        "    kernel_mxfp4_t1_reduced<<<n_exps * kMxfp4T1Splits, cta_threads, 0, st>>>(\n"
+        "        s.exact_pool.d_base, s.n_ff, s.m_t1_desc_bank[bank], x_chunk, s.n_embd, limit, out_chunk);\n"
+        "    V6_CUDA_CHECK(cudaEventRecord(s.res_bank_done[bank], st));\n"
+        "    s.res_bank_in_use[bank] = true;\n"
+        "}",
+        "unit-gpu wait_res_bank_ready unpin & dispatch_exact_unit_list_async",
+    )
+
+    # 4. Update existing full_exact_only eviction/insert to keep exact_layer_count in sync
+    src = replace_once(
+        src,
+        "int32_t sl = s.exact_pool.try_allocate_or_evict((il << 12) | e, s.h_exact_slot_of.data(), s.n_experts, ev);",
+        "int32_t sl = s.exact_pool.try_allocate_or_evict((il << 12) | e, s.h_exact_slot_of.data(), s.n_experts, ev, s.exact_layer_count);",
+        "unit-gpu full_exact_only pass layer_counts",
+    )
+    src = replace_once(
+        src,
+        "                            exact_layer_slots[e] = sl;\n"
+        "                            const int es = s.m_exp_start[e], ec = s.m_exp_count[e];",
+        "                            if (exact_layer_slots[e] < 0) s.exact_layer_count[il].fetch_add(1, std::memory_order_relaxed);\n"
+        "                            exact_layer_slots[e] = sl;\n"
+        "                            const int es = s.m_exp_start[e], ec = s.m_exp_count[e];",
+        "unit-gpu full_exact_only inc layer_counts",
+    )
+
+    # 5. Add KTR4 GPU exposure accumulator + selective Exact-MXFP4 helper + C ABI right before ggml_cuda_unit_moe
+    ktr4_gpu_block = r"""
+// ============================================================================
+// KTR4 (ECC-KTR4): GPU Low-Bit Exposure Accumulator + Selective Exact-MXFP4 Overlay
+// ============================================================================
+namespace kisn_ktr4_gpu {
+
+struct StepSlot {
+    float sum_sigma;
+    int   n_calls;
+    int   n_lowbit;
+    int   n_overlay_hits;
+};
+
+struct StepAccum {
+    StepSlot slots[kisn_ktr4::kMaxSpecBatchTokens];
+};
+
+struct GpuState {
+    std::once_flag env_once;
+    kisn_ktr4::Ktr4EccConfig cfg{};
+    std::atomic<float> dyn_exact_max_bits{kisn_ktr4::kDefaultExactMaxBits};
+    std::atomic<float> dyn_min_router_share{kisn_ktr4::kDefaultMinRouterShare};
+    std::atomic<int>   dyn_exact_mode_full{1};
+    std::once_flag accum_once;
+    StepAccum* h_accum = nullptr;
+    StepAccum* d_accum = nullptr;
+    std::atomic<int> need_reset{0};
+    std::atomic<int> exact_verify{0};
+    std::atomic<int> tracked_tokens{1};
+    std::once_flag exact_init_once;
+    std::atomic<bool> exact_ready{false};
+};
+
+inline GpuState& gstate() {
+    static GpuState gs;
+    return gs;
+}
+
+inline const kisn_ktr4::Ktr4EccConfig& config() {
+    auto& gs = gstate();
+    std::call_once(gs.env_once, [&]() {
+        gs.cfg = kisn_ktr4::Ktr4EccConfig::from_env();
+        gs.dyn_exact_max_bits.store(gs.cfg.exact_max_bits, std::memory_order_relaxed);
+        gs.dyn_min_router_share.store(gs.cfg.min_router_share, std::memory_order_relaxed);
+        gs.dyn_exact_mode_full.store(gs.cfg.exact_mode_full ? 1 : 0, std::memory_order_relaxed);
+        if (gs.cfg.enabled) {
+            std::fprintf(
+                stderr,
+                "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=%s | overlay_hot_use=%d | exact_max_bits=%.2f | min_w_share=%.2f | exact_prefill=%d(cap=%u) | margin_hard=%.2f margin_soft=%.2f exp=%.2f\n",
+                gs.cfg.exact_mode_full ? "full" : "lowbit",
+                gs.cfg.overlay_hot_use ? 1 : 0,
+                gs.cfg.exact_max_bits,
+                gs.cfg.min_router_share,
+                gs.cfg.exact_prefill_mode,
+                gs.cfg.exact_prefill_cap,
+                gs.cfg.margin_hard,
+                gs.cfg.margin_soft,
+                gs.cfg.exposure_thresh);
+        }
+    });
+    return gs.cfg;
+}
+
+inline void ensure_accum_ready() {
+    auto& gs = gstate();
+    std::call_once(gs.accum_once, [&]() {
+        V6_CUDA_CHECK(cudaHostAlloc(&gs.h_accum, sizeof(StepAccum), cudaHostAllocMapped));
+        V6_CUDA_CHECK(cudaHostGetDevicePointer(&gs.d_accum, gs.h_accum, 0));
+        std::memset(gs.h_accum, 0, sizeof(StepAccum));
+    });
+}
+
+inline void ensure_exact_engine_ready() {
+    auto& gs = gstate();
+    std::call_once(gs.exact_init_once, [&]() {
+        // KTR4 検証用: H64-VQ プールを 0.0 GiB に抑え、Exact-MXFP4 パックと UMA キャッシュのみを確保する。
+        ::setenv("LLAMA_UNIT_GPU_H64_BG_WARMUP", "0", 1);
+        ::setenv("LLAMA_UNIT_GPU_RESIDUAL_M", "-1", 1);
+        kisn_v6::ensure_initialized(0, kisn_v6::kMaxLayersSupported, 0.0);
+        auto& s = kisn_v6::engine_state();
+        s.residual_m.store(s.n_ff, std::memory_order_relaxed);
+        kisn_v6::ensure_residual_pack_ready(s);
+        gs.exact_ready.store(true, std::memory_order_release);
+    });
+}
+
+// 1 ブロック・極小 (< 0.5 us) のルータ重み付き静的被曝累積カーネル (CPU 同期 0 回・スケール不変)
+__global__ void kernel_ktr4_accum_exposure(
+    const int32_t* __restrict__ d_ids,
+    const float* __restrict__ d_weights,
+    const float* __restrict__ d_layer_sigma,
+    int n_experts,
+    int n_tokens,
+    int top_k,
+    int tracked_tokens,
+    int tok_start,
+    uint64_t upgraded_mask_tok0,
+    StepAccum* __restrict__ accum) {
+    const int j = threadIdx.x;
+    const int ti = blockIdx.x;
+    if (ti >= tracked_tokens) return;
+    const int tok = tok_start + ti;
+    if (tok < 0 || tok >= n_tokens) return;
+    const bool active = (j < top_k);
+    float w = 0.0f;
+    float sig = 0.0f;
+    int is_low = 0;
+    int is_ov = 0;
+    if (active) {
+        w = (d_weights != nullptr) ? fabsf(d_weights[tok * top_k + j]) : 1.0f;
+        const int32_t e = d_ids[tok * top_k + j];
+        if (ti == 0 && j < 64 && (((upgraded_mask_tok0 >> j) & 1ULL) != 0ULL)) {
+            sig = kisn_ktr4::kSigmaExact4b;
+            is_ov = 1;
+        } else if (e >= 0 && e < n_experts) {
+            sig = d_layer_sigma[e];
+            is_low = (sig >= kisn_ktr4::kSigma1p50Bit - 1e-4f) ? 1 : 0;
+        }
+    }
+    // 1 ワープ内 (<=32 threads) でルータ重み和を取り、スケール不変の相対重み比 r_j へ正規化する
+    float w_sum = w;
+    for (int off = 16; off > 0; off >>= 1) {
+        w_sum += __shfl_xor_sync(0xFFFFFFFFu, w_sum, off);
+    }
+    if (!active) return;
+    const float rel_w = (w_sum > 1e-9f) ? (w / w_sum) : (1.0f / static_cast<float>(top_k));
+    const float weighted_sig = rel_w * static_cast<float>(top_k) * sig;
+    atomicAdd(&accum->slots[ti].sum_sigma, weighted_sig);
+    atomicAdd(&accum->slots[ti].n_calls, 1);
+    if (is_low) atomicAdd(&accum->slots[ti].n_lowbit, 1);
+    if (is_ov) atomicAdd(&accum->slots[ti].n_overlay_hits, 1);
+}
+
+// 低ビット体 (< max_bits) のみを Exact 4-bit MXFP4 で外科上書きする（GPU/NVMe 完全オーバーラップ + 無同期バンク投入）。
+//   - only_if_cached == true  : OVERLAY_HOT_USE=1 通常高速パス用 (0 B SSD、UMA ヒット済みのみ上書き)。
+//   - only_if_cached == false : EXACT_MODE=lowbit 検証/Prefill パス用。
+//   - launch_trellis_overlapped == true かつ T <= kMaxBatchTokens の場合:
+//       1) 先に 24B の d_ids だけ取得して低ビット体を特定
+//       2) 0 体なら KTR3 のみ投入して即 return、全ペアが低ビットなら KTR3 をスキップ
+//       3) 混在時は KTR3 + UMA ヒット済みを GPU へ非同期投入した裏で、CPU が 4.5 MiB io_uring NVMe 読込を並列実行
+//       4) 層末尾の sync_all_res_banks() を行わず、次層の Attention/Router/NVMe と GPU MXFP4 を完全重複させる
+static uint64_t launch_layer_moe_selective(
+    int dev_id,
+    int il,
+    const float* d_x,
+    const int32_t* d_ids,
+    const float* d_weights,
+    float* d_out,
+    int T,
+    int top_k,
+    float limit,
+    cudaStream_t st,
+    int phase,
+    const float* h_avg_bits,
+    float max_bits,
+    float min_router_share,
+    bool only_if_cached,
+    bool launch_trellis_overlapped) {
+    auto& s = kisn_v6::engine_state();
+    if (!s.initialized || !s.pack_opened || il < 0 || il >= s.n_layers_span || !s.layers[il].valid) {
+        if (launch_trellis_overlapped) {
+            kisn_trellis_rt::launch_layer(dev_id, il, d_x, d_ids, d_out, T, top_k, limit, st, phase);
+        }
+        return 0ULL;
+    }
+    if (only_if_cached && s.exact_layer_count[il].load(std::memory_order_relaxed) <= 0) {
+        return 0ULL;
+    }
+    if (h_avg_bits == nullptr || T <= 0) {
+        if (launch_trellis_overlapped) {
+            kisn_trellis_rt::launch_layer(dev_id, il, d_x, d_ids, d_out, T, top_k, limit, st, phase);
+        }
+        return 0ULL;
+    }
+
+    // T > kMaxBatchTokens (256 超の巨大 Prefill) のみ KTR3 を先に一括投入してからチャンク単位で外科上書きする
+    const bool single_chunk_overlap = launch_trellis_overlapped && (T <= kisn_v6::kMaxBatchTokens);
+    if (launch_trellis_overlapped && !single_chunk_overlap) {
+        kisn_trellis_rt::launch_layer(dev_id, il, d_x, d_ids, d_out, T, top_k, limit, st, phase);
+    }
+
+    const bool use_exact_cache = (s.exact_pool.n_slots > 0);
+    int32_t* exact_layer_slots = use_exact_cache
+        ? (s.h_exact_slot_of.data() + static_cast<size_t>(il) * static_cast<size_t>(s.n_experts))
+        : nullptr;
+    const int fd = s.pack_fd[il];
+    const int m_corr = s.n_ff;
+    uint64_t upgraded_mask_tok0 = 0ULL;
+
+    for (int t0 = 0; t0 < T; t0 += kisn_v6::kMaxBatchTokens) {
+        const int tc = std::min(kisn_v6::kMaxBatchTokens, T - t0);
+        const int n_pairs = tc * top_k;
+        const float* x_chunk = d_x + static_cast<size_t>(t0) * static_cast<size_t>(s.n_embd);
+        const int32_t* ids_chunk = d_ids + static_cast<size_t>(t0) * static_cast<size_t>(top_k);
+        float* out_chunk = d_out + static_cast<size_t>(t0) * static_cast<size_t>(top_k) * static_cast<size_t>(s.n_embd);
+
+        int32_t h_ids[kisn_v6::kMaxPairs];
+        float   h_weights[kisn_v6::kMaxPairs];
+        const bool have_w = (d_weights != nullptr && min_router_share > 0.0f && !only_if_cached);
+        const float* w_chunk = have_w ? (d_weights + static_cast<size_t>(t0) * static_cast<size_t>(top_k)) : nullptr;
+        const auto t_sync0 = std::chrono::steady_clock::now();
+        V6_CUDA_CHECK(cudaMemcpyAsync(h_ids, ids_chunk, static_cast<size_t>(n_pairs) * sizeof(int32_t), cudaMemcpyDeviceToHost, st));
+        if (have_w) {
+            V6_CUDA_CHECK(cudaMemcpyAsync(h_weights, w_chunk, static_cast<size_t>(n_pairs) * sizeof(float), cudaMemcpyDeviceToHost, st));
+        }
+        V6_CUDA_CHECK(cudaStreamSynchronize(st));
+        if (!only_if_cached) {
+            const uint64_t sync_us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - t_sync0).count());
+            s.stat_ktr4_ids_sync_us.fetch_add(sync_us, std::memory_order_relaxed);
+            s.stat_ktr4_verify_layers.fetch_add(1, std::memory_order_relaxed);
+        }
+
+        // トークンごとの相対ルータ重み比 r_{t,j} を算出 (min_router_share > 0 時のみ使用)
+        float h_rel_w[kisn_v6::kMaxPairs];
+        if (have_w) {
+            for (int ti = 0; ti < tc; ++ti) {
+                float wsum = 0.0f;
+                for (int j = 0; j < top_k; ++j) wsum += std::fabs(h_weights[ti * top_k + j]);
+                const float inv = (wsum > 1e-9f) ? (1.0f / wsum) : (1.0f / static_cast<float>(top_k));
+                for (int j = 0; j < top_k; ++j) h_rel_w[ti * top_k + j] = std::fabs(h_weights[ti * top_k + j]) * inv;
+            }
+        }
+
+        // 対象ペアをエキスパート単位にグルーピング (ホスト側 < 2 us)
+        // 重要: UMA キャッシュヒット済みの低ビット体はルータ重みに関わらず 0ms/0B SSD で必ず昇格する！
+        std::vector<int32_t> sel_exps;
+        std::vector<std::vector<int32_t>> sel_pairs_by_e;
+        sel_exps.reserve(static_cast<size_t>(n_pairs));
+        sel_pairs_by_e.reserve(static_cast<size_t>(n_pairs));
+        int sel_pair_count = 0;
+
+        for (int p = 0; p < n_pairs; ++p) {
+            const int e = h_ids[p];
+            if (e < 0 || e >= s.n_experts) continue;
+            if (h_avg_bits[e] >= max_bits) continue;
+            const bool is_cached = (use_exact_cache && exact_layer_slots[e] >= 0);
+            if (only_if_cached && !is_cached) continue;
+            if (have_w && !is_cached && h_rel_w[p] < min_router_share) continue;
+            int found = -1;
+            for (size_t i = 0; i < sel_exps.size(); ++i) {
+                if (sel_exps[i] == e) { found = static_cast<int>(i); break; }
+            }
+            if (found < 0) {
+                found = static_cast<int>(sel_exps.size());
+                sel_exps.push_back(e);
+                sel_pairs_by_e.emplace_back();
+            }
+            sel_pairs_by_e[static_cast<size_t>(found)].push_back(p);
+            ++sel_pair_count;
+            if (t0 == 0 && p < top_k && p < 64) {
+                upgraded_mask_tok0 |= (1ULL << p);
+            }
+        }
+
+        if (sel_exps.empty()) {
+            if (single_chunk_overlap) {
+                kisn_trellis_rt::launch_layer(dev_id, il, d_x, d_ids, d_out, T, top_k, limit, st, phase);
+            }
+            continue;
+        }
+
+        const bool all_pairs_upgraded = single_chunk_overlap && (sel_pair_count == n_pairs);
+        if (single_chunk_overlap && !all_pairs_upgraded) {
+            // 混在層: 今すぐ GPU で KTR3 を起動し、裏で CPU が NVMe 読込を並列実行する！
+            kisn_trellis_rt::launch_layer(dev_id, il, d_x, d_ids, d_out, T, top_k, limit, st, phase);
+        }
+
+        // ホストローカルの sorted_pairs を構築し、対象出力スライスのみ非同期ゼロクリアする
+        int32_t h_sorted_pairs[kisn_v6::kMaxPairs];
+        int cursor = 0;
+        std::vector<int32_t> exp_start(sel_exps.size(), 0);
+        std::vector<int32_t> exp_count(sel_exps.size(), 0);
+        if (all_pairs_upgraded) {
+            V6_CUDA_CHECK(cudaMemsetAsync(
+                out_chunk, 0,
+                static_cast<size_t>(n_pairs) * static_cast<size_t>(s.n_embd) * sizeof(float), st));
+            for (size_t i = 0; i < sel_exps.size(); ++i) {
+                exp_start[i] = cursor;
+                exp_count[i] = static_cast<int32_t>(sel_pairs_by_e[i].size());
+                for (int p : sel_pairs_by_e[i]) {
+                    h_sorted_pairs[cursor++] = p;
+                }
+            }
+        } else {
+            for (size_t i = 0; i < sel_exps.size(); ++i) {
+                exp_start[i] = cursor;
+                exp_count[i] = static_cast<int32_t>(sel_pairs_by_e[i].size());
+                for (int p : sel_pairs_by_e[i]) {
+                    h_sorted_pairs[cursor++] = p;
+                    V6_CUDA_CHECK(cudaMemsetAsync(
+                        out_chunk + static_cast<size_t>(p) * static_cast<size_t>(s.n_embd),
+                        0, static_cast<size_t>(s.n_embd) * sizeof(float), st));
+                }
+            }
+        }
+
+        if (!only_if_cached) {
+            s.stat_ktr4_verify_exps_total.fetch_add(static_cast<uint64_t>(sel_exps.size()), std::memory_order_relaxed);
+        }
+
+        // T=1 高速パス判定 (全選択エキスパートが 1 ペアかつ <= kMaxTopK なら 72x atomicAdd 削減カーネルを使用!)
+        bool use_t1_fast = (tc == 1 && static_cast<int>(sel_exps.size()) <= kisn_v6::kMaxTopK);
+        if (use_t1_fast) {
+            for (size_t i = 0; i < sel_exps.size(); ++i) {
+                if (exp_count[i] != 1) { use_t1_fast = false; break; }
+            }
+        }
+
+        std::vector<int32_t> layer_temp_pinned;
+        std::vector<kisn_v6::ResidualUnitDesc> hit_units;
+        std::vector<std::pair<int32_t, int32_t>> hit_t1_pairs;
+        std::vector<std::pair<int32_t, int32_t>> cache_miss_jobs;
+        std::vector<kisn_v6::ResidualUnitDesc> stream_units;
+        layer_temp_pinned.reserve(sel_exps.size());
+
+        // 1) ヒット済みエキスパートを参照カウントピン留めして即座に GPU 投入 (KTR3 に続けて非同期実行!)
+        if (use_exact_cache) {
+            for (size_t i = 0; i < sel_exps.size(); ++i) {
+                const int e = sel_exps[i];
+                const int32_t sl = exact_layer_slots[e];
+                if (sl >= 0) {
+                    ++s.exact_pool.pinned[sl];
+                    s.exact_pool.ref_bit[sl] = 1;
+                    layer_temp_pinned.push_back(sl);
+                    s.stat_exact_hits.fetch_add(1, std::memory_order_relaxed);
+                    if (!only_if_cached) s.stat_ktr4_verify_exps_hit.fetch_add(1, std::memory_order_relaxed);
+                    if (only_if_cached) s.stat_ktr4_hot_upgrades.fetch_add(1, std::memory_order_relaxed);
+                    if (use_t1_fast) {
+                        hit_t1_pairs.push_back({h_sorted_pairs[exp_start[i]], sl});
+                    } else {
+                        for (int u = 0; u < m_corr; ++u) {
+                            hit_units.push_back({e, u, exp_start[i], exp_count[i], sl});
+                        }
+                    }
+                }
+            }
+            if (use_t1_fast && !hit_t1_pairs.empty()) {
+                kisn_v6::dispatch_exact_t1_async(s, hit_t1_pairs, x_chunk, limit, out_chunk, st);
+            } else if (!hit_units.empty()) {
+                kisn_v6::dispatch_exact_unit_list_async(
+                    s, fd, hit_units, false, h_sorted_pairs, cursor, x_chunk, top_k, limit, out_chunk, st);
+            }
+        }
+
+        // 2) 未キャッシュ分 (!only_if_cached のみ) を GPU (KTR3 + hit MXFP4) 実行の裏で並列読込して投入
+        if (!only_if_cached) {
+            for (size_t i = 0; i < sel_exps.size(); ++i) {
+                const int e = sel_exps[i];
+                if (use_exact_cache && exact_layer_slots[e] >= 0) continue;
+                if (use_exact_cache) {
+                    s.stat_exact_misses.fetch_add(1, std::memory_order_relaxed);
+                    s.stat_ktr4_verify_exps_miss.fetch_add(1, std::memory_order_relaxed);
+                    bool ev = false;
+                    int32_t sl = s.exact_pool.try_allocate_or_evict(
+                        (il << 12) | e, s.h_exact_slot_of.data(), s.n_experts, ev, s.exact_layer_count);
+                    if (sl < 0) {
+                        // 全スロットが先行バンクでピン留め中ならバンクを回収して 1 回だけ再試行する
+                        kisn_v6::sync_all_res_banks(s);
+                        sl = s.exact_pool.try_allocate_or_evict(
+                            (il << 12) | e, s.h_exact_slot_of.data(), s.n_experts, ev, s.exact_layer_count);
+                    }
+                    if (sl >= 0) {
+                        ++s.exact_pool.pinned[sl];
+                        layer_temp_pinned.push_back(sl);
+                        if (ev) s.stat_exact_evictions.fetch_add(1, std::memory_order_relaxed);
+                        cache_miss_jobs.push_back({static_cast<int32_t>(i), sl});
+                        continue;
+                    }
+                    s.stat_exact_stream_fallbacks.fetch_add(1, std::memory_order_relaxed);
+                } else {
+                    s.stat_ktr4_verify_exps_miss.fetch_add(1, std::memory_order_relaxed);
+                }
+                for (int u = 0; u < m_corr; ++u) {
+                    stream_units.push_back({e, u, exp_start[i], exp_count[i], -1});
+                }
+            }
+            if (!cache_miss_jobs.empty()) {
+                std::vector<std::pair<int32_t, int32_t>> io_jobs;
+                io_jobs.reserve(cache_miss_jobs.size());
+                for (const auto& j : cache_miss_jobs) {
+                    io_jobs.push_back({sel_exps[static_cast<size_t>(j.first)], j.second});
+                }
+                const auto t_io0 = std::chrono::steady_clock::now();
+                kisn_v6::stream_exact_experts_into_pool(s, fd, io_jobs);
+                const uint64_t io_us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now() - t_io0).count());
+                s.stat_ktr4_io_us.fetch_add(io_us, std::memory_order_relaxed);
+
+                if (use_t1_fast) {
+                    std::vector<std::pair<int32_t, int32_t>> miss_t1_pairs;
+                    miss_t1_pairs.reserve(cache_miss_jobs.size());
+                    for (const auto& j : cache_miss_jobs) {
+                        const size_t idx = static_cast<size_t>(j.first);
+                        const int e = sel_exps[idx];
+                        const int32_t sl = j.second;
+                        if (exact_layer_slots[e] < 0) s.exact_layer_count[il].fetch_add(1, std::memory_order_relaxed);
+                        exact_layer_slots[e] = sl;
+                        miss_t1_pairs.push_back({h_sorted_pairs[exp_start[idx]], sl});
+                    }
+                    kisn_v6::dispatch_exact_t1_async(s, miss_t1_pairs, x_chunk, limit, out_chunk, st);
+                } else {
+                    std::vector<kisn_v6::ResidualUnitDesc> miss_units;
+                    miss_units.reserve(cache_miss_jobs.size() * static_cast<size_t>(m_corr));
+                    for (const auto& j : cache_miss_jobs) {
+                        const size_t idx = static_cast<size_t>(j.first);
+                        const int e = sel_exps[idx];
+                        const int32_t sl = j.second;
+                        if (exact_layer_slots[e] < 0) s.exact_layer_count[il].fetch_add(1, std::memory_order_relaxed);
+                        exact_layer_slots[e] = sl;
+                        for (int u = 0; u < m_corr; ++u) {
+                            miss_units.push_back({e, u, exp_start[idx], exp_count[idx], sl});
+                        }
+                    }
+                    kisn_v6::dispatch_exact_unit_list_async(
+                        s, fd, miss_units, false, h_sorted_pairs, cursor, x_chunk, top_k, limit, out_chunk, st);
+                }
+            }
+            if (!stream_units.empty()) {
+                const auto t_io0 = std::chrono::steady_clock::now();
+                kisn_v6::dispatch_exact_unit_list_async(
+                    s, fd, stream_units, true, h_sorted_pairs, cursor, x_chunk, top_k, limit, out_chunk, st);
+                const uint64_t io_us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now() - t_io0).count());
+                s.stat_ktr4_io_us.fetch_add(io_us, std::memory_order_relaxed);
+            }
+        }
+
+        // 層ローカルの一時ピンだけ解放 (GPU 実行中のスロットは res_bank_pinned[bank] がイベント完了まで保持!)
+        for (int32_t sl : layer_temp_pinned) {
+            if (sl >= 0 && sl < s.exact_pool.n_slots && s.exact_pool.pinned[sl] > 0) {
+                --s.exact_pool.pinned[sl];
+            }
+        }
+    }
+    return upgraded_mask_tok0;
+}
+
+}  // namespace kisn_ktr4_gpu
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_begin_step_c(int n_tokens) {
+    auto& gs = kisn_ktr4_gpu::gstate();
+    const int tracked = (n_tokens >= 1 && n_tokens <= kisn_ktr4::kMaxSpecBatchTokens) ? n_tokens : 1;
+    gs.tracked_tokens.store(tracked, std::memory_order_relaxed);
+    gs.need_reset.store(1, std::memory_order_release);
+}
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_get_step_exposure_c(
+    int tok_idx, float* out_avg_sigma, int* out_n_calls, int* out_n_lowbit, int* out_n_overlay_hits) {
+    auto& gs = kisn_ktr4_gpu::gstate();
+    if (gs.h_accum == nullptr || tok_idx < 0 || tok_idx >= kisn_ktr4::kMaxSpecBatchTokens) {
+        if (out_avg_sigma) *out_avg_sigma = 0.0f;
+        if (out_n_calls) *out_n_calls = 0;
+        if (out_n_lowbit) *out_n_lowbit = 0;
+        if (out_n_overlay_hits) *out_n_overlay_hits = 0;
+        return;
+    }
+    const auto& sl = gs.h_accum->slots[tok_idx];
+    if (out_avg_sigma) *out_avg_sigma = (sl.n_calls > 0) ? (sl.sum_sigma / static_cast<float>(sl.n_calls)) : 0.0f;
+    if (out_n_calls) *out_n_calls = sl.n_calls;
+    if (out_n_lowbit) *out_n_lowbit = sl.n_lowbit;
+    if (out_n_overlay_hits) *out_n_overlay_hits = sl.n_overlay_hits;
+}
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_set_exact_verify_c(int enabled) {
+    kisn_ktr4_gpu::gstate().exact_verify.store(enabled, std::memory_order_release);
+    if (enabled == 0 && kisn_ktr4_gpu::gstate().exact_ready.load(std::memory_order_acquire)) {
+        kisn_v6::sync_all_res_banks(kisn_v6::engine_state());
+    }
+}
+
+extern "C" __attribute__((visibility("default"))) int kisn_ktr4_is_exact_verify_c(void) {
+    return kisn_ktr4_gpu::gstate().exact_verify.load(std::memory_order_acquire);
+}
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_overlay_stats_c(
+    uint64_t* out_exact_hits, uint64_t* out_exact_misses, uint64_t* out_hot_upgrades) {
+    auto& s = kisn_v6::engine_state();
+    if (out_exact_hits) *out_exact_hits = s.stat_exact_hits.load(std::memory_order_relaxed);
+    if (out_exact_misses) *out_exact_misses = s.stat_exact_misses.load(std::memory_order_relaxed);
+    if (out_hot_upgrades) *out_hot_upgrades = s.stat_ktr4_hot_upgrades.load(std::memory_order_relaxed);
+}
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_update_gpu_policy_c(
+    float exact_max_bits, float min_router_share, int exact_mode_full) {
+    (void) kisn_ktr4_gpu::config();
+    auto& gs = kisn_ktr4_gpu::gstate();
+    gs.dyn_exact_max_bits.store(std::max(1.0f, exact_max_bits), std::memory_order_relaxed);
+    gs.dyn_min_router_share.store(std::max(0.0f, std::min(1.0f, min_router_share)), std::memory_order_relaxed);
+    gs.dyn_exact_mode_full.store(exact_mode_full != 0 ? 1 : 0, std::memory_order_relaxed);
+}
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_profile_c(
+    uint64_t* out_layers, uint64_t* out_exps_total, uint64_t* out_exps_hit, uint64_t* out_exps_miss,
+    double* out_io_ms, double* out_ids_sync_ms) {
+    auto& s = kisn_v6::engine_state();
+    if (out_layers) *out_layers = s.stat_ktr4_verify_layers.load(std::memory_order_relaxed);
+    if (out_exps_total) *out_exps_total = s.stat_ktr4_verify_exps_total.load(std::memory_order_relaxed);
+    if (out_exps_hit) *out_exps_hit = s.stat_ktr4_verify_exps_hit.load(std::memory_order_relaxed);
+    if (out_exps_miss) *out_exps_miss = s.stat_ktr4_verify_exps_miss.load(std::memory_order_relaxed);
+    if (out_io_ms) *out_io_ms = static_cast<double>(s.stat_ktr4_io_us.load(std::memory_order_relaxed)) / 1000.0;
+    if (out_ids_sync_ms) *out_ids_sync_ms = static_cast<double>(s.stat_ktr4_ids_sync_us.load(std::memory_order_relaxed)) / 1000.0;
+}
+"""
+
+    old_entry = """#ifndef KISN_H64VQ_V6_STANDALONE_TEST
+void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
+    if (kisn_trellis_rt::is_enabled()) {
+        const int il = ggml_get_op_params_i32(dst, 0);
+        float limit = 0.0f;
+        std::memcpy(&limit, reinterpret_cast<const int32_t*>(dst->op_params) + 1, sizeof(float));
+        const int phase = ggml_get_op_params_i32(dst, 2);
+        cudaStream_t st = ctx.stream();
+        if (phase == kisn_v6::kPhaseEnd) {
+            const ggml_tensor* begin_out = dst->src[0];
+            kisn_trellis_rt::finish_layer_end(
+                ctx.device, il,
+                begin_out != nullptr ? begin_out->data : nullptr,
+                dst->data, ggml_nbytes(dst), st);
+            return;
+        }
+        const ggml_tensor* x = dst->src[0];
+        const ggml_tensor* ids = dst->src[1];
+        kisn_trellis_rt::launch_layer(
+            ctx.device, il,
+            static_cast<const float*>(x->data),
+            static_cast<const int32_t*>(ids->data),
+            static_cast<float*>(dst->data),
+            static_cast<int>(ids->ne[1]),
+            static_cast<int>(ids->ne[0]),
+            limit, st, phase);
+        return;
+    }"""
+
+    new_entry = ktr4_gpu_block + """
+#ifndef KISN_H64VQ_V6_STANDALONE_TEST
+void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
+    if (kisn_trellis_rt::is_enabled()) {
+        const int il = ggml_get_op_params_i32(dst, 0);
+        float limit = 0.0f;
+        std::memcpy(&limit, reinterpret_cast<const int32_t*>(dst->op_params) + 1, sizeof(float));
+        const int phase = ggml_get_op_params_i32(dst, 2);
+        cudaStream_t st = ctx.stream();
+
+        const auto& ktr4_cfg = kisn_ktr4_gpu::config();
+        const auto& ktr4_gs = kisn_ktr4_gpu::gstate();
+        const int ktr4_verify_mode = ktr4_cfg.enabled
+            ? ktr4_gs.exact_verify.load(std::memory_order_acquire) : 0;
+        const bool ktr4_verify_now = (ktr4_verify_mode != 0);
+        const bool ktr4_force_full = (ktr4_verify_mode >= 2) || (ktr4_gs.dyn_exact_mode_full.load(std::memory_order_relaxed) != 0);
+        const float ktr4_dyn_max_bits = ktr4_gs.dyn_exact_max_bits.load(std::memory_order_relaxed);
+        const float ktr4_dyn_min_w = ktr4_gs.dyn_min_router_share.load(std::memory_order_relaxed);
+
+        if (phase == kisn_v6::kPhaseEnd) {
+            const ggml_tensor* begin_out = dst->src[0];
+            if (ktr4_verify_now && ktr4_force_full) {
+                if (begin_out != nullptr && dst->data != begin_out->data) {
+                    V6_CUDA_CHECK(cudaMemcpyAsync(dst->data, begin_out->data, ggml_nbytes(dst), cudaMemcpyDeviceToDevice, st));
+                }
+                return;
+            }
+            kisn_trellis_rt::finish_layer_end(
+                ctx.device, il,
+                begin_out != nullptr ? begin_out->data : nullptr,
+                dst->data, ggml_nbytes(dst), st);
+            return;
+        }
+
+        const ggml_tensor* x = dst->src[0];
+        const ggml_tensor* ids = dst->src[1];
+        const ggml_tensor* weights = dst->src[2];
+        const float* x_ptr = static_cast<const float*>(x->data);
+        const int32_t* ids_ptr = static_cast<const int32_t*>(ids->data);
+        const float* w_ptr = (weights != nullptr && weights->type == GGML_TYPE_F32)
+            ? static_cast<const float*>(weights->data) : nullptr;
+        float* out_ptr = static_cast<float*>(dst->data);
+        const int T = static_cast<int>(ids->ne[1]);
+        const int top_k = static_cast<int>(ids->ne[0]);
+
+        if (ktr4_verify_now) {
+            kisn_ktr4_gpu::ensure_exact_engine_ready();
+            if (ktr4_force_full) {
+                kisn_v6::launch_layer_moe(il, x_ptr, ids_ptr, out_ptr, T, top_k, limit, st);
+                return;
+            }
+            // EXACT_MODE=lowbit: GPU (KTR3 + UMA ヒット T=1集約カーネル) と CPU (4.5 MiB io_uring NVMe) を完全オーバーラップ実行
+            const float* avg_bits_host = kisn_trellis_rt::get_layer_ktr4_avg_bits_host(il);
+            kisn_ktr4_gpu::launch_layer_moe_selective(
+                ctx.device, il, x_ptr, ids_ptr, w_ptr, out_ptr, T, top_k, limit, st, phase,
+                avg_bits_host, ktr4_dyn_max_bits, ktr4_dyn_min_w,
+                /*only_if_cached=*/false, /*launch_trellis_overlapped=*/true);
+            return;
+        }
+
+        // 通常 Zero-SSD 高速パス
+        kisn_trellis_rt::launch_layer(ctx.device, il, x_ptr, ids_ptr, out_ptr, T, top_k, limit, st, phase);
+
+        if (ktr4_cfg.enabled) {
+            kisn_ktr4_gpu::ensure_accum_ready();
+            auto& gs = kisn_ktr4_gpu::gstate();
+            if (gs.need_reset.exchange(0, std::memory_order_acq_rel) != 0) {
+                V6_CUDA_CHECK(cudaMemsetAsync(gs.d_accum, 0, sizeof(kisn_ktr4_gpu::StepAccum), st));
+            }
+            uint64_t upgraded_mask_tok0 = 0ULL;
+            if (ktr4_cfg.overlay_hot_use && T == 1 && gs.exact_ready.load(std::memory_order_acquire)) {
+                const float* avg_bits_host = kisn_trellis_rt::get_layer_ktr4_avg_bits_host(il);
+                upgraded_mask_tok0 = kisn_ktr4_gpu::launch_layer_moe_selective(
+                    ctx.device, il, x_ptr, ids_ptr, w_ptr, out_ptr, T, top_k, limit, st, phase,
+                    avg_bits_host, ktr4_dyn_max_bits, /*min_router_share=*/0.0f,
+                    /*only_if_cached=*/true, /*launch_trellis_overlapped=*/false);
+            }
+            const float* d_sig = kisn_trellis_rt::get_layer_ktr4_sigma_dev(il);
+            const int n_exp = kisn_trellis_rt::get_layer_n_experts(il);
+            if (d_sig != nullptr && n_exp > 0) {
+                const int tracked = (T >= 1 && T <= kisn_ktr4::kMaxSpecBatchTokens) ? T : 1;
+                const int tok_start = (T > kisn_ktr4::kMaxSpecBatchTokens) ? (T - 1) : 0;
+                // ワープ全体 (32 threads) で __shfl_xor_sync 正規化を行うため常に 32 スレッドで起動する
+                kisn_ktr4_gpu::kernel_ktr4_accum_exposure<<<tracked, 32, 0, st>>>(
+                    ids_ptr, w_ptr, d_sig, n_exp, T, top_k, tracked, tok_start, upgraded_mask_tok0, gs.d_accum);
+            }
+        }
+        return;
+    }"""
+
+    src = replace_once(src, old_entry, new_entry, "unit-gpu ggml_cuda_unit_moe KTR4 dispatch")
+    return src
+
+
+def patch_llama_context_ktr4(src: str) -> str:
+    """Add opt-in KTR4 Margin-Lock + exposure + n-gram rollback/re-verify hook to llama-context.cpp."""
+    # 1. Add includes + dlsym bridge + global Ktr4EccController right after #include <stdexcept>
+    anchor_inc = "#include <stdexcept>\n"
+    ktr4_bridge = r"""#include <stdexcept>
+#include <chrono>
+#include <dlfcn.h>
+#include "kisn_ktr4_ecc.h"
+
+namespace {
+
+struct Ktr4RuntimeBridge {
+    using FnBeginStep    = void (*)(int);
+    using FnGetExposure  = void (*)(int, float*, int*, int*, int*);
+    using FnSetVerify    = void (*)(int);
+    using FnOverlayStats = void (*)(uint64_t*, uint64_t*, uint64_t*);
+    using FnProfile      = void (*)(uint64_t*, uint64_t*, uint64_t*, uint64_t*, double*, double*);
+    using FnUpdateGpuPol = void (*)(float, float, int);
+
+    std::once_flag init_once;
+    FnBeginStep    fn_begin_step    = nullptr;
+    FnGetExposure  fn_get_exposure  = nullptr;
+    FnSetVerify    fn_set_verify    = nullptr;
+    FnOverlayStats fn_overlay_stats = nullptr;
+    FnProfile      fn_profile       = nullptr;
+    FnUpdateGpuPol fn_update_gpu    = nullptr;
+
+    void resolve() {
+        std::call_once(init_once, [&]() {
+            fn_begin_step    = reinterpret_cast<FnBeginStep>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_begin_step_c"));
+            fn_get_exposure  = reinterpret_cast<FnGetExposure>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_get_step_exposure_c"));
+            fn_set_verify    = reinterpret_cast<FnSetVerify>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_set_exact_verify_c"));
+            fn_overlay_stats = reinterpret_cast<FnOverlayStats>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_overlay_stats_c"));
+            fn_profile       = reinterpret_cast<FnProfile>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_profile_c"));
+            fn_update_gpu    = reinterpret_cast<FnUpdateGpuPol>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_update_gpu_policy_c"));
+        });
+    }
+
+    void maybe_log_profile(uint64_t verified_steps, uint64_t log_every) const {
+        if (fn_profile == nullptr || log_every == 0u) return;
+        if (verified_steps != 1u && (verified_steps % log_every) != 0u) return;
+        uint64_t layers = 0, exps = 0, hit = 0, miss = 0;
+        double io_ms = 0.0, sync_ms = 0.0;
+        fn_profile(&layers, &exps, &hit, &miss, &io_ms, &sync_ms);
+        const double hit_pct = (exps > 0) ? (100.0 * static_cast<double>(hit) / static_cast<double>(exps)) : 0.0;
+        std::fprintf(
+            stderr,
+            "[KTR4_PROF] layers=%llu exps=%llu hit=%llu miss=%llu (hit=%.1f%%) io_ms=%.1f ids_sync_ms=%.1f\n",
+            static_cast<unsigned long long>(layers),
+            static_cast<unsigned long long>(exps),
+            static_cast<unsigned long long>(hit),
+            static_cast<unsigned long long>(miss),
+            hit_pct,
+            io_ms,
+            sync_ms);
+    }
+
+    bool ready() const {
+        return fn_begin_step != nullptr && fn_get_exposure != nullptr && fn_set_verify != nullptr;
+    }
+};
+
+static Ktr4RuntimeBridge& ktr4_bridge() {
+    static Ktr4RuntimeBridge br;
+    return br;
+}
+
+static kisn_ktr4::Ktr4EccController& ktr4_controller() {
+    static kisn_ktr4::Ktr4EccController ctrl(kisn_ktr4::Ktr4EccConfig::from_env());
+    return ctrl;
+}
+
+// シーケンス単位の直前トークン履歴 (2-gram キー生成用)
+struct Ktr4SeqHistory {
+    std::mutex mu;
+    std::unordered_map<llama_seq_id, int32_t> prev_tok;
+
+    int32_t get_and_update(llama_seq_id seq_id, int32_t cur_tok) {
+        std::lock_guard<std::mutex> lk(mu);
+        auto it = prev_tok.find(seq_id);
+        const int32_t prev = (it != prev_tok.end()) ? it->second : kisn_ktr4::kInvalidTokenId;
+        prev_tok[seq_id] = cur_tok;
+        return prev;
+    }
+};
+
+static Ktr4SeqHistory& ktr4_seq_history() {
+    static Ktr4SeqHistory hist;
+    return hist;
+}
+
+static thread_local bool g_in_ktr4_verify = false;
+
+}  // namespace
+
+// 外部アダプタ / 適応制御器からサーバ再起動なしで全 KTR4 ポリシーを動的更新する C ABI
+extern "C" __attribute__((visibility("default"))) void llama_ktr4_update_policy_c(
+    float margin_hard,
+    float margin_soft,
+    float exposure_thresh,
+    float dspark_agreed_margin,
+    float ngram_boost,
+    float exact_max_bits,
+    float min_router_share,
+    int exact_mode_full,
+    int exact_prefill_mode,
+    uint32_t exact_prefill_cap) {
+    auto& ctrl = ktr4_controller();
+    auto pol = ctrl.current_policy();
+    pol.margin_hard        = margin_hard;
+    pol.margin_soft        = margin_soft;
+    pol.exposure_thresh    = exposure_thresh;
+    pol.dspark_agreed_marg = dspark_agreed_margin;
+    pol.ngram_boost        = ngram_boost;
+    pol.exact_max_bits     = exact_max_bits;
+    pol.min_router_share   = min_router_share;
+    pol.exact_mode_full    = (exact_mode_full != 0);
+    pol.exact_prefill_mode = exact_prefill_mode;
+    pol.exact_prefill_cap  = exact_prefill_cap;
+    ctrl.update_policy(pol);
+    auto& br = ktr4_bridge();
+    br.resolve();
+    if (br.fn_update_gpu != nullptr) {
+        br.fn_update_gpu(pol.exact_max_bits, pol.min_router_share, pol.exact_mode_full ? 1 : 0);
+    }
+}
+"""
+    src = replace_once(src, anchor_inc, ktr4_bridge, "llama-context include & KTR4 bridge")
+
+    # 2. Ensure cparams.n_rs_seq >= 8 when LLAMA_KTR4_ECC=1 on target MoE architectures that support rollback
+    old_rs = """    cparams.n_rs_seq = params.n_rs_seq;
+    if (cparams.n_rs_seq > 0 && !llm_arch_supports_rs_rollback(model.arch)) {"""
+    new_rs = """    cparams.n_rs_seq = params.n_rs_seq;
+    if (ktr4_controller().config().enabled &&
+        model.arch != LLM_ARCH_DFLASH &&
+        cparams.ctx_type != LLAMA_CONTEXT_TYPE_MTP &&
+        llm_arch_supports_rs_rollback(model.arch)) {
+        cparams.n_rs_seq = std::max<uint32_t>(cparams.n_rs_seq, static_cast<uint32_t>(kisn_ktr4::kMaxSpecBatchTokens));
+        LLAMA_LOG_INFO("%s: [KTR4_ECC] Enabled recurrent/KV rollback snapshots n_rs_seq=%u\\n", __func__, cparams.n_rs_seq);
+    }
+    if (cparams.n_rs_seq > 0 && !llm_arch_supports_rs_rollback(model.arch)) {"""
+    src = replace_once(src, old_rs, new_rs, "llama-context enable n_rs_seq for KTR4")
+
+    # 3. Force host logits in set_sampler() when KTR4 ECC is enabled on target model
+    old_ss = """    if (sampler && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR) {"""
+    new_ss = """    if (sampler && ktr4_controller().config().enabled &&
+        model.arch != LLM_ARCH_DFLASH &&
+        cparams.ctx_type != LLAMA_CONTEXT_TYPE_MTP) {
+        static bool ktr4_ss_warned = false;
+        if (!ktr4_ss_warned) {
+            LLAMA_LOG_INFO("%s: [KTR4_ECC] Using host logits for Margin-Locked ECC verification\\n", __func__);
+            ktr4_ss_warned = true;
+        }
+        if (sampling.samplers.count(seq_id) > 0) {
+            sched_need_reserve = true;
+        }
+        sampling.samplers.erase(seq_id);
+        return false;
+    }
+
+    if (sampler && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR) {"""
+    src = replace_once(src, old_ss, new_ss, "llama-context set_sampler KTR4 host logits fallback")
+
+    # 4. Trigger kisn_ktr4_begin_step_c at start of llama_context::decode()
+    old_dec_start = """    const uint32_t n_tokens_all  = balloc->get_n_tokens();
+    const uint32_t n_outputs_all = balloc->get_n_outputs();"""
+    new_dec_start = """    const uint32_t n_tokens_all  = balloc->get_n_tokens();
+    const uint32_t n_outputs_all = balloc->get_n_outputs();
+
+    const bool ktr4_active_ctx =
+        ktr4_controller().config().enabled &&
+        !g_in_ktr4_verify &&
+        model.arch != LLM_ARCH_DFLASH &&
+        cparams.ctx_type != LLAMA_CONTEXT_TYPE_MTP &&
+        !output_all &&
+        !has_samplers &&
+        batch_inp.token != nullptr;
+    struct ScopedKtr4PrefillReset {
+        Ktr4RuntimeBridge* br = nullptr;
+        bool active = false;
+        ~ScopedKtr4PrefillReset() {
+            if (active && br != nullptr && br->fn_set_verify != nullptr) {
+                br->fn_set_verify(0);
+            }
+        }
+    } ktr4_prefill_guard;
+    bool ktr4_did_exact_prefill = false;
+    if (ktr4_active_ctx) {
+        auto& br = ktr4_bridge();
+        br.resolve();
+        if (br.ready()) {
+            // Opt-in Exact Preamble (LLAMA_KTR4_EXACT_PREFILL=1/lowbit または 2/full):
+            //   プロンプト Prefill (n_tokens >= 2 かつ n_outputs <= 1) で低ビット体のみ (mode=1) または
+            //   全 6 体 (mode=2) を Exact 4-bit MXFP4 で実行し、KV 汚染を遮断する（生成トークン課税ゼロ）。
+            const auto pol_now = ktr4_controller().current_policy();
+            const int ep_mode = pol_now.exact_prefill_mode;
+            if (ep_mode > 0 && n_tokens_all >= 2u && n_outputs_all <= 1u) {
+                const int eff_ep = (ep_mode >= 2 && n_tokens_all > pol_now.exact_prefill_cap) ? 1 : ep_mode;
+                br.fn_set_verify(eff_ep);
+                ktr4_prefill_guard.br = &br;
+                ktr4_prefill_guard.active = true;
+                ktr4_did_exact_prefill = true;
+            } else {
+                br.fn_begin_step(static_cast<int>(n_tokens_all));
+            }
+        }
+    }"""
+    src = replace_once(src, old_dec_start, new_dec_start, "llama-context decode begin_step")
+
+    # 5. Margin-Lock + exposure + n-gram rollback-and-reverify right before return 0;
+    old_dec_end = """    // wait for the computation to finish (automatically done when obtaining the model output)
+    //synchronize();
+
+    return 0;
+}"""
+    new_dec_end = r"""    // wait for the computation to finish (automatically done when obtaining the model output)
+    //synchronize();
+
+    if (ktr4_did_exact_prefill) {
+        synchronize();
+        ktr4_bridge().fn_set_verify(0);
+        ktr4_prefill_guard.active = false;
+    }
+
+    if (ktr4_active_ctx && !ktr4_did_exact_prefill && logits.data != nullptr && n_outputs >= 1 &&
+        n_outputs <= static_cast<uint32_t>(kisn_ktr4::kMaxSpecBatchTokens)) {
+        auto& br = ktr4_bridge();
+        auto& ctrl = ktr4_controller();
+        if (br.ready()) {
+            synchronize();
+            const auto& out_ids_vec = balloc->get_out_ids();
+
+            // Case A: 単一出力トークン (純 AR デコード または プロンプト末尾 Prefill)
+            if (n_outputs == 1 && out_ids_vec.size() == 1) {
+                const int64_t i_out = out_ids_vec[0];
+                const int32_t ns = batch_inp.n_seq_id ? batch_inp.n_seq_id[i_out] : 1;
+                if (i_out == static_cast<int64_t>(batch_inp.n_tokens - 1) && ns == 1) {
+                    const llama_seq_id seq_id = (batch_inp.seq_id && batch_inp.seq_id[i_out])
+                        ? batch_inp.seq_id[i_out][0] : 0;
+                    const int32_t cur_tok = batch_inp.token[i_out];
+                    const int32_t prev2_tok = (i_out >= 1)
+                        ? batch_inp.token[i_out - 1]
+                        : ktr4_seq_history().get_and_update(seq_id, cur_tok);
+                    if (i_out >= 1) {
+                        (void) ktr4_seq_history().get_and_update(seq_id, cur_tok);
+                    }
+
+                    int32_t top1_ktr3 = kisn_ktr4::kInvalidTokenId;
+                    float margin_ktr3 = 0.0f;
+                    const bool margin_ok = kisn_ktr4::compute_top1_top2_margin(
+                        logits.data, static_cast<int32_t>(n_vocab), top1_ktr3, margin_ktr3);
+                    float exposure = 0.0f;
+                    int n_calls = 0, n_lowbit = 0, n_ov_hits = 0;
+                    br.fn_get_exposure(0, &exposure, &n_calls, &n_lowbit, &n_ov_hits);
+
+                    if (margin_ok && n_calls > 0) {
+                        const auto dec = ctrl.evaluate_step(margin_ktr3, exposure, prev2_tok, cur_tok);
+                        if (dec.should_verify) {
+                            const llama_pos last_pos = memory->seq_pos_max(seq_id);
+                            if (last_pos >= 0 && memory->seq_rm(seq_id, last_pos, -1)) {
+                                const auto t_v0 = std::chrono::steady_clock::now();
+                                const auto saved_output_ids    = output_ids;
+                                const auto saved_output_swaps  = output_swaps;
+                                const auto saved_n_outputs     = n_outputs;
+                                const auto saved_queued_tokens = n_queued_tokens;
+
+                                llama_token  tok1     = cur_tok;
+                                llama_pos    pos1     = last_pos;
+                                int32_t      n_sid1   = 1;
+                                llama_seq_id sid1_val = seq_id;
+                                llama_seq_id* sid1_p  = &sid1_val;
+                                int8_t       lg1      = 1;
+                                llama_batch  b1{};
+                                b1.n_tokens = 1;
+                                b1.token    = &tok1;
+                                b1.pos      = &pos1;
+                                b1.n_seq_id = &n_sid1;
+                                b1.seq_id   = &sid1_p;
+                                b1.logits   = &lg1;
+
+                                g_in_ktr4_verify = true;
+                                br.fn_set_verify(1);
+                                const int rc_v = this->decode(b1);
+                                if (rc_v == 0) {
+                                    synchronize();
+                                }
+                                br.fn_set_verify(0);
+                                g_in_ktr4_verify = false;
+
+                                output_ids      = saved_output_ids;
+                                output_swaps    = saved_output_swaps;
+                                n_outputs       = saved_n_outputs;
+                                n_queued_tokens = saved_queued_tokens;
+
+                                if (rc_v == 0) {
+                                    int32_t top1_exact = top1_ktr3;
+                                    float margin_exact = margin_ktr3;
+                                    kisn_ktr4::compute_top1_top2_margin(
+                                        logits.data, static_cast<int32_t>(n_vocab), top1_exact, margin_exact);
+                                    const double v_ms = std::chrono::duration<double, std::milli>(
+                                        std::chrono::steady_clock::now() - t_v0).count();
+                                    ctrl.record_verify_result(
+                                        prev2_tok, cur_tok, top1_ktr3, top1_exact,
+                                        margin_ktr3, exposure, dec.reason, v_ms);
+                                    br.maybe_log_profile(ctrl.stats().verified_steps, ctrl.config().log_every_tokens);
+                                }
+                            } else {
+                                ctrl.record_rollback_skipped();
+                            }
+                        }
+                    }
+                }
+            }
+            // Case B: DSpark 投機検証バッチ (2 <= n_outputs == n_tokens <= 8、単一シーケンス連続位置)
+            else if (n_outputs > 1 && static_cast<int32_t>(n_outputs) == batch_inp.n_tokens &&
+                     output_swaps.empty() && n_outputs <= cparams.n_rs_seq) {
+                bool single_seq_ok = true;
+                const llama_seq_id seq_id = (batch_inp.seq_id && batch_inp.seq_id[0]) ? batch_inp.seq_id[0][0] : 0;
+                for (int32_t k = 0; k < batch_inp.n_tokens; ++k) {
+                    const int32_t ns = batch_inp.n_seq_id ? batch_inp.n_seq_id[k] : 1;
+                    const llama_seq_id sk = (batch_inp.seq_id && batch_inp.seq_id[k]) ? batch_inp.seq_id[k][0] : 0;
+                    if (ns != 1 || sk != seq_id) { single_seq_ok = false; break; }
+                }
+                if (single_seq_ok) {
+                    int32_t top1_k[kisn_ktr4::kMaxSpecBatchTokens];
+                    float   marg_k[kisn_ktr4::kMaxSpecBatchTokens];
+                    float   exp_k[kisn_ktr4::kMaxSpecBatchTokens];
+                    kisn_ktr4::VerifyDecision dec_k[kisn_ktr4::kMaxSpecBatchTokens];
+                    int32_t k_first = -1;
+                    int32_t k_eval_end = 0;
+                    int32_t running_prev = ktr4_seq_history().get_and_update(seq_id, batch_inp.token[batch_inp.n_tokens - 1]);
+                    int32_t p2_k[kisn_ktr4::kMaxSpecBatchTokens];
+
+                    for (int32_t k = 0; k < batch_inp.n_tokens; ++k) {
+                        k_eval_end = k + 1;
+                        p2_k[k] = (k == 0) ? running_prev : batch_inp.token[k - 1];
+                        const float* lrow = logits.data + static_cast<size_t>(k) * static_cast<size_t>(n_vocab);
+                        const bool ok = kisn_ktr4::compute_top1_top2_margin(
+                            lrow, static_cast<int32_t>(n_vocab), top1_k[k], marg_k[k]);
+                        int nc = 0, nl = 0, nov = 0;
+                        br.fn_get_exposure(k, &exp_k[k], &nc, &nl, &nov);
+                        if (ok && nc > 0) {
+                            const bool dspark_agreed = (k + 1 < batch_inp.n_tokens) && (top1_k[k] == batch_inp.token[k + 1]);
+                            dec_k[k] = ctrl.evaluate_step(
+                                marg_k[k], exp_k[k], p2_k[k], batch_inp.token[k],
+                                /*dspark_high_conf_disagree=*/false, dspark_agreed);
+                            if (dec_k[k].should_verify && k_first < 0) {
+                                k_first = k;
+                            }
+                        }
+                        // 高確信度でドラフト次トークンが棄却済みなら、後続の死んだドラフト位置は検証しない！
+                        if (k_first < 0 && !dec_k[k].should_verify &&
+                            k + 1 < batch_inp.n_tokens && top1_k[k] != batch_inp.token[k + 1]) {
+                            break;
+                        }
+                    }
+
+                    if (k_first >= 0) {
+                        const int32_t n_sub = batch_inp.n_tokens - k_first;
+                        const llama_pos pos_max = memory->seq_pos_max(seq_id);
+                        const llama_pos first_pos = pos_max - (batch_inp.n_tokens - 1);
+                        const llama_pos rb_pos = first_pos + k_first;
+                        if (rb_pos >= 0 && memory->seq_rm(seq_id, rb_pos, -1)) {
+                            const auto t_v0 = std::chrono::steady_clock::now();
+                            const auto saved_output_ids    = output_ids;
+                            const auto saved_output_swaps  = output_swaps;
+                            const auto saved_n_outputs     = n_outputs;
+                            const auto saved_queued_tokens = n_queued_tokens;
+
+                            // k_first > 0 の場合、前半 k_first 個の高確信度ロジット行を退避する
+                            std::vector<float> prefix_logits;
+                            if (k_first > 0) {
+                                const size_t prefix_elems = static_cast<size_t>(k_first) * static_cast<size_t>(n_vocab);
+                                prefix_logits.assign(logits.data, logits.data + prefix_elems);
+                            }
+
+                            llama_token   toks[kisn_ktr4::kMaxSpecBatchTokens];
+                            llama_pos     poss[kisn_ktr4::kMaxSpecBatchTokens];
+                            int32_t       nsids[kisn_ktr4::kMaxSpecBatchTokens];
+                            llama_seq_id  sids_val[kisn_ktr4::kMaxSpecBatchTokens];
+                            llama_seq_id* sids_ptr[kisn_ktr4::kMaxSpecBatchTokens];
+                            int8_t        lgs[kisn_ktr4::kMaxSpecBatchTokens];
+                            for (int32_t j = 0; j < n_sub; ++j) {
+                                const int32_t k = k_first + j;
+                                toks[j]     = batch_inp.token[k];
+                                poss[j]     = first_pos + k;
+                                nsids[j]    = 1;
+                                sids_val[j] = seq_id;
+                                sids_ptr[j] = &sids_val[j];
+                                lgs[j]      = 1;
+                            }
+                            llama_batch brep{};
+                            brep.n_tokens = n_sub;
+                            brep.token    = toks;
+                            brep.pos      = poss;
+                            brep.n_seq_id = nsids;
+                            brep.seq_id   = sids_ptr;
+                            brep.logits   = lgs;
+
+                            g_in_ktr4_verify = true;
+                            br.fn_set_verify(1);
+                            const int rc_v = this->decode(brep);
+                            if (rc_v == 0) {
+                                synchronize();
+                            }
+                            br.fn_set_verify(0);
+                            g_in_ktr4_verify = false;
+
+                            output_ids      = saved_output_ids;
+                            output_swaps    = saved_output_swaps;
+                            n_outputs       = saved_n_outputs;
+                            n_queued_tokens = saved_queued_tokens;
+
+                            if (rc_v == 0) {
+                                // 再検証した n_sub 行を k_first 位置へ移動し、前半 k_first 行を復元する
+                                if (k_first > 0) {
+                                    const size_t sub_bytes = static_cast<size_t>(n_sub) * static_cast<size_t>(n_vocab) * sizeof(float);
+                                    const size_t pre_bytes = prefix_logits.size() * sizeof(float);
+                                    std::memmove(
+                                        logits.data + static_cast<size_t>(k_first) * static_cast<size_t>(n_vocab),
+                                        logits.data, sub_bytes);
+                                    std::memcpy(logits.data, prefix_logits.data(), pre_bytes);
+                                }
+                                const double v_ms = std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - t_v0).count();
+                                int n_trig = 0;
+                                for (int32_t k = k_first; k < k_eval_end; ++k) {
+                                    if (dec_k[k].should_verify) ++n_trig;
+                                }
+                                const double share_ms = v_ms / static_cast<double>(std::max(1, n_trig));
+                                for (int32_t k = k_first; k < k_eval_end; ++k) {
+                                    if (!dec_k[k].should_verify) continue;
+                                    int32_t top1_ex = top1_k[k];
+                                    float marg_ex = marg_k[k];
+                                    const float* lrow = logits.data + static_cast<size_t>(k) * static_cast<size_t>(n_vocab);
+                                    kisn_ktr4::compute_top1_top2_margin(
+                                        lrow, static_cast<int32_t>(n_vocab), top1_ex, marg_ex);
+                                    ctrl.record_verify_result(
+                                        p2_k[k], batch_inp.token[k], top1_k[k], top1_ex,
+                                        marg_k[k], exp_k[k], dec_k[k].reason, share_ms);
+                                }
+                                br.maybe_log_profile(ctrl.stats().verified_steps, ctrl.config().log_every_tokens);
+                            }
+                        } else {
+                            ctrl.record_rollback_skipped();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return 0;
+}"""
+    src = replace_once(src, old_dec_end, new_dec_end, "llama-context decode KTR4 post-hook")
+    return src
+
+
+def setup_isolated_out_dir(out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "src/runtime").mkdir(parents=True, exist_ok=True)
+    (out_dir / "src/cuda").mkdir(parents=True, exist_ok=True)
+    (out_dir / "obj").mkdir(parents=True, exist_ok=True)
+
+    # Symlink unchanged shared libs from KTR3 live (keeps Auto-Bypass v2, Vision mtmd, ggml base, perplexity)
+    keep_from_ktr3 = (
+        "libggml-base.so", "libggml-base.so.0", "libggml-base.so.0.24.0",
+        "libggml-cpu.so", "libggml-cpu.so.0", "libggml-cpu.so.0.24.0",
+        "libggml.so", "libggml.so.0", "libggml.so.0.24.0",
+        "libllama-cli-impl.so", "libllama-server-impl.so",
+        "libllama-common.so", "libllama-common.so.0", "libllama-common.so.0.4.1",
+        "libmtmd.so", "libmtmd.so.0", "libmtmd.so.0.4.1",
+        "llama-perplexity",
+    )
+    for name in keep_from_ktr3:
+        src_item = kKtr3LiveDir / name
+        if not (src_item.exists() or src_item.is_symlink()):
+            continue
+        dst = out_dir / name
+        if dst.exists() or dst.is_symlink():
+            dst.unlink()
+        dst.symlink_to(src_item.resolve())
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--work-dir", type=Path, default=kDefaultWorkDir)
+    ap.add_argument("--out-dir", type=Path, default=kDefaultOutDir)
+    args = ap.parse_args()
+
+    out_dir = args.out_dir
+    src_dir = out_dir / "src"
+    obj_dir = out_dir / "obj"
+    setup_isolated_out_dir(out_dir)
+
+    # 1. Gate-1 CPU unit self-test first!
+    run_gate1_cpu_selftest(args.work_dir, out_dir)
+
+    # 2. Stage isolated copies of headers & sources (zero modification to KTR3 / sealed trees)
+    shutil.copy2(args.work_dir / "kisn_ktr4_ecc.h", src_dir / "kisn_ktr4_ecc.h")
+    shutil.copy2(args.work_dir / "kimi_v7_rdma_proto.h", src_dir / "kimi_v7_rdma_proto.h")
+    shutil.copy2(args.work_dir / "kimi_v7_rdma_client.h", src_dir / "kimi_v7_rdma_client.h")
+    shutil.copy2(kKtr3UniversalDir / "cuda/kisn_trellis_v3_l10.cuh", src_dir / "cuda/kisn_trellis_v3_l10.cuh")
+    shutil.copy2(kKtr3UniversalDir / "cuda/kisn_universal_automaton.cuh", src_dir / "cuda/kisn_universal_automaton.cuh")
+
+    rt_patched = patch_trellis_v3_runtime(
+        (kKtr3UniversalDir / "runtime/kisn_trellis_v3_runtime.cuh").read_text(encoding="utf-8")
+    )
+    (src_dir / "runtime/kisn_trellis_v3_runtime.cuh").write_text(rt_patched, encoding="utf-8")
+
+    unit_patched = patch_unit_gpu_ktr4(
+        (kKtr3LiveDir / "src/unit-gpu-r822.cu").read_text(encoding="utf-8")
+    )
+    unit_src = src_dir / "unit-gpu-r822.cu"
+    unit_src.write_text(unit_patched, encoding="utf-8")
+
+    ctx_patched = patch_llama_context_ktr4(
+        (kSrcRoot / "src/llama-context.cpp").read_text(encoding="utf-8")
+    )
+    ctx_src = src_dir / "llama-context.cpp"
+    ctx_src.write_text(ctx_patched, encoding="utf-8")
+
+    # Preserve V6.6 R841 Engram zero-collision fix + V6.3 DSpark/mmap guards in libllama.so
+    for name in ("llama-graph.cpp", "llama-model.cpp", "deepseek41.cpp", "unity_1_cxx.cxx"):
+        v66_src = kV66Dir / "src" / name
+        if v66_src.exists():
+            shutil.copy2(v66_src, src_dir / name)
+
+    # Fix unity_1_cxx.cxx include path if it points to v66 src dir (still valid since v66 is read-only!)
+    compile_db = json.loads((kBuildRoot / "compile_commands.json").read_text(encoding="utf-8"))
+
+    # 3. Compile unit-gpu-r822.cu + libllama objects in parallel!
+    unit_obj = obj_dir / "unit-gpu-r822.cu.o"
+    base_unit_cmd = load_compile_cmd(compile_db, "/unit-gpu-r822.cu")
+    unit_cmd = rewrite_compile_cmd(
+        base_unit_cmd, unit_src, unit_obj, [src_dir, src_dir / "runtime", kSrcCudaDir]
+    )
+    unit_cmd.append("-DKIMI_V7_ENABLE_RDMA")
+
+    cxx_flags = [
+        "-DGGML_BACKEND_SHARED",
+        "-DGGML_SHARED",
+        "-DGGML_USE_CPU",
+        "-DGGML_USE_CUDA",
+        "-DLLAMA_BUILD",
+        "-DLLAMA_SHARED",
+        "-Dllama_EXPORTS",
+        f"-I{src_dir}",
+        f"-I{kSrcRoot / 'src'}",
+        f"-I{kSrcRoot / 'src/models'}",
+        f"-I{kBuildRoot / 'src'}",
+        f"-I{kSrcRoot / 'include'}",
+        f"-I{kSrcRoot / 'ggml/include'}",
+        "-O3",
+        "-DNDEBUG",
+        "-fPIC",
+        "-std=gnu++17",
+    ]
+    obj_ctx = obj_dir / "llama-context.cpp.o"
+    obj_graph = obj_dir / "llama-graph.cpp.o"
+    obj_model = obj_dir / "llama-model.cpp.o"
+    obj_unity1 = obj_dir / "unity_1_cxx.cxx.o"
+
+    jobs: list[tuple[str, list[str], Path]] = [
+        ("unit-gpu-r822.cu (KTR4 CUDA)", unit_cmd, kCudaBuildDir),
+        ("llama-context.cpp (KTR4 ECC)", ["/usr/bin/c++", *cxx_flags, "-c", str(ctx_src), "-o", str(obj_ctx)], out_dir),
+        ("llama-graph.cpp", ["/usr/bin/c++", *cxx_flags, "-c", str(src_dir / "llama-graph.cpp"), "-o", str(obj_graph)], out_dir),
+        ("llama-model.cpp", ["/usr/bin/c++", *cxx_flags, "-c", str(src_dir / "llama-model.cpp"), "-o", str(obj_model)], out_dir),
+        ("unity_1_cxx.cxx (R841 Engram)", ["/usr/bin/c++", *cxx_flags, "-c", str(src_dir / "unity_1_cxx.cxx"), "-o", str(obj_unity1)], out_dir),
+    ]
+
+    print(f"[BUILD] Compiling {len(jobs)} objects in parallel...", flush=True)
+    procs = [(name, subprocess.Popen(cmd, cwd=str(cwd))) for name, cmd, cwd in jobs]
+    for name, proc in procs:
+        rc = proc.wait()
+        if rc != 0:
+            raise RuntimeError(f"Compilation failed for {name} (rc={rc})")
+        print(f"  [OK] {name}", flush=True)
+
+    # 4. Link /tmp/ds41_ktr4_live/libggml-cuda.so.0
+    #    Reuse KTR3 live's ggml-cuda.cu.o (already has Trellis/automaton GPU logit hook) + our new unit-gpu-r822.cu.o
+    objects = shlex.split((kCudaBuildDir / "CMakeFiles/ggml-cuda.dir/objects1.rsp").read_text(encoding="utf-8"))
+    replacements = {
+        "CMakeFiles/ggml-cuda.dir/ggml-cuda.cu.o": str(kKtr3LiveDir / "ggml-cuda.cu.o"),
+        "CMakeFiles/ggml-cuda.dir/unit-gpu-r822.cu.o": str(unit_obj),
+    }
+    resolved_objects: list[str] = []
+    hits = 0
+    for obj in objects:
+        if obj in replacements:
+            resolved_objects.append(replacements[obj])
+            hits += 1
+        else:
+            resolved_objects.append(str(kCudaBuildDir / obj))
+    if hits != len(replacements):
+        raise RuntimeError(f"Expected {len(replacements)} CUDA obj replacements, got {hits}")
+
+    link_libs = shlex.split((kCudaBuildDir / "CMakeFiles/ggml-cuda.dir/linkLibs.rsp").read_text(encoding="utf-8"))
+    out_cuda = out_dir / "libggml-cuda.so.0"
+    cuda_link_cmd = [
+        "/usr/bin/g++",
+        "-fPIC",
+        "-shared",
+        "-Wl,-soname,libggml-cuda.so.0",
+        "-o",
+        str(out_cuda),
+        *resolved_objects,
+        *link_libs,
+        "-libverbs",
+        "-L/usr/local/cuda-13.0/targets/sbsa-linux/lib/stubs",
+        "-L/usr/local/cuda-13.0/targets/sbsa-linux/lib",
+    ]
+    print(f"[LINK] Linking {out_cuda}...", flush=True)
+    subprocess.run(cuda_link_cmd, cwd=str(kCudaBuildDir), check=True)
+    cuda_link = out_dir / "libggml-cuda.so"
+    if cuda_link.exists() or cuda_link.is_symlink():
+        cuda_link.unlink()
+    cuda_link.symlink_to("libggml-cuda.so.0")
+
+    # 5. Link /tmp/ds41_ktr4_live/libllama.so.0.4.1
+    link_txt = (kBuildRoot / "src/CMakeFiles/llama.dir/link.txt").read_text(encoding="utf-8").strip()
+    tokens = shlex.split(link_txt)
+    sealed_src_build = kBuildRoot / "src"
+    out_llama = out_dir / "libllama.so.0.4.1"
+
+    out_tokens: list[str] = []
+    skip_next = False
+    rep = {"ctx": False, "graph": False, "model": False, "unity1": False}
+    for tok in tokens:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok == "-o":
+            out_tokens.extend(["-o", str(out_llama)])
+            skip_next = True
+            continue
+        if tok == "CMakeFiles/llama.dir/llama-context.cpp.o":
+            out_tokens.append(str(obj_ctx))
+            rep["ctx"] = True
+            continue
+        if tok == "CMakeFiles/llama.dir/llama-graph.cpp.o":
+            out_tokens.append(str(obj_graph))
+            rep["graph"] = True
+            continue
+        if tok == "CMakeFiles/llama.dir/llama-model.cpp.o":
+            out_tokens.append(str(obj_model))
+            rep["model"] = True
+            continue
+        if tok == "CMakeFiles/llama.dir/Unity/unity_1_cxx.cxx.o":
+            out_tokens.append(str(obj_unity1))
+            rep["unity1"] = True
+            continue
+        if tok.startswith("CMakeFiles/"):
+            out_tokens.append(str(sealed_src_build / tok))
+            continue
+        if tok == "../bin/libggml-cuda.so.0.24.0":
+            out_tokens.append(str(out_cuda))
+            continue
+        if tok.startswith("../bin/"):
+            out_tokens.append(str(kBuildRoot / tok.replace("../", "", 1)))
+            continue
+        if tok.startswith("-Wl,-rpath,"):
+            out_tokens.append(f"-Wl,-rpath,{out_dir}:{kBuildRoot / 'bin'}")
+            continue
+        out_tokens.append(tok)
+
+    if not all(rep.values()):
+        raise RuntimeError(f"Missing libllama object replacement: {rep}")
+    out_tokens.append("-ldl")
+
+    if out_llama.exists() or out_llama.is_symlink():
+        out_llama.unlink()
+    print(f"[LINK] Linking {out_llama}...", flush=True)
+    subprocess.run(out_tokens, check=True)
+    for link_name, target_name in (("libllama.so.0", "libllama.so.0.4.1"), ("libllama.so", "libllama.so.0")):
+        lp = out_dir / link_name
+        if lp.exists() or lp.is_symlink():
+            lp.unlink()
+        lp.symlink_to(target_name)
+
+    # Verify exported KTR4 C symbols!
+    nm_out = subprocess.check_output(["nm", "-D", str(out_cuda)], text=True)
+    for sym in ("kisn_ktr4_begin_step_c", "kisn_ktr4_get_step_exposure_c", "kisn_ktr4_set_exact_verify_c", "kisn_ktr4_profile_c", "kisn_ktr4_update_gpu_policy_c"):
+        if sym not in nm_out:
+            raise RuntimeError(f"Missing exported symbol {sym} in {out_cuda}")
+
+    print(
+        f"[ALL DONE] KTR4 runtime built cleanly in {out_dir}\n"
+        f"  libggml-cuda.so.0 : {out_cuda.stat().st_size / (1024*1024):.1f} MiB (all KTR4 C symbols verified)\n"
+        f"  libllama.so.0.4.1 : {out_llama.stat().st_size / (1024*1024):.1f} MiB (with R841 Engram + KTR4 Margin-Lock)",
+        flush=True,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
