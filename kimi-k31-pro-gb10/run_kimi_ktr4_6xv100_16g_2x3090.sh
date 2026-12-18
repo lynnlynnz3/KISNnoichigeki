@@ -16,10 +16,13 @@
 #   - マルチ GPU パイプライン Spine C++ 93 層シングルループ (`ENABLE_C_LOOP=1`, `pipeline_3gpu`)
 #     + GPU オンライン Softmax GQA ドラフター (`KIMI_V7_DSPARK_GPU_ATTN=1`, 9.5–15.4x 高速化)
 #     + オートマトン動的 Direct-AR 切替 (`KTR4_AUTO_AR_TAU_THRESH=2.6`, 自由日本語で T=1 切替):
-#     * 高速＋フル k=16 既定 (hard_prose=0.08, hard_strict=0.45, probe=48, prewarm=8,531):
-#       100.0% HBM2 命中・Prefix Cache 2.59s・5.09 / 5.18 tok/s (E2E 19.5–20.7s, 自然 EOS 完結)
-#     * 厳格高品質フル k=16 (KTR4_MARGIN_HARD_PROSE=0.15 KTR4_MARGIN_SOFT=0.35 KTR4_AUTO_AR_PROBE_INTERVAL=24):
-#       3.98 / 4.30 tok/s (E2E 18.8–28.4s, 全 4 ターン誤記ゼロ)
+#     * 重要 (`PREFILL_MAX_COLD=4` 既定): 0 固定だとスナップショット外の英・数・科学・コードで
+#       プリフィル KV が崩壊する (`15Q: 3/15`) 一方、20 は長文チャンクで NVMe が詰まるため 4 が均衡点
+#       (`15Q 非コード 10/11 [90.9%]`, `GSM8K 7/10`, `B1 敬語 PASS`, `B3 Python 7/7 exec PASS`)。
+#     * 汎用既定 (フル k=16, PREFILL_MAX_COLD=4, hard_prose=0.15, hard_strict=0.45, soft=0.35, probe=48):
+#       100.0% HBM2 命中・一般対話 4.0–6.0 tok/s・規則算数/コード最大 16.2 tok/s
+#     * 母娘チャット特化高速 (PREFILL_MAX_COLD=0 KTR4_MARGIN_HARD_PROSE=0.08 KTR4_MARGIN_SOFT=0.20):
+#       5.09 / 5.18 tok/s (E2E 19.5–20.7s, 4 ターン 54s; ※他ドメイン用途では PREFILL_MAX_COLD>=4 必須)
 #     * 最大速度 (NOZO_ACTIVE_K=8 PROSE_ACTIVE_K=8 PROSE_POOL_CAP=16 CROSSWORD_MARGIN=0.25 KTR4_VERIFY_MAX_COLD=0):
 #       5.66 tok/s (160 tok) / 7.20 tok/s (90 tok A/B)
 # ============================================================================
@@ -46,10 +49,11 @@ export NOZO_CACHE_BIAS="${NOZO_CACHE_BIAS:-0.08}"
 export PROSE_POOL_CAP="${PROSE_POOL_CAP:-0}"
 export CROSSWORD_MARGIN="${CROSSWORD_MARGIN:-0.0}"
 export CROSSWORD_MIN_PROB_RATIO="${CROSSWORD_MIN_PROB_RATIO:-0.0}"
-export PREFILL_MAX_COLD="${PREFILL_MAX_COLD:-0}"
-export KTR4_MARGIN_HARD_PROSE="${KTR4_MARGIN_HARD_PROSE:-0.08}"
+# プリフィル時のコールド読込上限/チャンク (0 は母娘チャット専用; 汎用精度には 4 必須: 3/15 -> 10/11 非コード回復)
+export PREFILL_MAX_COLD="${PREFILL_MAX_COLD:-4}"
+export KTR4_MARGIN_HARD_PROSE="${KTR4_MARGIN_HARD_PROSE:-0.15}"
 export KTR4_MARGIN_HARD_STRICT="${KTR4_MARGIN_HARD_STRICT:-0.45}"
-export KTR4_MARGIN_SOFT="${KTR4_MARGIN_SOFT:-0.20}"
+export KTR4_MARGIN_SOFT="${KTR4_MARGIN_SOFT:-0.35}"
 export KTR4_EXPOSURE_THRESH="${KTR4_EXPOSURE_THRESH:-0.55}"
 export KTR4_VERIFY_MAX_COLD="${KTR4_VERIFY_MAX_COLD:-1}"
 # GPU GQA ドラフター (9.5–15.4x 高速化) + オートマトン動的 Direct-AR 切替 (自由日本語会話で ~6+ tok/s)

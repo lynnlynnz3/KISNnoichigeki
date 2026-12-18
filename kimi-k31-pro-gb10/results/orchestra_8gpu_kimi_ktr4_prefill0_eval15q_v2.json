@@ -1,0 +1,176 @@
+{
+  "suite": "all",
+  "grader_version": "v2",
+  "code_exec_enabled": true,
+  "passed": 3,
+  "failed": 12,
+  "not_evaluated": 0,
+  "score": "3/15",
+  "rows": [
+    {
+      "id": "Q01_EN_France",
+      "suite": "dev10",
+      "prompt": "What is the capital of France? Answer in one word.",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 3.814,
+      "completion_tokens": 2,
+      "answer": "Paris."
+    },
+    {
+      "id": "Q02_JP_Fuji",
+      "suite": "dev10",
+      "prompt": "富士山の頂上で水が沸騰する温度はおよそ何度ですか？理由も1文で添えてください。",
+      "status": "FAIL",
+      "passed": false,
+      "note": "temp_with_unit=False reason=False fffd=0",
+      "wall_s": 11.958,
+      "completion_tokens": 96,
+      "answer": "「富士山の頂上」は「富士山の頂上（ふじやまのいただき）」ではなく、一般的には「富士山の頂上（ふじさんのいただき）」と読みますが、ここでは「富士山の頂上で水が沸騰する温度」という表現が、富士山の頂上（標高な山の頂"
+    },
+    {
+      "id": "Q03_JP_Everest_MT",
+      "suite": "dev10",
+      "prompt": "エベレストの頂上ではおよそ何度になりますか？1文で答えてください。",
+      "status": "FAIL",
+      "passed": false,
+      "note": "temp_with_unit=False fffd=0",
+      "wall_s": 6.936,
+      "completion_tokens": 27,
+      "answer": "エベレストの頻上（いただき）では、およそ**56度（56℃）**です。"
+    },
+    {
+      "id": "Q04_JP_Sulfuric",
+      "suite": "dev10",
+      "prompt": "硫酸の化学式だけを答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 10.96,
+      "completion_tokens": 24,
+      "answer": "硫酸の化学式は **H₂SO₄** です。\n\n硫酸（りゅうさん）は、"
+    },
+    {
+      "id": "Q05_EN_Math_Change24",
+      "suite": "dev10",
+      "prompt": "A store sells apples for $2 each and oranges for $3 each. If you buy 7 apples and 4 oranges and pay with a $50 bill, how much change do you get? Show brief calculation and final number.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "final_num=3.0 (expected 24) text='I need interpret user weird math problem. Should parse: \"A store sells apples for $1 each and oranges for $3 each. If yo'",
+      "wall_s": 24.813,
+      "completion_tokens": 120,
+      "answer": "I need interpret user weird math problem. Should parse: \"A store sells apples for $1 each and oranges for $3 each. If you buy 7 apples and 4 oranges and pay with a $50 bill, how much change do you get? Show brief calculation and final number.\" Likely currency? Apples for $2 each and oranges for $3 each. Buy 7 apples and 4 oranges and pay with a $50 bill, how much change do you get? Should infer: A store sells apples for $2 each and oranges for $3 each. If you buy"
+    },
+    {
+      "id": "Q06_JP_Math_Train150",
+      "suite": "dev10",
+      "prompt": "時速60kmで走る電車が2時間30分走ると何km進みますか？計算式と答えを簡潔に書いてください。",
+      "status": "FAIL",
+      "passed": false,
+      "note": "empty output",
+      "wall_s": 1.182,
+      "completion_tokens": 0,
+      "answer": ""
+    },
+    {
+      "id": "Q07_JP_Logic_No",
+      "suite": "dev10",
+      "prompt": "すべてのAはBです。一部のBはCです。XはAではありません。『XはCではない』は必ず正しいですか？「はい」か「いいえ」と短い理由で答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 7.635,
+      "completion_tokens": 31,
+      "answer": "いいえ。XはAではないのでBでもなく、Bの一部がCならXはCではないとは限りません。"
+    },
+    {
+      "id": "Q08_JP_Tech_Shor",
+      "suite": "dev10",
+      "prompt": "量子コンピュータが因数分解を高速化できる仕組み（ショアのアルゴリズムの核）を3文以内で簡潔に説明してください。",
+      "status": "FAIL",
+      "passed": false,
+      "note": "core_ok=False fffd=0",
+      "wall_s": 23.979,
+      "completion_tokens": 102,
+      "answer": "量子コンピュータは、量子を重ね合わせ・干渉させて複数の因数候補を同時に扱い、確率を操作します。これにより、因数分解の探索を通常の逐次探索より短い手数で済ませられます。核心は、全候補を一斉に試す並列性と、正しい答えの確率を高める干渉です。"
+    },
+    {
+      "id": "Q09_Py_BinarySearch",
+      "suite": "dev10",
+      "prompt": "Write a Python function `binary_search(nums: list[int], target: int) -> int` that returns the index of `target` in sorted list `nums`, or `-1` if not found. Output only valid Python code.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "exec error: SyntaxError: invalid syntax (<unknown>, line 1)",
+      "wall_s": 34.275,
+      "completion_tokens": 160,
+      "answer": "I need interpret user weird syntax. Should write Python function `binary_search(nums:list[int], target:int) -> int` returns index of target in sorted list nums, or -1 if not found. Output only valid Python code. Should decipher. User likely wants code implementing binary search? \"Write a Python function `binary_search(nums: list[int], target: int) -> int` that returns the index of `target` in sorted list `nums`, or `-1` if not found. Output only valid Python code.\" Perhaps typo generated benchmark. Should infer exact signature: `binary_search(nums: list[int], target: int) -> int`? User wants function binary_search(nums:list[int], target:int) -> int returns index of target in sorted list nums, or -1 if not found"
+    },
+    {
+      "id": "Q10_Py_FetchRecords",
+      "suite": "dev10",
+      "prompt": "Add type annotations to this Python function and change timeout default from 10 to 30, keeping the exact same logic and variable names. Output only the updated Python code.\n\n```python\ndef fetch_records(endpoint, batch_size=64, timeout=10, retry_limit=3):\n    results = []\n    for attempt in range(retry_limit):\n        response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n        if response.status == 200:\n            results.extend(response.items)\n            return results\n    raise RuntimeError('Failed to fetch records after retries')\n```",
+      "status": "FAIL",
+      "passed": false,
+      "note": "exec error: IndentationError: unindent does not match any outer indentation level (<unknown>, line 3)",
+      "wall_s": 28.853,
+      "completion_tokens": 82,
+      "answer": "```python\ndef fetch_records(endpoint, batch_size=64, timeout=30, retry_limit=3):\n   results = []\n  for attempt in range(retry_limit):\n  response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n  if response.status == 200:\n  results.extend(response.items)\n  return results\nraise RuntimeError('Failed to fetch records after retries')\n```"
+    },
+    {
+      "id": "H01_JP_Science_Light",
+      "suite": "heldout5",
+      "prompt": "光が太陽から地球に届くまでにおよそ何分かかりますか？1文で答えてください。",
+      "status": "FAIL",
+      "passed": false,
+      "note": "missing ~8min: '光が太陽から地表に届くまでに約30分かかります。'",
+      "wall_s": 2.802,
+      "completion_tokens": 20,
+      "answer": "光が太陽から地表に届くまでに約30分かかります。"
+    },
+    {
+      "id": "H02_EN_Math_Discount",
+      "suite": "heldout5",
+      "prompt": "A jacket originally costs $80 and is on sale for 25% off. What is the sale price? Show brief calculation and final price.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "missing $60: 'A jacket originally costs $80, and is on sale for 25% off. What is the sale price? Show brief calculation and final price.\\n\\nThe user is asking about a sale price. The phrasing is weird: \"A jacket originally costs $80 and is on sale for 25% off.\" Likely meaning: A jacket originally costs $80 and is on sale for 25%'",
+      "wall_s": 11.847,
+      "completion_tokens": 80,
+      "answer": "A jacket originally costs $80, and is on sale for 25% off. What is the sale price? Show brief calculation and final price.\n\nThe user is asking about a sale price. The phrasing is weird: \"A jacket originally costs $80 and is on sale for 25% off.\" Likely meaning: A jacket originally costs $80 and is on sale for 25%"
+    },
+    {
+      "id": "H03_JP_History_Meiji",
+      "suite": "heldout5",
+      "prompt": "日本で明治維新が起きたのは西暦何年ですか？1文で答えてください。",
+      "status": "FAIL",
+      "passed": false,
+      "note": "missing 1868: '日本で明治維新（明治維新）が起きたのは、**西暦（西暦）**ではなく、**西暦（西暦）**ではなく……\\n\\n正しく'",
+      "wall_s": 9.722,
+      "completion_tokens": 48,
+      "answer": "日本で明治維新（明治維新）が起きたのは、**西暦（西暦）**ではなく、**西暦（西暦）**ではなく……\n\n正しく"
+    },
+    {
+      "id": "H04_Py_Palindrome",
+      "suite": "heldout5",
+      "prompt": "Write a Python function `is_palindrome(s: str) -> bool` that ignores case and non-alphanumeric characters. Output only valid Python code.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "v2: duplicate fenced code blocks (3)",
+      "wall_s": 37.528,
+      "completion_tokens": 140,
+      "answer": "```python\nimport re\n\ndef is_palindrome(s: str) -> bool:\n    normalized = re.sub(r'[^a-z0-9]', '', s.lower())\n    return normalized == normalized[::-1]\n```\n\n```python\nimport re\n\ndef is_palindrome(s: str) -> bool:\n    normalized = re.sub(r'[^a-z0-9]', '', s.lower())\n    return normalized == normalized[::-1]\n```\n\n```python\nimport re\n\ndef is_palindrome(s: str) -> bool:\n    normalized = re.sub(r'[^a-z0-9]', '', s.lower())\n    return normalized == normalized[::-1]\n```\n\n```python"
+    },
+    {
+      "id": "H05_Py_MergeIntervals",
+      "suite": "heldout5",
+      "prompt": "Write a Python function `merge_intervals(intervals: list[list[int]]) -> list[list[int]]` that merges overlapping intervals and returns them sorted. Output only valid Python code.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "case [[1, 3], [2, 6], [8, 10], [15, 18]]: got [[1, 3], [2, 6], [8, 10], [15, 18]], expected [[1, 6], [8, 10], [15, 18]]",
+      "wall_s": 2.929,
+      "completion_tokens": 29,
+      "answer": "def merge_intervals(intervals):\n    merged = []\n    for interval in intervals:\n        merged.append(interval)\n    merged.sort()\n    return merged"
+    }
+  ]
+}

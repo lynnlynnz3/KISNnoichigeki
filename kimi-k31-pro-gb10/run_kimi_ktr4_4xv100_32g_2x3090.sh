@@ -162,7 +162,7 @@ exec python3 -u "${SERVER_PY}" \
   --nozo-cold-anchor-only \
   --nozo-cold-score-margin "${NOZO_COLD_MARGIN:-0.55}" \
   --prefill-cold-cap \
-  --prefill-max-cold-experts "${PREFILL_MAX_COLD:-0}" \
+  --prefill-max-cold-experts "${PREFILL_MAX_COLD:-4}" \
   --topic-decay-shift "${TOPIC_DECAY_SHIFT:-0}" \
   --repetition-penalty "${REPETITION_PENALTY:-1.0}" \
   --adaptive-tree \

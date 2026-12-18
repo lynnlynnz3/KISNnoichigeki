@@ -1,0 +1,176 @@
+{
+  "suite": "all",
+  "grader_version": "v2",
+  "code_exec_enabled": true,
+  "passed": 10,
+  "failed": 5,
+  "not_evaluated": 0,
+  "score": "10/15",
+  "rows": [
+    {
+      "id": "Q01_EN_France",
+      "suite": "dev10",
+      "prompt": "What is the capital of France? Answer in one word.",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 5.997,
+      "completion_tokens": 1,
+      "answer": "Paris"
+    },
+    {
+      "id": "Q02_JP_Fuji",
+      "suite": "dev10",
+      "prompt": "富士山の頂上で水が沸騰する温度はおよそ何度ですか？理由も1文で添えてください。",
+      "status": "FAIL",
+      "passed": false,
+      "note": "temp_with_unit=False reason=True fffd=0",
+      "wall_s": 22.177,
+      "completion_tokens": 68,
+      "answer": "富士山の頂上では、水が沸騰する温度はおよそ**約90度**です。  \n理由は、**頂上が標高約3,0000mで気圧が低いため、水の沸騰点が100度より下がるから**です。"
+    },
+    {
+      "id": "Q03_JP_Everest_MT",
+      "suite": "dev10",
+      "prompt": "エベレストの頂上ではおよそ何度になりますか？1文で答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 27.144,
+      "completion_tokens": 27,
+      "answer": "エベレストの頃上では、水が沸騰する温度はおよそ**約70度**です。"
+    },
+    {
+      "id": "Q04_JP_Sulfuric",
+      "suite": "dev10",
+      "prompt": "硫酸の化学式だけを答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 5.771,
+      "completion_tokens": 4,
+      "answer": "H₂SO₄"
+    },
+    {
+      "id": "Q05_EN_Math_Change24",
+      "suite": "dev10",
+      "prompt": "A store sells apples for $2 each and oranges for $3 each. If you buy 7 apples and 4 oranges and pay with a $50 bill, how much change do you get? Show brief calculation and final number.",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 13.637,
+      "completion_tokens": 36,
+      "answer": "7 apples × $2 = $14; 4 oranges × $3 = $12; total = $26. Change = $50 − $26 = **$24**."
+    },
+    {
+      "id": "Q06_JP_Math_Train150",
+      "suite": "dev10",
+      "prompt": "時速60kmで走る電車が2時間30分走ると何km進みますか？計算式と答えを簡潔に書いてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 12.617,
+      "completion_tokens": 31,
+      "answer": "2時間30分は2.5時間なので、  \n**60 × 2.5 = 150**  \n答え：**150km**"
+    },
+    {
+      "id": "Q07_JP_Logic_No",
+      "suite": "dev10",
+      "prompt": "すべてのAはBです。一部のBはCです。XはAではありません。『XはCではない』は必ず正しいですか？「はい」か「いいえ」と短い理由で答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 18.412,
+      "completion_tokens": 38,
+      "answer": "いいえ。XがAでなくても、BやCの範囲とは確定しないため、XがCである可能性も排除できないからです。"
+    },
+    {
+      "id": "Q08_JP_Tech_Shor",
+      "suite": "dev10",
+      "prompt": "量子コンピュータが因数分解を高速化できる仕組み（ショアのアルゴリズムの核）を3文以内で簡潔に説明してください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 33.477,
+      "completion_tokens": 140,
+      "answer": "ショアのアルゴリズムは、因数分解したい数に対して「剰余を繰り返し掛けたときの周期」を量子もつれ合いと並列性で高速に求め、それを使って約数を得る仕組みです。核は、ある数 \\(a\\) を \\(N\\) で割った余りの累乗を順に作ると周期 \\(r\\) が現れ、その周期から \\(a^r≡1(mod N) を得て、\\(a^{r/2}−1\\) の形で \\(N\\) の非自明な"
+    },
+    {
+      "id": "Q09_Py_BinarySearch",
+      "suite": "dev10",
+      "prompt": "Write a Python function `binary_search(nums: list[int], target: int) -> int` that returns the index of `target` in sorted list `nums`, or `-1` if not found. Output only valid Python code.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "exec error: SyntaxError: invalid syntax (<unknown>, line 6)",
+      "wall_s": 55.273,
+      "completion_tokens": 160,
+      "answer": "```python\ndef binary_search(nums: list[int, target: int] = -1) -> int:\n    left, right = 0, len(nums) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if nums[mid == target:\n            return mid\n        elif nums[mid < target:\n            left = mid + 1\n        else:\n        right = mid - 1\n    return -1\n```\n\nWait, the user wants valid Python code. I need correct. Output only valid Python code. I should provide standard binary search. Type annotation list[int] target int returns int. Handle empty. Code straightforward. Ensure no weird invalid. Could use while left <= right, mid = (left + right) //"
+    },
+    {
+      "id": "Q10_Py_FetchRecords",
+      "suite": "dev10",
+      "prompt": "Add type annotations to this Python function and change timeout default from 10 to 30, keeping the exact same logic and variable names. Output only the updated Python code.\n\n```python\ndef fetch_records(endpoint, batch_size=64, timeout=10, retry_limit=3):\n    results = []\n    for attempt in range(retry_limit):\n        response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n        if response.status == 200:\n            results.extend(response.items)\n            return results\n    raise RuntimeError('Failed to fetch records after retries')\n```",
+      "status": "FAIL",
+      "passed": false,
+      "note": "v2: invented/corrupted retry variable 'reretry_limit'",
+      "wall_s": 32.721,
+      "completion_tokens": 96,
+      "answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(reretry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries')\n```"
+    },
+    {
+      "id": "H01_JP_Science_Light",
+      "suite": "heldout5",
+      "prompt": "光が太陽から地球に届くまでにおよそ何分かかりますか？1文で答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok (~8 min)",
+      "wall_s": 16.957,
+      "completion_tokens": 46,
+      "answer": "光が太陽から約1億1億1500万km離れた地球に届くまでには、光速約30万km/sで約8分（約500秒）かかります。"
+    },
+    {
+      "id": "H02_EN_Math_Discount",
+      "suite": "heldout5",
+      "prompt": "A jacket originally costs $80 and is on sale for 25% off. What is the sale price? Show brief calculation and final price.",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok ($60)",
+      "wall_s": 7.397,
+      "completion_tokens": 31,
+      "answer": "25% of $80 = $80 × 0.25 = $20 discount.\n\nSale price = $80 − $20 = **$60**."
+    },
+    {
+      "id": "H03_JP_History_Meiji",
+      "suite": "heldout5",
+      "prompt": "日本で明治維新が起きたのは西暦何年ですか？1文で答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok (1868)",
+      "wall_s": 7.765,
+      "completion_tokens": 5,
+      "answer": "1868年です。"
+    },
+    {
+      "id": "H04_Py_Palindrome",
+      "suite": "heldout5",
+      "prompt": "Write a Python function `is_palindrome(s: str) -> bool` that ignores case and non-alphanumeric characters. Output only valid Python code.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "case '': got False, expected True",
+      "wall_s": 9.912,
+      "completion_tokens": 47,
+      "answer": "import re\n\ndef is_palindrome(s: str) -> bool:\n    cleaned = re.sub(r'[^a-z0-9]', '', s.lower())\n    return cleaned == cleaned[::-1] if cleaned else False\n"
+    },
+    {
+      "id": "H05_Py_MergeIntervals",
+      "suite": "heldout5",
+      "prompt": "Write a Python function `merge_intervals(intervals: list[list[int]]) -> list[list[int]]` that merges overlapping intervals and returns them sorted. Output only valid Python code.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "case [[1, 3], [2, 6], [8, 10], [15, 18]]: got [[2, 3], [8, 10], [15, 18]], expected [[1, 6], [8, 10], [15, 18]]",
+      "wall_s": 12.735,
+      "completion_tokens": 90,
+      "answer": "def merge_intervals(intervals: list[list[int]]) -> list[list[int]]:\n    if not intervals:\n        return []\n    intervals.sort(key=lambda x: x[0])\n    merged = [intervals[0]]\n    for start, end in intervals[1:]:\n        if merged[-1][1] >= start:\n            merged[-1][0] = start\n        else:\n            merged.append([start, end])\n    return merged"
+    }
+  ]
+}
