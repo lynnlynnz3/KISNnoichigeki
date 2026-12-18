@@ -1,0 +1,16 @@
+0.01.810.785 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.15.004.622 I cmn          init: llama threadpool init, n_threads = 4
+R841 engram[0]: type=q2_K key_len=256 n_rows=384006168 row_bytes=84 cache=84.0 MB (524288 sets x 2) mode=O_DIRECT+io_uring
+R841 engram[1]: type=q2_K key_len=256 n_rows=384016682 row_bytes=84 cache=84.0 MB (524288 sets x 2) mode=O_DIRECT+io_uring
+[KISN_TRELLIS_V3] Enabled KTR2/KTR3 unified runtime | dir=/home/lynn/ds41_1214_ktr3_97g | cache_gb=98.00 | ep=0 | automaton=0 | bus_prio=0 (p1_min_hits=2) | grouped_batch=1
+1.37.882.552 I 
+1.37.883.951 I system_info: n_threads = 4 (n_threads_batch = 16) / 20 | CUDA : ARCHS = 1210 | BLACKWELL_NATIVE_FP4 = 1 | CPU : NEON = 1 | ARM_FMA = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+1.37.884.030 I perplexity: tokenizing the input ..
+1.38.286.145 I perplexity: tokenization took 402.108 ms
+1.38.286.196 I perplexity: calculating perplexity over 5 chunks, n_ctx=512, batch_size=512, n_seq=1
+1.43.502.866 I perplexity: 5.22 seconds per pass - ETA 0.43 minutes
+[1]11.6334,[2]11.9842,[3]12.5352,R841 engram[0]: byte-exact verification PASSED (5 calls, overflow_rows=2)
+R841 engram[1]: byte-exact verification PASSED (5 calls, overflow_rows=3)
+[4]13.6390,[5]13.7658,
+2.00.199.370 I Final estimate: PPL = 13.7658 +/- 0.99737
+

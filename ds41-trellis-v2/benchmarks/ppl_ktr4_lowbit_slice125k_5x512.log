@@ -1,0 +1,51 @@
+0.01.740.024 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.16.582.630 I cmn          init: llama threadpool init, n_threads = 4
+R841 engram[0]: type=q2_K key_len=256 n_rows=384006168 row_bytes=84 cache=336.0 MB (2097152 sets x 2) mode=O_DIRECT+io_uring
+R841 engram[1]: type=q2_K key_len=256 n_rows=384016682 row_bytes=84 cache=336.0 MB (2097152 sets x 2) mode=O_DIRECT+io_uring
+[KISN_TRELLIS_V3] Enabled KTR2/KTR3 unified runtime | dir=/home/lynn/ds41_1214_ktr3_97g | cache_gb=98.00 | ep=0 | automaton=0 | bus_prio=0 (p1_min_hits=2) | grouped_batch=0
+[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=0 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=0(cap=128) | margin_hard=0.45 margin_soft=0.95 exp=0.48
+[KISN_V6] Enabled Exact-MXFP4 Hot-Expert CLOCK-LRU: 199 slots (3.50 GiB, 18.00 MiB/exp, discrete=0)
+[KISN_V6] INSTANT BOOT 0.010s | MoE=40 layers (L00..L39) E=384 FF=2304 D=5120 | discrete=0 | pool20=10 (0.09 GiB, 9.49 MiB/exp) pool15=0 (0.00 GiB) | bg_warmup=0
+[KTR4_ECC] steps=1 verified=1 (100.0%) flips_repaired=0 ngram_hits=0 ngram_keys=0 avg_verify=205.2ms avg_exp=0.546 skip_rb=0
+[KTR4_PROF] layers=40 exps=32 hit=0 miss=32 (hit=0.0%) io_ms=122.2 ids_sync_ms=39.3
+1.35.831.777 I 
+1.35.831.864 I system_info: n_threads = 4 (n_threads_batch = 16) / 20 | CUDA : ARCHS = 1210 | BLACKWELL_NATIVE_FP4 = 1 | CPU : NEON = 1 | ARM_FMA = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+1.35.831.868 I perplexity: tokenizing the input ..
+1.36.223.215 I perplexity: tokenization took 391.34 ms
+1.36.223.270 I perplexity: calculating perplexity over 5 chunks, n_ctx=512, batch_size=1, n_seq=1
+R841 engram[0]: calls=400 rows=9600 miss=7488 (hit=0.220) avg=0.720 ms/call total=0.29 s
+R841 engram[1]: calls=400 rows=9600 miss=7488 (hit=0.220) avg=0.587 ms/call total=0.23 s
+[KTR4_ECC] steps=162 verified=64 (39.5%) flips_repaired=31 ngram_hits=9 ngram_keys=26 avg_verify=172.4ms avg_exp=0.573 skip_rb=0
+[KTR4_PROF] layers=2560 exps=5645 hit=3914 miss=1731 (hit=69.3%) io_ms=6396.8 ids_sync_ms=3364.8
+2.19.271.798 I perplexity: 43.05 seconds per pass - ETA 3.58 minutes
+[1]8.6645,R841 engram[0]: calls=800 rows=19200 miss=14136 (hit=0.264) avg=0.535 ms/call total=0.43 s
+R841 engram[1]: calls=800 rows=19200 miss=14136 (hit=0.264) avg=0.427 ms/call total=0.34 s
+[KTR4_ECC] steps=294 verified=128 (43.5%) flips_repaired=58 ngram_hits=16 ngram_keys=51 avg_verify=168.3ms avg_exp=0.576 skip_rb=0
+[KTR4_PROF] layers=5120 exps=11516 hit=7993 miss=3523 (hit=69.4%) io_ms=12274.2 ids_sync_ms=6752.1
+[KTR4_ECC] steps=416 verified=192 (46.2%) flips_repaired=96 ngram_hits=23 ngram_keys=85 avg_verify=171.4ms avg_exp=0.576 skip_rb=0
+[KTR4_PROF] layers=7680 exps=17508 hit=11894 miss=5614 (hit=67.9%) io_ms=19074.6 ids_sync_ms=10093.1
+R841 engram[0]: calls=1200 rows=28800 miss=19744 (hit=0.314) avg=0.464 ms/call total=0.56 s
+R841 engram[1]: calls=1200 rows=28800 miss=19744 (hit=0.314) avg=0.366 ms/call total=0.44 s
+[2]8.3267,R841 engram[0]: calls=1600 rows=38400 miss=26128 (hit=0.320) avg=0.437 ms/call total=0.70 s
+R841 engram[1]: calls=1600 rows=38400 miss=26128 (hit=0.320) avg=0.341 ms/call total=0.55 s
+[KTR4_ECC] steps=593 verified=256 (43.2%) flips_repaired=130 ngram_hits=48 ngram_keys=112 avg_verify=166.6ms avg_exp=0.575 skip_rb=0
+[KTR4_PROF] layers=10240 exps=23505 hit=16413 miss=7092 (hit=69.8%) io_ms=24061.6 ids_sync_ms=13619.5
+[KTR4_ECC] steps=729 verified=320 (43.9%) flips_repaired=160 ngram_hits=62 ngram_keys=137 avg_verify=165.4ms avg_exp=0.575 skip_rb=0
+[KTR4_PROF] layers=12800 exps=29455 hit=20627 miss=8828 (hit=70.0%) io_ms=29691.4 ids_sync_ms=17044.8
+[3]8.7320,R841 engram[0]: calls=2000 rows=48000 miss=32062 (hit=0.332) avg=0.414 ms/call total=0.83 s
+R841 engram[1]: calls=2000 rows=48000 miss=32064 (hit=0.332) avg=0.321 ms/call total=0.64 s
+[KTR4_ECC] steps=840 verified=384 (45.7%) flips_repaired=186 ngram_hits=77 ngram_keys=156 avg_verify=167.0ms avg_exp=0.576 skip_rb=0
+[KTR4_PROF] layers=15360 exps=35317 hit=24528 miss=10789 (hit=69.5%) io_ms=36281.2 ids_sync_ms=20385.4
+R841 engram[0]: calls=2400 rows=57600 miss=38286 (hit=0.335) avg=0.397 ms/call total=0.95 s
+R841 engram[1]: calls=2400 rows=57600 miss=38288 (hit=0.335) avg=0.307 ms/call total=0.74 s
+[KTR4_ECC] steps=981 verified=448 (45.7%) flips_repaired=209 ngram_hits=93 ngram_keys=174 avg_verify=166.7ms avg_exp=0.574 skip_rb=0
+[KTR4_PROF] layers=17920 exps=41140 hit=28520 miss=12620 (hit=69.3%) io_ms=42127.9 ids_sync_ms=23755.6
+[4]9.5100,R841 engram[0]: calls=2800 rows=67200 miss=45301 (hit=0.326) avg=0.393 ms/call total=1.10 s
+R841 engram[1]: calls=2800 rows=67200 miss=45304 (hit=0.326) avg=0.302 ms/call total=0.85 s
+[KTR4_ECC] steps=1142 verified=512 (44.8%) flips_repaired=239 ngram_hits=107 ngram_keys=198 avg_verify=168.5ms avg_exp=0.573 skip_rb=0
+[KTR4_PROF] layers=20480 exps=47068 hit=32361 miss=14707 (hit=68.8%) io_ms=49173.2 ids_sync_ms=27093.5
+[KTR4_ECC] steps=1276 verified=576 (45.1%) flips_repaired=269 ngram_hits=127 ngram_keys=223 avg_verify=168.6ms avg_exp=0.574 skip_rb=0
+[KTR4_PROF] layers=23040 exps=53142 hit=36493 miss=16649 (hit=68.7%) io_ms=55405.5 ids_sync_ms=30487.3
+[5]9.5439,
+5.15.211.677 I Final estimate: PPL = 9.5439 +/- 0.67322
+
