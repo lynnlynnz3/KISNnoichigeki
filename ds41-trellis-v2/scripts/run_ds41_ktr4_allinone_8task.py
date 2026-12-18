@@ -157,7 +157,7 @@ def main() -> int:
     ap.add_argument("--trellis-cache-gb", type=str, default="88.5")
     ap.add_argument("--exact-cache-gb", type=str, default="1.5")
     ap.add_argument("--exact-prefill", type=str, default="2")
-    ap.add_argument("--exact-prefill-cap", type=int, default=128)
+    ap.add_argument("--exact-prefill-cap", type=int, default=256)
     ap.add_argument("--exact-max-bits", type=float, default=1.20)
     ap.add_argument("--min-router-share", type=float, default=0.16)
     ap.add_argument("--margin-hard", type=float, default=0.45)

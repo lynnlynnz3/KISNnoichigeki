@@ -1,0 +1,149 @@
+{
+  "arm": "ktr4_lowbit_ar",
+  "trellis_cache_gb": "98.0",
+  "exact_cache_gb": "3.5",
+  "exact_mode": "lowbit",
+  "use_dspark": false,
+  "exact_max_bits": 1.2,
+  "min_router_share": 0.16,
+  "exact_prefill": "full",
+  "margin_hard": 0.0,
+  "margin_soft": 0.0,
+  "exposure_thresh": 9.9,
+  "overlay_hot_use": 0,
+  "boot_s": 13.250169727951288,
+  "mem_boot": {
+    "mem_total_mib": 120326,
+    "mem_avail_mib": 107882,
+    "swap_used_kib": 0
+  },
+  "mem_warm": {
+    "mem_total_mib": 120326,
+    "mem_avail_mib": 1587,
+    "swap_used_kib": 0
+  },
+  "mem_end": {
+    "mem_total_mib": 120326,
+    "mem_avail_mib": 1309,
+    "swap_used_kib": 0
+  },
+  "agg_gen_tok_s": 19.062543467211007,
+  "agg_pp_tok_s": 2.82473146417141,
+  "total_gen_tokens": 775,
+  "total_gen_ms": 40655.645000000004,
+  "draft_n": 0,
+  "draft_n_accepted": 0,
+  "probes_summary": "=== ACCURACY COMPARE: official_4bit_mxfp4_lossless (REF) vs ktr4_lowbit_ar (CAND) | N=48 ===\n  Top-1 exact match : 45/48 (93.8%)\n  Top-5 containment : 48/48 (100.0%)\n  Top-10 containment: 48/48 (100.0%)\n  KL(Ref || Cand)   : mean=0.0272 nats | median=0.0009 | p90=0.0367 | exp(mean_KL)=1.028x\n  Per-category breakdown:\n    jp_nuance     : Top-1=7/8 ( 87.5%) | Top-5=8/8 | mean_KL=0.0382\n    jp_logic      : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0034\n    math          : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0013\n    code          : Top-1=6/8 ( 75.0%) | Top-5=8/8 | mean_KL=0.0960\n    systems       : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0135\n    clinical_sci  : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0107\n  Top-1 mismatches (3):\n    jp_keigo_05 : REF='送'(0.46) vs CAND='メ'(0.33) | KL=0.251\n    code_01     : REF='0'(0.47) vs CAND=' HashMap'(0.58) | KL=0.094\n    code_03     : REF=' down'(0.34) vs CAND='do'(0.12) | KL=0.639\n",
+  "gen_results": [
+    {
+      "id": "err_code_03_shfl",
+      "content": " down_sync()` (written as `__shfl_down_sync()`).\n\nIts signature is:\n\n```cpp\nT __shfl_down_sync(unsigned mask, T var, unsigned int delta, int width = warpSize);\n```\n\n- `mask`: the bitmask of participating threads (typically `0xffffffff",
+      "predicted_n": 64,
+      "predicted_ms": 3510.021,
+      "gen_tok_s": 18.233509144247286,
+      "prompt_n": 35,
+      "prompt_ms": 12363.212,
+      "prompt_tok_s": 2.830979522150069,
+      "wall_s": 15.877931430004537,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "err_math_02_deriv",
+      "content": "1/x * x^3 = 3x^2 ln(x) + x^2 = x^2(3 ln(x) + 1).",
+      "predicted_n": 33,
+      "predicted_ms": 1733.223,
+      "gen_tok_s": 19.039673486908494,
+      "prompt_n": 40,
+      "prompt_ms": 12138.763,
+      "prompt_tok_s": 3.2952286818681604,
+      "wall_s": 13.876479357015342,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "err_code_04_sql",
+      "content": " customer_id;\n```",
+      "predicted_n": 5,
+      "predicted_ms": 213.087,
+      "gen_tok_s": 23.464594273700413,
+      "prompt_n": 37,
+      "prompt_ms": 13335.058,
+      "prompt_tok_s": 2.7746411001736924,
+      "wall_s": 13.552844168036245,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "err_sys_04_coalesce",
+      "content": "32-byte/128-byte transactions. If addresses are scattered, each thread may trigger its own transaction, multiplying memory traffic and stalling the warp scheduler.",
+      "predicted_n": 33,
+      "predicted_ms": 1759.268,
+      "gen_tok_s": 18.75780154018603,
+      "prompt_n": 36,
+      "prompt_ms": 13685.708,
+      "prompt_tok_s": 2.6304813751688987,
+      "wall_s": 15.449028330040164,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "err_naktong_history",
+      "content": "- The Second Battle of Naktong Bulge occurred in September 1950 along the Naktong River in South Korea, as U.S. forces attempted to contain North Korean penetration into the bulge area around the river.\n- North Korean troops had crossed the Naktong River and established a bridgehead in the bulge, threatening to break through the Allied defensive line and advance toward the interior.\n- The U.S. Army (primarily elements of the 2nd Infantry Division and allied units) counter-attacked to restore the defensive perimeter, engaging in intense fighting that involved repeated assaults and counter-assaults across the bulge.\n- The battle resulted in Allied forces successfully pushing back and containing the North Korean bridgehead, restoring the line along the river and preventing a deeper breakthrough into the Allied rear area",
+      "predicted_n": 160,
+      "predicted_ms": 8189.711,
+      "gen_tok_s": 19.536708926603147,
+      "prompt_n": 31,
+      "prompt_ms": 12385.925,
+      "prompt_tok_s": 2.502840926293353,
+      "wall_s": 20.577941596973687,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "code_rust_sub",
+      "content": "```rust\nuse std::collections::HashMap;\n\n/// Returns the length of the longest substring in `s` with no repeated characters.\nfn longest_unique_substring(s: &str) -> usize {\n    // Map each char to its most recent byte index in `s`.\n    let mut last_seen: HashMap<char, usize> = HashMap::new();\n    let mut start = 0; // Left edge of the current window.\n    let mut best = 0;  // Length of the longest unique window seen so far.\n\n    for (end, ch) in s.char_indices() {\n        // If `ch` appeared inside the current window, shrink past its old position.\n        if let Some(&prev) = last_seen.get(&ch) {\n            if prev",
+      "predicted_n": 160,
+      "predicted_ms": 8340.937,
+      "gen_tok_s": 19.182497122325707,
+      "prompt_n": 27,
+      "prompt_ms": 11382.277,
+      "prompt_tok_s": 2.3721088495737717,
+      "wall_s": 19.726881475071423,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "ja_keigo_mail",
+      "content": "件名：見積書金額の誤りに関するお詫びと訂正版のご送付について\n\n〇〇部長\n\nいつもお世話になっております。\n株式会社〇〇の〇〇でございます。\n\nこのたび、先日お送りいたしました見積書につきまして、\n金額に誤りがあることが判明いたしました。\nご確認いただいた際にご迷惑をおかけしましたことを、\n深くお詫び申し上げます。\n\nつきましては、正しい金額に修正した訂正版の見積書を\n本メールに添付のうえ、あらためてご送付申し上げます。\nご確認のほど、よろしくお願い申し",
+      "predicted_n": 160,
+      "predicted_ms": 8533.703,
+      "gen_tok_s": 18.74918777932628,
+      "prompt_n": 47,
+      "prompt_ms": 12246.465,
+      "prompt_tok_s": 3.8378421854796465,
+      "wall_s": 20.78534209204372,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    },
+    {
+      "id": "math_euler_mod",
+      "content": "Alright, let's go step-by-step.\n\nWe want to compute:\n\n\\[\n7^{2026} \\bmod 100\n\\]\n\n---\n\n## Step 1: Check gcd with modulus\nWe need Euler's theorem, which applies when \\(\\gcd(a, n) = 1\\).\n\nHere \\(a = 7\\), \\(n = 100\\).  \n\\(\\gcd(7, 100) = 1\\) since 7 is prime and doesn't divide 100. Good — Euler's theorem applies.\n\n---\n\n## Step 2: Compute \\(\\varphi(100)\\)\n\\(100 = 2^2 \\cdot 5^2\\).\n\n\\[\n\\varphi(100) = 100 \\left(1 - \\frac{1}{2}\\right)\\left(1 - \\frac{",
+      "predicted_n": 160,
+      "predicted_ms": 8375.695,
+      "gen_tok_s": 19.102892356992466,
+      "prompt_n": 21,
+      "prompt_ms": 9462.963,
+      "prompt_tok_s": 2.2191780735061526,
+      "wall_s": 17.843568921089172,
+      "draft_n": 0,
+      "draft_n_accepted": 0
+    }
+  ],
+  "ktr4_log_tail": [
+    "[KISN_TRELLIS_V3] Enabled KTR2/KTR3 unified runtime | dir=/home/lynn/ds41_1214_ktr3_97g | cache_gb=98.00 | ep=0 | automaton=0 | bus_prio=0 (p1_min_hits=2) | grouped_batch=1",
+    "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=0 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=2(cap=128) | margin_hard=0.00 margin_soft=0.00 exp=9.90",
+    "[KISN_V6] Enabled Exact-MXFP4 Hot-Expert CLOCK-LRU: 199 slots (3.50 GiB, 18.00 MiB/exp, discrete=0)",
+    "[KISN_V6] INSTANT BOOT 0.012s | MoE=40 layers (L00..L39) E=384 FF=2304 D=5120 | discrete=0 | pool20=10 (0.09 GiB, 9.49 MiB/exp) pool15=0 (0.00 GiB) | bg_warmup=0"
+  ]
+}

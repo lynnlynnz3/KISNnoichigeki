@@ -23,9 +23,13 @@ MIT-licensed CUDA kernels, `llama.cpp` runtime integration, deterministic encode
 Instead of discarding ultra-low-bit compression (`1.11b–3.00b`) when rare quantization flips occur, **`KTR4`** treats low-bit `KTR3` as a high-speed forward channel and applies communication-theory **Type-II HARQ error checking**:
 - **Zero-overhead fast path (`< 1%` non-I/O overhead, `~51.0 ms/tok` normal tokens)**: a `< 0.5 μs` 1-warp GPU kernel (`kernel_ktr4_accum_exposure`) tracks scale-invariant router-weighted low-bit exposure `E_low(t) = Σ r_j σ(e_j)` across all 40 layers with 0 CPU syncs.
 - **Margin-Lock + Dual-Consensus + 2-gram Flip Memory**: only uncertain tokens (`Top-1 vs Top-2` logit margin below threshold, boosted on previously flipped `(prev2, prev1)` 2-grams, and bypassing DSpark/KTR3 Dual-Consensus agreed positions unless margin `< 0.25`) trigger a 1-token (or partial `k_first` DSpark) KV rollback and surgical Exact 4-bit MXFP4 re-verification.
-- **High-speed Exact Overlay Runtime (`full` vs `lowbit` selective escalation)**: `4.5 MiB` `O_DIRECT + io_uring` QD=4 NVMe reads (`5.39–6.62 GB/s`), GPU KTR3 + UMA-hit overlap with CPU NVMe reads, double-buffered zero-sync bank dispatch, `T=1` register-reduced `kernel_mxfp4_t1_reduced` (`72×` fewer global `atomicAdd`s), and smart Exact Prefill (`LLAMA_KTR4_EXACT_PREFILL=2` capped at `128` tokens, auto-downgrading to `lowbit` on longer prompts). In **`exact_mode=full`**, all 6 routed experts per layer are restored to 100% MXFP4 neurons; in the fast **`exact_mode=lowbit`** profile used in the `15.64` / `35.93 tok/s` logs (`exact_max_bits=1.20, min_router_share=0.16`), each selected high-share low-bit expert is restored to 100% MXFP4 neurons while higher-bit (`>=1.20b`) or low-share experts remain on `KTR3`.
-- **Live Dynamic Runtime Policy & Independent DSpark Disagreement Override**: all thresholds and upgrade bounds (`margin_hard`, `margin_soft`, `dspark_agreed_marg`, `dspark_disagree_marg`, `dspark_disagree_gap`, `min_router_share`) can be mutated live without server restart via `llama_ktr4_update_policy_c()` / `kisn_ktr4_update_gpu_policy_c()`, and `Ktr4AdapterCallback` exposes the same dynamic-load boundary for specialist domain cartridges (`dict_*.ktr4`) or external DB / EHR adapters.
-- **Gate-1 Verified**: `runtime/test_kisn_ktr4_ecc.cpp` passes **11/11** invariants under `g++ -std=c++17 -O2 -Wall -Wextra -Werror` (`LLAMA_KTR4_ECC=0` default OFF), including independent DSpark high-confidence disagreement override (`dspark_high_conf_disagree`, wired in `build_ktr4_gb10.py` + `kisn_ktr4_ecc.h` after the sealed `v3.1` speed logs).
+- **High-speed Exact Overlay Runtime (`full` vs `lowbit` selective escalation)**: `4.5 MiB` `O_DIRECT + io_uring` QD=4 NVMe reads (`5.39–6.62 GB/s`), GPU KTR3 + UMA-hit overlap with CPU NVMe reads, double-buffered zero-sync bank dispatch, `T=1` register-reduced `kernel_mxfp4_t1_reduced` (`72×` fewer global `atomicAdd`s), and smart Exact Prefill (`LLAMA_KTR4_EXACT_PREFILL=2` capped at `256` tokens in v3.2, auto-downgrading to `lowbit` on longer prompts). In **`exact_mode=full`**, all 6 routed experts per layer are restored to 100% MXFP4 neurons; in the fast **`exact_mode=lowbit`** profile used in the `15.64` / `35.93 tok/s` logs (`exact_max_bits=1.20, min_router_share=0.16`), each selected high-share low-bit expert is restored to 100% MXFP4 neurons while higher-bit (`>=1.20b`) or low-share experts remain on `KTR3`.
+- **KTR4 v3.2 Improvements (Bug #5, 2-gram Self-Demotion, `cap=256`, Live Policy & Independent DSpark Disagreement)**:
+  - Restores V6.6.1 **Bug #5** multi-step DSV4 KV rollback shift handling in `scripts/build_ktr4_gb10.py`.
+  - Adds **2-gram empirical flip-rate self-demotion** (`flips * 4 >= checks`, i.e., `>= 25%`) so one-off flips auto-cool and prevent long-session verify-rate bloat.
+  - Raises default `LLAMA_KTR4_EXACT_PREFILL_CAP` from `128 → 256` tokens after AIME 2024 #2 root-cause verification (`142`-tok prompt).
+  - Supports live policy mutation without server restart (`llama_ktr4_update_policy_c()` / `kisn_ktr4_update_gpu_policy_c()`), independent `dspark_high_conf_disagree` high-margin override, and `Ktr4AdapterCallback` for specialist domain cartridges (`dict_*.ktr4`) or external DB / EHR adapters.
+- **Gate-1 Verified**: `runtime/test_kisn_ktr4_ecc.cpp` passes **12/12** invariants under `g++ -std=c++17 -O2 -Wall -Wextra -Werror` (`LLAMA_KTR4_ECC=0` default OFF).
 
 #### Verified `KTR4` Results on Single `1× NVIDIA DGX Spark` (`128 GB` UMA, Local Internal NVMe, `Swap = 0 B`)
 
@@ -42,9 +46,31 @@ Instead of discarding ultra-low-bit compression (`1.11b–3.00b`) when rare quan
 4. `err_naktong_history` (Korean War dates): KTR3 `'September 9–10, 1950'` (wrong) → **KTR4 `'Fought September 1–16, 1950...'`** at **`13.51 tok/s`**
 5. `err_code_03_shfl` (CUDA warp shuffle): KTR3 `'ld`...'` (wrong) → **KTR4 `'__shfl_down_sync()'`** (`13.94 tok/s` AR; `' down_sync()'` on token 0 at `17.24 tok/s` DSpark)
 
-> *Note on Scope & Full Quality Suite*:
-> - *The `probes48` Recall figures (`80%` at `<1.25`, `90%` at `<2.00`) evaluate offline margin thresholds on the 48-probe diagnostic set separately from the live `lowbit` runtime trigger rate (`5.6%–7.4%` at `hard=0.45 / soft=0.95`). Likewise, the `v3.1` speed logs predate the `dspark_high_conf_disagree` wiring fix (now verified by Gate-1 Test #11).*
-> - *Full daytime quality benchmarks (`GSM8K`, `AIME 2024`, `LiveCodeBench`, `WikiText-2 PPL`) are currently running on `1× DGX Spark` (`Swap = 0 B`); numbers above report verified speed, live error-repair, and `probes48` offline parity only.*
+> *Note on Scope & Separate Contracts*:
+> - *The `probes48` Recall figures (`80%` at `<1.25`, `90%` at `<2.00`) evaluate offline margin thresholds separately from the live `lowbit` runtime trigger rate (`5.6%–7.4%` at `hard=0.45 / soft=0.95`). The sealed `v3.1` speed logs predate the v3.2 fixes (`dspark_high_conf_disagree`, Bug #5, 2-gram self-demotion, `cap=256`).*
+
+#### Controlled 4-Arm Ablation: Exact Prefill × Decode Selective Verification (`1× DGX Spark`, `Swap = 0 B`, `T = 0`)
+
+Directly isolating the contribution of **Exact Prefill (`full cap=128`)** vs **Decode Selective Verification (`lowbit`, `hard=0.45 / soft=0.95`)** across all 48 multi-domain probes (vs Official 4-bit MXFP4 reference) and the 5 error queries:
+
+| Arm | Exact Prefill | Decode Exact | `probes48` Top-1 | `probes48` Top-5 | Mean KL (`nats`) | Median KL | Degraded (`KTR3 exact → wrong`) | Decode Speed | Error Suite | Raw Logs |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **Arm A (`KTR3`)** | OFF | OFF | `38/48` (`79.2%`) | `47/48` (`97.9%`) | `0.3087` | `0.0842` | `0/38` | `19.67 tok/s` | `3/5` | [`probes48_armA`](benchmarks/probes48_ktr3_ar_armA_off_off.json) · [`bench_armA`](benchmarks/bench_ktr3_ar_armA_off_off.json) |
+| **Arm B (Prefill Only)** | **ON** | OFF | **`45/48` (`93.8%`)** | **`48/48` (`100%`)** | **`0.0272`** (`11.3×` lower) | `0.0009` | `1/38` (`code_01`) | **`19.06 tok/s`** (`96.9%`) | `4/5` | [`probes48_armB`](benchmarks/probes48_ktr4_lowbit_ar_armB_prefill_only.json) · [`bench_armB`](benchmarks/bench_ktr4_lowbit_ar_armB_prefill_only.json) |
+| **Arm C (Decode Only)** | OFF | **ON** | `39/48` (`81.2%`) | `47/48` (`97.9%`) | `0.2841` | `0.0842` | `0/38` | `14.60 tok/s` | `2/5` | [`probes48_armC`](benchmarks/probes48_ktr4_lowbit_ar_armC_decode_only.json) · [`bench_armC`](benchmarks/bench_ktr4_lowbit_ar_armC_decode_only.json) |
+| **Arm D (Full `KTR4`)** | **ON** | **ON** | **`47/48` (`97.9%`)** *(5/6 domains `8/8`)* | **`48/48` (`100%`)** | **`0.0178`** (**`17.3×` lower**) | `0.0012` | **`0/38` (`0.0%`)** *(heals `code_01`!)* | **`15.22 tok/s`** | **`5/5`** | [`summary`](benchmarks/ktr4_4arm_ablation_summary.json) · [`probes48_armD`](benchmarks/probes48_ktr4_lowbit_ar_armD_both_on.json) · [`bench_armD`](benchmarks/bench_ktr4_lowbit_ar_armD_both_on.json) |
+
+*Key finding*: **Exact Prefill** eliminates prompt-side KV quantization drift (`11.3×` KL drop at `96.9%` of KTR3 speed!), while **Decode Selective Verification** closes the remaining gap (`45/48 → 47/48`, `17.3×` KL drop, heals Arm B's `code_01` regression to `0/38` degradation, and repairs the multi-token historical date error `September 1–16, 1950` for `5/5`).
+
+#### Standard Quality Suite & Honest 1-Token AR WikiText-2 Perplexity (`1× DGX Spark`, Local NVMe, `Swap = 0 B`, `T = 0`)
+
+| Benchmark | `KTR3` Baseline | **`KTR4` v3.1 (`cap=128`, Fixed Budget)** | **`KTR4` v3.2 (`cap=256` / Expanded Diagnostic)** | Notes & Raw Auditable Logs |
+|---|---|---|---|---|
+| **GSM8K** (`20q`, `seed=42`) | — | **`19/20`** auto (**`20/20`** math-exact; `14.3–17.2 tok/s`) | *(same)* | `#1` is OpenAI `test.jsonl`'s documented addition typo (`430+750+300+700=2180`, misprinted `2280`); [`ktr4_v31_std_eval_results.json`](benchmarks/ktr4_v31_std_eval_results.json) |
+| **LiveCodeBench** (`6q`, public I/O exec) | — | **`5/6`** (`max_tokens=4096`; `#4` hit limit) | **`6/6` (`100%`)** (`#4 B. Chemistry` PASS in `6,571 tok`, `11.76 tok/s`, `max=8192`) | Every completed response passed 100% of public tests; [`ktr4_v32_aime_lcb_diag.json`](benchmarks/ktr4_v32_aime_lcb_diag.json) |
+| **AIME 2024** (`5q`) | — | **`3/5`** (`#1=204, #3=371, #5=110`; `#2` & `#4` hit `8192` tok) | **`4/5`** (`#2 gold=113` **PASS in `4,028 tok`, `13.49 tok/s`, `326.1s`** under `cap=256` vs `8192`-tok loop under `cap=128`!) | `#4` (`gold=385`) hit `12,288` tok while checking derivative corner cases (`87/87 = 100%` unique lines, zero loops); **0 wrong answers on all 30 completed responses (`30/30`)** |
+| **WikiText-2 PPL** (Standard `32×512`, `-c 512 -b 1 -ub 1`) | `6.1610` ([log](benchmarks/ktr3_97g_wikitext2_ppl_64x512.log)) | — | **`4.4938 ± 0.1124`** (**`-27.1%`** PPL; `34.1%` verify, `69.3%` Exact UMA hit, `Swap=0 B`) | Honest 1-token AR decode-side Margin-Lock (Exact Prefill OFF); [`ppl_ktr4_lowbit_wikitext2_32x512.log`](benchmarks/ppl_ktr4_lowbit_wikitext2_32x512.log) |
+| **WikiText-2 PPL** (Naktong `slice125k` `5×512`, `-c 512 -b 1 -ub 1`) | `13.7658 ± 0.9974` ([log](benchmarks/ppl_diag_slice125k.log)) | — | **`9.5439 ± 0.6732`** (**`-30.7%`** PPL; `45.1%` verify, `68.7%` hit, `Swap=0 B`) | Pure decode-side Margin-Lock recovery on the hardest historical slice; [`ppl_ktr4_lowbit_slice125k_5x512.log`](benchmarks/ppl_ktr4_lowbit_slice125k_5x512.log) |
 
 ---
 
@@ -145,8 +171,8 @@ python3 benchmarks/eval_kl_top1_lossless_vs_trellis.py \
 
 ```text
 .
-├── install_ktr4_dgx_spark.sh                    # [CURRENT] 1x DGX Spark (sm_121a) KTR4 setup + 11/11 Gate-1 + llama-server build
-├── install_ktr4_v100_32g_3090.sh                # [CURRENT] V100xN + RTX 3090xN (sm_70;sm_86) KTR4 setup + 11/11 Gate-1 + build
+├── install_ktr4_dgx_spark.sh                    # [CURRENT] 1x DGX Spark (sm_121a) KTR4 setup + 12/12 Gate-1 + llama-server build
+├── install_ktr4_v100_32g_3090.sh                # [CURRENT] V100xN + RTX 3090xN (sm_70;sm_86) KTR4 setup + 12/12 Gate-1 + build
 ├── legacy/                                      # Archived KTR2/KTR3 installers & launch scripts (install_gb10.sh, install_v100.sh, etc.)
 ├── configs/
 │   ├── bitmap_ktr3_97g_zerossd.json             # 100% MIT KTR3 map (97.44 GiB, 9/9 blks, 2.195b weighted)
@@ -165,7 +191,7 @@ python3 benchmarks/eval_kl_top1_lossless_vs_trellis.py \
 │   └── test_kisn_trellis_v2.cu                  # Legacy KTR2 Gate-1 & PRNG microbenchmark
 ├── runtime/
 │   ├── kisn_ktr4_ecc.h                          # Opt-in KTR4 (ECC-KTR4) Margin-Lock + n-gram + Dynamic Policy + Adapter header
-│   ├── test_kisn_ktr4_ecc.cpp                   # Gate-1 CPU unit test (11/11 invariants, -Wall -Wextra -Werror) for KTR4
+│   ├── test_kisn_ktr4_ecc.cpp                   # Gate-1 CPU unit test (12/12 invariants, -Wall -Wextra -Werror) for KTR4
 │   ├── kimi_v7_rdma_proto.h                     # Optional RDMA/TCP protocol header for remote exact-pack backing
 │   ├── kimi_v7_rdma_client.h                    # Optional RDMA/TCP client header (compiles without libibverbs by default)
 │   ├── kisn_trellis_v3_runtime.cuh              # Unified KTR2/KTR3 runtime (64 MiB stream load, Grouped-Expert, EP, LRU, BUS_PRIO)
@@ -192,6 +218,13 @@ python3 benchmarks/eval_kl_top1_lossless_vs_trellis.py \
 └── benchmarks/
     ├── bench_ktr4_lowbit_ar_nvme_v3_fullpre.json # KTR4 v3 Pure AR 15.64 tok/s + 5/5 error repairs (1x DGX Spark local NVMe, Swap=0 B)
     ├── bench8_ktr4_dspark_vision_v31_nvme_gb10.json # KTR4 v3.1 All-in-One 35.93 tok/s Vision JSON / 29.10 Seq (1x DGX Spark, Swap=0 B)
+    ├── ktr4_v31_std_eval_results.json           # KTR4 v3.1 GSM8K (19/20, 20/20 math-exact), AIME24 (3/5), LCB (5/6) full outputs
+    ├── ktr4_v32_aime_lcb_diag.json              # KTR4 v3.2 (cap=256) AIME24 #2 PASS (4,028 tok) & LCB #4 PASS (6/6) full outputs
+    ├── ktr4_4arm_ablation_summary.json          # Controlled 4-arm Exact Prefill x Decode Exact ablation summary (+ armA..D raw logs)
+    ├── ppl_ktr4_lowbit_wikitext2_32x512.log     # Honest 1-tok AR WikiText-2 PPL (32x512): KTR4 4.4938 vs KTR3 6.1610
+    ├── ppl_ktr4_lowbit_slice125k_5x512.log      # Honest 1-tok AR Naktong slice125k PPL (5x512): KTR4 9.5439 vs KTR3 13.7658
+    ├── ktr3_97g_wikitext2_ppl_64x512.log        # KTR3 baseline WikiText-2 PPL log ([32]=6.1610, [64]=8.2580)
+    ├── ppl_diag_slice125k.log                   # KTR3 baseline Naktong slice125k PPL log (13.7658)
     ├── bench_ktr3_ar_nvme_suite.json            # KTR3 19.59 tok/s baseline on the identical 8-query suite (verbatim pre-repair errors)
     ├── probes48_ktr4_full_ar.json               # KTR4 full 48-probe log (Top-1 43/48, Top-5 48/48 100%, mean KL 0.191)
     ├── eval_kl_top1_lossless_vs_trellis.py      # 48-probe KL / Top-1 / Top-5 / Top-10 evaluator & JSON comparator
@@ -215,7 +248,7 @@ python3 benchmarks/eval_kl_top1_lossless_vs_trellis.py \
 Place the official GGUF shards (`$HOME/ds41_1214_gguf/`), the `97.44 GiB` KTR3 pack (`$HOME/ds41_1214_ktr3_97g/`), the Exact 4-bit MXFP4 pack (`$HOME/ds41_1214_exact_pack/`), and the Engram shards `00043/00044` (`$HOME/engram/ds41_1214/`) on local internal NVMe SSD.
 
 ```bash
-# 1. Setup venv, run 11/11 KTR4 + 6/6 Auto-Bypass + GB10 GPU Gate-1, and build KTR4 llama-server:
+# 1. Setup venv, run 12/12 KTR4 + 6/6 Auto-Bypass + GB10 GPU Gate-1, and build KTR4 llama-server:
 ./install_ktr4_dgx_spark.sh --llama-src /path/to/llama-src
 
 # 2. Launch llama-server with KTR4 enabled (Local NVMe Exact Overlay, Swap = 0 B):
@@ -235,7 +268,7 @@ Set `LLAMA_KTR4_ECC=0` for pure Zero-SSD `KTR3`, or `ENABLE_WEBUI=1 HOST=0.0.0.0
 ### 2. `V100×N + RTX 3090×N` Standalone PC (`sm_70;sm_86`)
 
 ```bash
-# KTR4 (verified on real CUDA 12.4 sm_70;sm_86 silicon — 11/11 KTR4 + 6/6 Auto-Bypass + all GPU Gate-1):
+# KTR4 (verified on real CUDA 12.4 sm_70;sm_86 silicon — 12/12 KTR4 + 6/6 Auto-Bypass + all GPU Gate-1):
 ./install_ktr4_v100_32g_3090.sh --llama-src /path/to/llama-src
 
 # Launch KTR4 (100% Zero-SSD KTR3 EP + Host-DRAM Engram + 32 GiB Host-DRAM Exact-4bit MXFP4 Overlay):

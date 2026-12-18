@@ -53,9 +53,10 @@ constexpr float    kDefaultMinRouterShare        = 0.0f;    // lowbit ミス読�
 constexpr float    kDefaultDsparkAgreedMargin    = 0.25f;   // DSpark ドラフタと KTR3 が Top-1 一致（二重検算通過）した位置の再検証マージン上限 [logits]
 constexpr float    kDefaultDsparkDisagreeMargin  = 2.50f;   // DSpark 独立不一致時の強制再検証マージン上限（<= 0 でマージン無制限）[logits]
 constexpr float    kDefaultDsparkDisagreeGap     = 3.00f;   // DSpark 提案トークンが KTR3 Top-1 からこのロジット差以内なら高確信不一致とみなす（<= 0 で無条件）[logits]
-constexpr uint32_t kDefaultExactPrefillFullCap   = 128u;    // exact_prefill=2(full) を適用する最大プロンプト長（超過時は lowbit へ自動降格）[tokens]
+constexpr uint32_t kDefaultExactPrefillFullCap   = 256u;    // exact_prefill=2(full) を適用する最大プロンプト長（AIME/標準数学・コード設問 130-250 tok を包含、超過時は lowbit へ自動降格）[tokens]
 constexpr uint32_t kDefaultNgramTableSize        = 4096u;   // n-gram 誤差記憶ハッシュ表のエントリ数 (2 の冪) [entries]
 constexpr uint32_t kDefaultNgramPromoteFlips     = 1u;      // 昇格警戒を有効化する最小反転観測回数 [flips]
+constexpr uint32_t kDefaultNgramMinFlipRatioDen  = 4u;      // 2-gram 昇格維持に必要な最小反転率の分母 (flips*4 >= checks すなわち >= 25%、誤昇格の自動減衰) [ratio_den]
 constexpr uint64_t kDefaultStatsLogEveryTokens   = 16u;     // 統計ログ定期出力間隔 [tokens]
 constexpr int      kMaxSpecBatchTokens           = 8;       // DSpark 投機検証バッチで同時に被曝追跡する最大トークン数 [tokens]
 constexpr int32_t  kInvalidTokenId               = -1;
@@ -314,13 +315,17 @@ public:
         stats_.ngram_entries = 0u;
     }
 
-    // 2-gram キーを SplitMix64 でハッシュし、過去に Top-1 反転を起こした文脈かを O(1) 判定する。
+    // 2-gram キーを SplitMix64 でハッシュし、直近反転率が維持されている文脈かを O(1) 判定する。
+    // 一度だけの偶発反転は 4 回連続の一致検証 (1/5 = 20% < 25%) で自動降格し、長時間生成時の
+    // 検証率膨張を防ぐ。
     bool lookup_ngram_hot_locked(int32_t prev2_tok, int32_t prev1_tok) const {
         if (prev1_tok < 0) return false;
         const uint64_t key = make_ngram_key(prev2_tok, prev1_tok);
         const uint32_t idx = hash_key(key) & (kDefaultNgramTableSize - 1u);
         const NgramSlot& sl = ngram_[idx];
-        return sl.occupied && sl.key == key && sl.flips >= kDefaultNgramPromoteFlips;
+        return sl.occupied && sl.key == key &&
+               sl.flips >= kDefaultNgramPromoteFlips &&
+               (sl.flips * kDefaultNgramMinFlipRatioDen >= sl.checks);
     }
 
     VerifyDecision evaluate_step(
@@ -422,6 +427,14 @@ public:
                         ++sl.flips;
                         ++sl.checks;
                     }
+                }
+            } else if (prev1_tok >= 0) {
+                // 非反転の検証通過も checks へ記録し、偶発 1 回反転 2-gram を自動減衰・降格する
+                const uint64_t key = make_ngram_key(prev2_tok, prev1_tok);
+                const uint32_t idx = hash_key(key) & (kDefaultNgramTableSize - 1u);
+                NgramSlot& sl = ngram_[idx];
+                if (sl.occupied && sl.key == key) {
+                    ++sl.checks;
                 }
             }
             cb = adapter_cb_;

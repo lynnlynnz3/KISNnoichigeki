@@ -1780,6 +1780,27 @@ def patch_llama_src_portable(llama_src: Path, pkg_root: Path) -> int:
         ctx_p.write_text(c_txt, encoding="utf-8")
         print(f"[PATCH] Applied KTR4 Margin-Lock hooks to {ctx_p}")
 
+    # 4. Ensure V6.6.1 Bug #5 multi-step DSV4 rollback snapshot plane shift fix is present
+    dsv4_p = src_dir / "llama-kv-cache-dsv4.cpp"
+    if dsv4_p.is_file():
+        d_txt = dsv4_p.read_text(encoding="utf-8")
+        if "prev_plane" not in d_txt and "const uint32_t prefix = d <= n_seq_tokens ? n_seq_tokens - d : 0;" in d_txt:
+            d_txt = d_txt.replace(
+                "                const uint32_t prefix = d <= n_seq_tokens ? n_seq_tokens - d : 0;\n\n"
+                "                for (uint32_t r = 0; r < state_size; ++r) {\n"
+                "                    int32_t src = (int32_t) (stream_off + r);",
+                "                const bool from_ubatch = (d <= n_seq_tokens);\n"
+                "                const uint32_t prefix = from_ubatch ? (n_seq_tokens - d) : 0;\n"
+                "                const uint32_t prev_plane = from_ubatch\n"
+                "                    ? 0u\n"
+                "                    : std::min<uint32_t>(n_rs_seq, rollback + (d - n_seq_tokens));\n\n"
+                "                for (uint32_t r = 0; r < state_size; ++r) {\n"
+                "                    int32_t src = (int32_t) ((int64_t) prev_plane*state_rows + stream_off + r);",
+                1,
+            )
+            dsv4_p.write_text(d_txt, encoding="utf-8")
+            print(f"[PATCH] Applied V6.6.1 Bug #5 DSV4 rollback plane shift fix to {dsv4_p}")
+
     print(f"[OK] Portable KTR4 source patch complete in {llama_src}")
     return 0
 
@@ -1828,8 +1849,8 @@ def main() -> int:
     ctx_src = src_dir / "llama-context.cpp"
     ctx_src.write_text(ctx_patched, encoding="utf-8")
 
-    # Preserve V6.6 R841 Engram zero-collision fix + V6.3 DSpark/mmap guards in libllama.so
-    for name in ("llama-graph.cpp", "llama-model.cpp", "deepseek41.cpp", "unity_1_cxx.cxx"):
+    # Preserve V6.6 R841 Engram zero-collision fix + V6.6.1 Bug #5 DSV4 rollback shift + V6.3 DSpark/mmap guards in libllama.so
+    for name in ("llama-graph.cpp", "llama-model.cpp", "llama-kv-cache-dsv4.cpp", "deepseek41.cpp", "unity_1_cxx.cxx"):
         v66_src = kV66Dir / "src" / name
         if v66_src.exists():
             shutil.copy2(v66_src, src_dir / name)
@@ -1867,6 +1888,7 @@ def main() -> int:
     obj_ctx = obj_dir / "llama-context.cpp.o"
     obj_graph = obj_dir / "llama-graph.cpp.o"
     obj_model = obj_dir / "llama-model.cpp.o"
+    obj_dsv4 = obj_dir / "llama-kv-cache-dsv4.cpp.o"
     obj_unity1 = obj_dir / "unity_1_cxx.cxx.o"
 
     jobs: list[tuple[str, list[str], Path]] = [
@@ -1874,6 +1896,7 @@ def main() -> int:
         ("llama-context.cpp (KTR4 ECC)", ["/usr/bin/c++", *cxx_flags, "-c", str(ctx_src), "-o", str(obj_ctx)], out_dir),
         ("llama-graph.cpp", ["/usr/bin/c++", *cxx_flags, "-c", str(src_dir / "llama-graph.cpp"), "-o", str(obj_graph)], out_dir),
         ("llama-model.cpp", ["/usr/bin/c++", *cxx_flags, "-c", str(src_dir / "llama-model.cpp"), "-o", str(obj_model)], out_dir),
+        ("llama-kv-cache-dsv4.cpp (V6.6.1 Bug #5)", ["/usr/bin/c++", *cxx_flags, "-c", str(src_dir / "llama-kv-cache-dsv4.cpp"), "-o", str(obj_dsv4)], out_dir),
         ("unity_1_cxx.cxx (R841 Engram)", ["/usr/bin/c++", *cxx_flags, "-c", str(src_dir / "unity_1_cxx.cxx"), "-o", str(obj_unity1)], out_dir),
     ]
 
@@ -1933,7 +1956,7 @@ def main() -> int:
 
     out_tokens: list[str] = []
     skip_next = False
-    rep = {"ctx": False, "graph": False, "model": False, "unity1": False}
+    rep = {"ctx": False, "graph": False, "model": False, "dsv4": False, "unity1": False}
     for tok in tokens:
         if skip_next:
             skip_next = False
@@ -1953,6 +1976,10 @@ def main() -> int:
         if tok == "CMakeFiles/llama.dir/llama-model.cpp.o":
             out_tokens.append(str(obj_model))
             rep["model"] = True
+            continue
+        if tok == "CMakeFiles/llama.dir/llama-kv-cache-dsv4.cpp.o":
+            out_tokens.append(str(obj_dsv4))
+            rep["dsv4"] = True
             continue
         if tok == "CMakeFiles/llama.dir/Unity/unity_1_cxx.cxx.o":
             out_tokens.append(str(obj_unity1))
