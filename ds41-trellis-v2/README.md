@@ -81,7 +81,7 @@ MIT-licensed CUDA kernels, `llama.cpp` runtime integrations, deterministic encod
 - `6× V100 16GB + 2× 3090` (`KTR2` `106.79 GiB`, 8-GPU EP, Pure AR): **`35.54 tok/s`** mean / **`41.20 tok/s`** peak (`0.000 GB` SSD, PP=8: `26.24 tok/s`).
 - `6× V100 16GB` (`96 GiB`, `KTR2` Hybrid `68 GiB`): `13.31 tok/s` mean / `14.76 tok/s` peak.
 - `1× DGX Spark` (`KTR2` `106.79 GiB` Hybrid `98 GiB`): `18.84 tok/s` mean / `19.47 tok/s` peak (`probes48` `40/48`, Mean KL `0.3422`, [`probes48_trellis_gb10.json`](benchmarks/probes48_trellis_gb10.json)).
-- Supported target scripts (untested on-site): `4× V100 32GB + 2× RTX 3090` (`176 GiB`), `4× V100 32GB` (`128 GiB`), `2× DGX Spark` (`256 GiB`).
+- Supported target scripts (untested on-site): `4× V100 32GB + 2× RTX 3090` (`176 GiB`), `4× V100 32GB` (`128 GiB`), `2× DGX Spark` (`256 GiB`), plus original NVIDIA `DGX-1` (`8× V100 16GB/32GB`, NVLink, `512 GB` RAM) / `DGX-2` / `DGX A100` (see [projected performance table](../docs/HOW_IT_FITS_AND_RUNS_EN.md#5-1-projected-performance-on-original-dgx-systems-dgx-1--dgx-2--dgx-a100)). Note: `run_server_ktr4_4xv100_32g_2x3090.sh` sets `LLAMA_UNIT_GPU_DISCRETE=1` automatically for PCIe zero-copy Exact-4bit DRAM caching on discrete multi-GPU rigs.
 
 ### Standalone Gate-1 Numerical Verification (vs CPU FP64)
 - **KTR4 Controller**: `runtime/test_kisn_ktr4_ecc.cpp` **12/12 PASS** (`-Wall -Wextra -Werror`, default OFF).

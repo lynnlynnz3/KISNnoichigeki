@@ -26,8 +26,9 @@
 - **決定論的グリーディ生成（`T = 0.0`）**：すべての比較ベンチマークで `temperature = 0.0` を固定し、サンプリング揺らぎではなく推論エンジン自体の差を計測しています。
 - **検証機 A — 単体 `1× NVIDIA DGX Spark`（`GB10`, `sm_121a`, `128 GB` LPDDR5x UMA, 内蔵 NVMe）**：
   - **なぜ Pure AR（`KTR4` `16.4〜17.5 tok/s` / `KTR3` `19.95 tok/s`）と All-in-One（日本語 `11.5〜14.0 tok/s`）で差が出るのか**：`128 GB` UMA で Pure AR を使うと `97.44 GiB` の `KTR3`（全 `384/384` 体）が 100% Zero-SSD 常駐します。一方、`7.43 GiB` の `DSpark Q8_0` ＋ `0.91 GiB` の `BF16 Vision` を同時常駐させる All-in-One では MoE 常駐枠が `88.5 GiB` に削られるため、日本語自由文で約 `9 GiB` のコールド層 NVMe 読込が発生します（コード・数列・Vision では逆に `25.8〜38.0 tok/s` へ高速化）。
-- **検証機 B — 約 4,000 ドル級 単独マルチ GPU PC（**OCuLink 接続**の `6× Tesla V100 16GB` [`sm_70`] ＋ `2× RTX 3090 24GB` [`sm_86`, NVLink `NV4`] = 合計 `144 GiB` VRAM, `128 GB` DRAM, ローカル NVMe RAID）**：
+- **検証機 B — 約 5,000 ドル級 単独マルチ GPU PC（**OCuLink 接続**の `6× Tesla V100 16GB` [`sm_70`] ＋ `2× RTX 3090 24GB` [`sm_86`, NVLink `NV4`] = 合計 `144 GiB` VRAM, `128 GB` DRAM, ローカル NVMe RAID）**：
   - `CUDA_DEVICE_ORDER=PCI_BUS_ID` で厳密に固定。DS41 は `106.97 GiB` ＋ `DSpark` ＋ Vision 全部入りでも `100% Zero-SSD`（`29.7〜67.4 tok/s`）、Kimi 2.78T は `93/93` 層 Spine ＋ `9,631` VRAM MoE スロット（`6,624` `V8MB`）を 1 台内で完結させています。
+- **オリジナル NVIDIA DGX（`DGX-1 V100 16GB/32GB`・`DGX-2`・`DGX A100` — ※見込み・実機未検証）**：検証機 B 自体が `sm_70` V100（総帯域 `7.27 TB/s`）を OCuLink/PCIe 越しで動かしているため、同等の HBM2 帯域（`7.20 TB/s`）に高速 NVLink（`300 GB/s/GPU`）と `512 GB` RAM を備える `DGX-1` や `DGX-2` / `DGX A100` では検証機 B と同等〜それ以上の性能が見込めます（詳細は [`HOW_IT_FITS_AND_RUNS_JA.md`](HOW_IT_FITS_AND_RUNS_JA.md#5-1-オリジナル-dgx-dgx-1--dgx-2--dgx-a100-での性能見込み)）。
 
 ---
 
@@ -97,14 +98,16 @@
 
 ## 4. 実測結果 — `Kimi-K3.1-Pro`（2.78T）
 
-### 4-1. 単独 PC 実測動作点（約 4,000 ドル級 `6× V100 16GB [OCuLink 接続] + 2× RTX 3090`, `144 GiB` VRAM）
+### 4-1. 単独 PC 実測動作点（約 5,000 ドル級 `6× V100 16GB [OCuLink 接続] + 2× RTX 3090`, `144 GiB` VRAM）
 
-| 動作モード (`T = 0.0`) | デコード速度 (`tok/s`) | E2E / 応答時間 | 検証遅延 | 実測品質（正直な 33 問監査） | 生ログ |
-|---|---:|---:|---:|---|---|
-| **最新 `SPINE-TP4` × `8-GPU EP` Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, 厳密 `FP32` AR) | **`11.0〜11.2`** *(93層 `88.6〜90.7 ms`, 実測日本語 `11.22`)*<br/>*(参考 `k=8`: **`13.1`** [`76.1 ms`])* | `T=8`: `257.6 ms` / `T=16`: `413.4 ms` | 厳密 `FP32` AR (`cos=1.0000`) | クリーンな日英ライブ対話（`4× V100 PHB` 12/12 P2P Spine ＋ `9,843` MoE VRAM スロット；下の33問監査は `pipeline_3gpu`） | [`kimi-k31-pro-gb10/`](../kimi-k31-pro-gb10/README_JA.md) |
-| **`pipeline_3gpu` 高速チャット Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV`) | **`8.15〜8.85`**<br/>*(参考 `k=8`: `9.73`)* | E2E `5.96〜7.02 tok/s` | `112 ms` VRAM HARQ | 自然な日本語・技術解説（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [`kimi-k31-pro-gb10/`](../kimi-k31-pro-gb10/README_JA.md) |
-| **軽量 `KTR4` + Auto-AR** (`Full k=16`, 2-bit SQ2, `PREFILL_MAX_COLD=4`) | **日本語対話 `5.09〜5.18`** / GSM8K・コード `6.3〜16.2` | E2E `19.5〜20.7s` (4T) | `1,116〜1,306 ms` (`5〜7%`) | 非コード 15Q **`10/11 (90.9%)`**・GSM8K **`7/10`**・監査 **`3/4`**・Python 実行 `2/9` | [`eval15q`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) |
-| **`V8MB` + `Fast-GEMV` + Top-4 Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`) | **日本語対話 `3.37〜4.21`** | `B1・B2` `5.0 tok/s` E2E | **`2,008 ms`**（旧 `6,119 ms` から **`3.05×` 短縮**、DRAM 命中 `76.2%`） | **公式 15Q `12/15`（非コード全 `11/11` [100%] PASS！）**・タイムアウト `0`・GSM8K `6/10`・監査 `2/4`・Python 実行 `1/9` *(※`CODE_MAX_COLD=0` 下の課題)* | [`fix4_15q`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
+> **要点の区別**：**`ECC-KTR4` ON（精度優先）で `~5+ tok/s`**（日本語対話 `5.09〜5.18 tok/s` / GSM8K・コード `6.3〜16.2 tok/s`）、**`ECC-KTR4` なし（`SPINE-TP4` 高速モード）で `10〜11.2 tok/s`**。
+
+| 動作モード (`T = 0.0`) | `ECC-KTR4` | デコード速度 (`tok/s`) | E2E / 応答時間 | 検証遅延 | 実測品質（正直な 33 問監査） | 生ログ |
+|---|---|---:|---:|---:|---|---|
+| **軽量 `KTR4` + Auto-AR** *(精度優先・推奨、`Full k=16`, `PREFILL_MAX_COLD=4`)* | **ON** | **日本語対話 `5.09〜5.18`** / GSM8K・コード `6.3〜16.2` | E2E `19.5〜20.7s` (4T) | `1,116〜1,306 ms` (`5〜7%`) | 非コード 15Q **`10/11 (90.9%)`**・GSM8K **`7/10`**・監査 **`3/4`**・Python 実行 `2/9` | [`eval15q`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) |
+| **`V8MB` + `Fast-GEMV` + Top-4 Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`) | **ON (Full-SQ4)** | **日本語対話 `3.37〜4.21`** | `B1・B2` `5.0 tok/s` E2E | **`2,008 ms`**（旧 `6,119 ms` から **`3.05×` 短縮**、DRAM 命中 `76.2%`） | **公式 15Q `12/15`（非コード全 `11/11` [100%] PASS！）**・タイムアウト `0`・GSM8K `6/10`・監査 `2/4`・Python 実行 `1/9` *(※`CODE_MAX_COLD=0` 下の課題)* | [`fix4_15q`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](../kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
+| **`SPINE-TP4` × `8-GPU EP` 高速 Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, 厳密 `FP32` AR) | **OFF** *(高速モード)* | **`10.0〜11.2`** *(93層 `88.6〜90.7 ms`, 実測日本語 `11.22`, HTTP `9.5〜10.4`)*<br/>*(参考 `k=8`: **`13.1`** [`76.1 ms`])* | `T=8`: `257.6 ms` / `T=16`: `413.4 ms` | 厳密 `FP32` AR (`cos=1.0000`) | クリーンな日英ライブ対話（`4× V100 PHB` 12/12 P2P Spine ＋ `9,843` MoE VRAM スロット；上の33問監査は `pipeline_3gpu`） | [`kimi-k31-pro-gb10/`](../kimi-k31-pro-gb10/README_JA.md) |
+| **`pipeline_3gpu` 高速チャット Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV`) | **OFF** *(高速モード)* | **`8.15〜8.85`**<br/>*(参考 `k=8`: `9.73`)* | E2E `5.96〜7.02 tok/s` | `112 ms` VRAM HARQ | 自然な日本語・技術解説（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [`kimi-k31-pro-gb10/`](../kimi-k31-pro-gb10/README_JA.md) |
 
 ### 4-2. 過去アーカイブ `V7` 単体 `1× 128 GB DGX Spark` ＋ `100GbE` RoCEv2
 - 日本語・英語散文デコード：**`8.25 tok/s`**（算術平均）／**`7.11 tok/s`**（総和）／**`11.81 tok/s`**（ピーク）、全 10 問平均 `5.77 tok/s`、E2E `2.14 tok/s`（`628 tok / 293.0 s`, `U+FFFD = 0`, `Swap = 0 B`）。

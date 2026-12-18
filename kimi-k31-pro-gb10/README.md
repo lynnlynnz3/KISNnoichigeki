@@ -2,26 +2,30 @@
 
 [🇯🇵 日本語 (Japanese)](README_JA.md) · ← [English Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive](../docs/HOW_IT_FITS_AND_RUNS_EN.md) · 📊 [Benchmarks & Methodology](../docs/BENCHMARKS_AND_METHODOLOGY_EN.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md)
 
-MIT-licensed CUDA engines, C++ `< 10 µs` Product Automaton, `KISNV8MB` 4-bit Top-1,024 hybrid expert overlay, and turnkey multi-GPU / Dual-Spark launchers for running **`Kimi-K3.1-Pro` (2.78T parameters, `93` layers · `92` MoE layers × `896` experts)** on an **around `$4,000` used-parts standalone `V100×N (OCuLink) + RTX 3090×N` PC (`144–176 GiB` VRAM, local NVMe RAID)** or **Dual `2× 4TB DGX Spark` (`200GbE`)**.
+MIT-licensed CUDA engines, C++ `< 10 µs` Product Automaton, `KISNV8MB` 4-bit Top-1,024 hybrid expert overlay, and turnkey multi-GPU / Dual-Spark launchers for running **`Kimi-K3.1-Pro` (2.78T parameters, `93` layers · `92` MoE layers × `896` experts)** on an **around `$5,000` used-parts standalone `V100×N (OCuLink) + RTX 3090×N` PC (`144–176 GiB` VRAM, local NVMe RAID)** or **Dual `2× 4TB DGX Spark` (`200GbE`)**.
+
+> **Speed vs. Accuracy At-a-Glance (`~$5,000` PC, `144 GiB` VRAM)**:
+> - **With `ECC-KTR4` ON (Accuracy-First Default)**: **`~5+ tok/s`** JP chat (`5.09–5.18 tok/s` Lightweight KTR4, `3.37–5.0 tok/s` Full-SQ4; GSM8K/Code `6.3–16.2 tok/s`, Official 15Q non-code **`90.9–100%`**).
+> - **Without `ECC-KTR4` (`ECC-KTR4` OFF, `SPINE-TP4` Fast Direct-AR)**: **`10–11.2 tok/s`** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, exact `FP32` AllReduce; HTTP `9.5–10.4 tok/s`, standalone JA `11.22 tok/s`).
 
 > **Honest Scope**: This is an **adaptive mixed-precision** approximate engine (quantized Spine + `V8MB`/2-bit SQ2 fast path + selective 4-bit Full-SQ4 HARQ re-verification). It is **not** lossless or bit-equivalent to full `NVFP4`/`BF16` Kimi-K3.1-Pro. Zero model weights are redistributed.
 
 ---
 
-## 1. At-a-Glance Verified Operating Points (`~$4,000` used PC: `6× V100 16GB [OCuLink] + 2× RTX 3090`, `144 GiB` VRAM)
+## 1. At-a-Glance Verified Operating Points (`~$5,000` used PC: `6× V100 16GB [OCuLink] + 2× RTX 3090`, `144 GiB` VRAM)
 
 <p align="center">
-  <img src="../docs/orchestra_oculink_4k_rig.jpg" alt="Around $4,000 standalone rig: 6x Tesla V100 16GB via OCuLink + 2x RTX 3090 24GB" width="520" />
+  <img src="../docs/orchestra_oculink_4k_rig.jpg" alt="Around $5,000 standalone rig: 6x Tesla V100 16GB via OCuLink + 2x RTX 3090 24GB" width="520" />
 </p>
 
-All 3 operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident across 3 GPUs via C++ `c_loop` (`pipeline_3gpu`), `9,631` VRAM MoE slots (`83.38 GiB`) across 7 GPUs (`EP`), Host DRAM Tier-2 cache, and local NVMe RAID:
+All operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident in VRAM, `9,631–9,843` VRAM MoE slots (`83+ GiB`) across GPU Expert Parallel (`EP`), Host DRAM Tier-2 cache, and local NVMe RAID:
 
-| Operating Mode (`T = 0.0`) | Decode (`tok/s`) | Verify Latency | Verified Quality (Honest 33Q Audit) | Raw Logs |
-|---|---:|---:|---|---|
-| **NEW `SPINE-TP4` × `8-GPU EP` Direct-AR** (`4× V100 PHB TP4` Spine + `8-GPU EP`, `Full k=16`, `V8MB`, `Fast-GEMV T=1`, Exact `FP32` AR) | **`11.0–11.2`** *(93L `88.6–90.7 ms`, live JA `11.22`)*<br/>*(Ref `k=8`: **`13.1`** [`76.1 ms`])* | Exact `FP32` AR | Clean live EN/JA streaming chat (`9,843` VRAM MoE slots, `6,624` `V8MB`; breaks `10 tok/s` on 2.78T Direct-AR!) | — *(live Orchestra benchmark)* |
-| **`pipeline_3gpu` Fast Chat Direct-AR** (`Full k=16`, `V8MB` `6,624` 4-bit Top-1,024, `Fast-GEMV`) | **`8.15–8.85`** *(E2E `5.96–7.02`)*<br/>*(Ref `k=8`: `9.73`)* | `112 ms` VRAM HARQ | Clean Japanese & technical prose (`0 B` extra VRAM for `V8MB` 4-bit top-1,024) | — *(public turnkey default)* |
-| **Lightweight `KTR4` + Auto-AR** (`Full k=16`, 2-bit SQ2, `PREFILL_MAX_COLD=4`) | **JP Chat `5.09–5.18`** *(E2E `19.5–20.7s`)* · **GSM8K/Code `6.3–16.2`** | `1,116–1,306 ms` (`5–7%` rounds) | **Non-code 15Q `10/11 (90.9%)`** · **GSM8K `7/10`** · **Auditor `3/4`** (`B1` Keigo spotless, `B3` Python 7/7) · Exec Python `2/9` | [`eval15q`](results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) · [`autoar_4t`](results/orchestra_8gpu_kimi_ktr4_autoar_k16_fast_4t.json) |
-| **`V8MB` + `Fast-GEMV` + Top-4 Selective Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`, `VERIFY_MAX_COLD=0`) | **JP Chat `3.37–4.21`** · `B1/B2` `5.0` E2E | **`2,008 ms`** *(cut **`3.05×`** from `6,119 ms`, **`76.2%`** DRAM hit)* | **Official 15Q `12/15` (`11/11` [100%] non-code PASS — fixed `Q02/Q03/Q05/H03`!)** · `0` timeouts · GSM8K `6/10` · Auditor `2/4` · Exec Python `1/9` *(under `CODE_MAX_COLD=0` + `skip_v8mb=1`)* | [`fix4_15q`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
+| Operating Mode (`T = 0.0`) | `ECC-KTR4` | Decode (`tok/s`) | Verify Latency | Verified Quality (Honest 33Q Audit) | Raw Logs |
+|---|---|---:|---:|---|---|
+| **Lightweight `KTR4` + Auto-AR** *(Accuracy-First Default, `Full k=16`, `PREFILL_MAX_COLD=4`)* | **ON** | **JP Chat `5.09–5.18`** *(E2E `19.5–20.7s`)* · **GSM8K/Code `6.3–16.2`** | `1,116–1,306 ms` (`5–7%` rounds) | **Non-code 15Q `10/11 (90.9%)`** · **GSM8K `7/10`** · **Auditor `3/4`** (`B1` Keigo spotless, `B3` Python 7/7) · Exec Python `2/9` | [`eval15q`](results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) · [`autoar_4t`](results/orchestra_8gpu_kimi_ktr4_autoar_k16_fast_4t.json) |
+| **`V8MB` + `Fast-GEMV` + Top-4 Selective Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`, `VERIFY_MAX_COLD=0`) | **ON (Full-SQ4)** | **JP Chat `3.37–4.21`** · `B1/B2` `5.0` E2E | **`2,008 ms`** *(cut **`3.05×`** from `6,119 ms`, **`76.2%`** DRAM hit)* | **Official 15Q `12/15` (`11/11` [100%] non-code PASS — fixed `Q02/Q03/Q05/H03`!)** · `0` timeouts · GSM8K `6/10` · Auditor `2/4` · Exec Python `1/9` *(under `CODE_MAX_COLD=0` + `skip_v8mb=1`)* | [`fix4_15q`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
+| **`SPINE-TP4` × `8-GPU EP` Fast Direct-AR** (`4× V100 PHB TP4` Spine + `8-GPU EP`, `Full k=16`, `V8MB`, `Fast-GEMV T=1`, Exact `FP32` AR) | **OFF** *(Fast Mode)* | **`10.0–11.2`** *(93L `88.6–90.7 ms`, live JA `11.22`, HTTP `9.5–10.4`)*<br/>*(Ref `k=8`: **`13.1`** [`76.1 ms`])* | Exact `FP32` AR | Clean live EN/JA streaming chat (`9,843` VRAM MoE slots, `6,624` `V8MB`; breaks `10 tok/s` on 2.78T Direct-AR!) | — *(live Orchestra benchmark)* |
+| **`pipeline_3gpu` Fast Chat Direct-AR** (`Full k=16`, `V8MB` `6,624` 4-bit Top-1,024, `Fast-GEMV`) | **OFF** *(Fast Mode)* | **`8.15–8.85`** *(E2E `5.96–7.02`)*<br/>*(Ref `k=8`: `9.73`)* | `112 ms` VRAM HARQ | Clean Japanese & technical prose (`0 B` extra VRAM for `V8MB` 4-bit top-1,024) | — *(public turnkey option)* |
 
 ---
 
@@ -93,6 +97,8 @@ python3 src/build_kimi_wfsa_corpus.py --tok-model /path/to/tiktoken.model \
 # Optional DFlash2 (b=16) self-distillation:
 python3 src/train_kimi_dflash2_b16.py --self-test
 ```
+
+> **Original NVIDIA DGX (`DGX-1 V100 16GB/32GB`, `DGX-2`, `DGX A100` — Projected, Untested On-Site)**: Because the `~$5,000` test rig runs `sm_70` V100s over OCuLink (`~3.2 GB/s`), classic `DGX-1` (`7.2 TB/s` HBM2, `300 GB/s` NVLink, `512 GB` RAM) should match or exceed these numbers (faster TP AllReduce + huge Host RAM HARQ caching), and `DGX-2` / `DGX A100` can keep virtually the entire `V8MB` + Spine 100% resident in VRAM. See [`HOW_IT_FITS_AND_RUNS_EN.md`](../docs/HOW_IT_FITS_AND_RUNS_EN.md#5-1-projected-performance-on-original-dgx-systems-dgx-1--dgx-2--dgx-a100).
 
 > **Security Note**: `kimi_v7_server.py` / `kimi_ktr4_server.py` have no built-in authentication and allow `*` CORS for local UI convenience. Keep `HOST=127.0.0.1` unless running on an isolated LAN or behind an authenticating reverse proxy.
 

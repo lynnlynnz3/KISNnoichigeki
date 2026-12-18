@@ -3,7 +3,7 @@
 [🇯🇵 日本語 (Japanese)](HOW_IT_FITS_AND_RUNS_JA.md) · ← [English Home](../README.md) · 📊 [Benchmarks & Methodology](BENCHMARKS_AND_METHODOLOGY_EN.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README.md)
 
 The most common question about **KISNnoichigeki** is simple:
-> *Official 4-bit `DeepSeek-V4.1-Flash` (552B) is ~300+ GiB, and official 4-bit `Kimi-K3.1-Pro` (2.78T) is **1.56 TB**. How can they possibly fit and run at `16–67 tok/s` (DS41) and **`11+ tok/s`** (Kimi) on a single `128 GB` DGX Spark or an around `$4,000` used-parts PC (`6× V100 16GB` via **OCuLink** + `2× RTX 3090 24GB` = `144 GiB` VRAM)?*
+> *Official 4-bit `DeepSeek-V4.1-Flash` (552B) is ~300+ GiB, and official 4-bit `Kimi-K3.1-Pro` (2.78T) is **1.56 TB**. How can they possibly fit and run at `16–67 tok/s` (DS41) and **`~5+ tok/s` (`ECC-KTR4` ON) / `10–11 tok/s` (`ECC-KTR4` OFF)** (Kimi) on a single `128 GB` DGX Spark or an around `$5,000` used-parts PC (`6× V100 16GB` via **OCuLink** + `2× RTX 3090 24GB` = `144 GiB` VRAM)?*
 
 The answer is **not one trick**, but **four orthogonal mechanisms** working together:
 1. **Neuron-level compression & non-uniform bit allocation** (`KTR3` & `V8MB`)
@@ -109,7 +109,7 @@ On **`DeepSeek-V4.1-Flash` (552B)** running on a single **`1× DGX Spark` (`Swap
 
 ## 5. Pillar 4 — Workload-Matched Heterogeneous Parallelism (Zero InfiniBand)
 
-Why can an around `$4,000` mixed desktop rig (**`6× Tesla V100 16GB` connected via OCuLink** [`sm_70`, HBM2 `900 GB/s`] + **`2× RTX 3090 24GB`** [`sm_86`, GDDR6X `936 GB/s`, NVLink `NV4`] = **`144 GiB` VRAM, `7.27 TB/s` aggregate**) run 2.78T models interactively?
+Why can an around `$5,000` mixed desktop rig (**`6× Tesla V100 16GB` connected via OCuLink** [`sm_70`, HBM2 `900 GB/s`] + **`2× RTX 3090 24GB`** [`sm_86`, GDDR6X `936 GB/s`, NVLink `NV4`] = **`144 GiB` VRAM, `7.27 TB/s` aggregate**) run 2.78T models interactively?
 
 Because **Dense Spine** and **Sparse MoE** have completely different parallelism laws:
 
@@ -118,6 +118,20 @@ Because **Dense Spine** and **Sparse MoE** have completely different parallelism
 1. **MoE → Expert Parallel (`EP`)**: Distributing experts across all GPUs weighted by free VRAM (`24GB` 3090s hold more slots than `16GB` V100s) requires **zero inter-GPU weight copies**. On Kimi `T=1, K=16`, all 92 MoE layers finish in **`~22 ms`** (`45 tok/s` MoE-only equivalent!). On DS41, all `106.97 GiB` of `KTR3` sits 100% Zero-SSD in VRAM for **`30–67.4 tok/s`**!
 2. **Dense Spine → Pipeline / `SPINE-TP4` + `T=1` `Fast-GEMV`**: Profiling revealed that at `T=1`, the `41.66 GiB` Spine consumed **`77.7%`** of step time (`91.67 / 118.02 ms`). Replacing non-coalesced `T=1` kernels with `KIMI_V7_SPINE_FAST_GEMV=1` (2-row/warp `float4` activation sharing + 128B coalesced NVFP4 + 256B coalesced MXFP8 + deterministic Split-K, `34/34` Gate-1 PASS `cos=1.00000000`, `bit_diffs=0`) pushed `pipeline_3gpu` to **`8.15–8.85 tok/s`**, and combining `T=1` `Fast-GEMV` + exact `FP32` AllReduce with **`SPINE-TP4`** (`4× V100` PHB 12/12 P2P Tensor Parallel) × **`8-GPU MoE EP`** broke the `10 tok/s` barrier at **`11.0–11.2 tok/s`** (`Full k=16`, `min 88.6 ms/tok`; **`13.1 tok/s`** at `k=8`)!
 3. **Future Blueprint (`10GbE` Loosely-Coupled Cluster — Untested On-Site)**: The exact same Near-Memory MoE principle extends to leftover office PCs over ordinary `10GbE` LAN: pin expert shards in each PC's local VRAM/DRAM and ship only **`10–14 KiB`/tok FP16 activation vectors** (`~1,000×` smaller than `9–18 MiB` weights; `~33.8 ms/round` single-hop wire baseline for Kimi `92L × T=16`, scaling with per-layer worker fanout).
+
+### 5-1. Projected Performance on Original DGX Systems (`DGX-1` / `DGX-2` / `DGX A100`)
+
+> **Honest Note**: The table below is a **hardware bandwidth, VRAM, and interconnect projection** grounded in our measured `~$5,000` OCuLink `6× V100 + 2× RTX 3090` (`7.27 TB/s`) silicon numbers — we have **not** benchmarked a physical DGX-1, DGX-2, or DGX A100 on-site.
+
+Because single-token MoE decoding is dominated by **HBM/VRAM bandwidth**, **inter-GPU collective latency (AllReduce / EP gather)**, and **VRAM + Host RAM residency**, original NVIDIA DGX systems match or exceed our OCuLink desktop rig:
+
+| System | VRAM / Host RAM / Interconnect | Aggregate VRAM BW | Projected `DeepSeek-V4.1` (552B `ECC-KTR4`) | Projected `Kimi-K3.1-Pro` (2.78T `ECC-KTR4` / `SPINE-TP4`) |
+|---|---|---:|---|---|
+| **Measured Testbed (`~$5,000` PC)**<br/>`6× V100 16GB (OCuLink) + 2× 3090` | `144 GiB` VRAM / `128 GB` RAM<br/>OCuLink `PCIe Gen3 x4` (`~3.2 GB/s`) + PHB | `7.27 TB/s` | **Measured `KTR3` All-in-One**: `29.7–67.4 tok/s` (`0 B` SSD) | **Measured**: `11.0–11.2 tok/s` (`SPINE-TP4`), `~5.5–6.5` / `3.4–5.2 tok/s` (`ECC-KTR4`) |
+| **Original `DGX-1` (32GB)** *(Projection)*<br/>`8× Tesla V100-SXM2 32GB` | **`256 GiB`** VRAM / **`512 GB`** RAM<br/>**NVLink 2.0** (`300 GB/s/GPU`, 10×–40× OCuLink) | `7.20 TB/s` | **Equal or faster**: `107 GiB` KTR3 + Spine + DSpark + Vision + huge Exact-4bit MXFP4 hot cache fit cleanly (`~110 GiB` VRAM + `512 GB` RAM headroom) | **Meaningfully faster**: NVLink cuts TP AllReduce (`~8–11 ms → ~1–2 ms`), `~200 GiB` VRAM MoE + `512 GB` RAM absorbs almost all Full-SQ4 HARQ SSD reads |
+| **Original `DGX-1` (16GB)** *(Projection)*<br/>`8× Tesla V100-SXM2 16GB` | `128 GiB` VRAM / **`512 GB`** RAM<br/>**NVLink 2.0** (`300 GB/s/GPU`) | `7.20 TB/s` | **Comparable (Pure AR)**: set `LLAMA_TRELLIS_CACHE_GB=96–100` so `512 GB` RAM absorbs Engram + Exact-4bit MXFP4 + tiny tail | **Equal or faster**: `42.5 GiB` Spine + `~78 GiB` VRAM MoE + `512 GB` RAM fit cleanly; NVLink accelerates TP AllReduce |
+| **Original `DGX-2`** *(Projection)*<br/>`16× Tesla V100-SXM2 32GB` | **`512 GiB`** VRAM / **`1.5 TB`** RAM<br/>**NVSwitch** | `14.4 TB/s` | **100% Full 4-Bit MXFP4 in VRAM** (no KTR3 needed) | **~100% `V8MB` (`~318 GiB`) + Spine (`42.5 GiB`) resident in VRAM** (`0 B` SSD, `0 B` PCIe; **`~1.5–2×+`** faster) |
+| **`DGX A100` (80GB)** *(Projection)*<br/>`8× A100-SXM4 80GB` | **`640 GiB`** VRAM / **`1–2 TB`** RAM<br/>**NVSwitch** + native `BF16` | **`16.0 TB/s`** | **100% Full 4-Bit MXFP4 in VRAM** (`2.2×` BW) | **`2.2×` HBM2e bandwidth + NVSwitch** (`~2–3×` faster expected) |
 
 ---
 

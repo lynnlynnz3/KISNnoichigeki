@@ -2,39 +2,39 @@
 
 [🇯🇵 日本語 (Japanese)](README_JA.md) · 📘 **[How It Fits & ECC Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 📊 **[Benchmarks & Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md)
 
-Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `< 10 µs` Product-Automaton controllers, and turnkey kits for running frontier sparse MoE models (**`DeepSeek-V4.1-Flash-1214` 552B** & **`Kimi-K3.1-Pro` 2.78T**) on **single workstations (`1× DGX Spark`) or an around `$4,000` used-parts standalone PC (`6× V100 16GB via OCuLink + 2× RTX 3090 24GB`)** via **`KTR4` (`ECC-KTR4` — Adaptive Mixed-Precision MoE with Selective 4-Bit HARQ Re-Verification)**.
+Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `< 10 µs` Product-Automaton controllers, and turnkey kits for running frontier sparse MoE models (**`DeepSeek-V4.1-Flash-1214` 552B** & **`Kimi-K3.1-Pro` 2.78T**) on **single workstations (`1× DGX Spark`) or an around `$5,000` used-parts standalone PC (`6× V100 16GB via OCuLink + 2× RTX 3090 24GB`)** via **`KTR4` (`ECC-KTR4` — Adaptive Mixed-Precision MoE with Selective 4-Bit HARQ Re-Verification)**.
 
 > **Scope & Honest Disclosure**: Pure code, patches, scripts, and unedited raw benchmark logs only — zero model weights are redistributed. `KTR4` is an **adaptive mixed-precision** engine, not a mathematical bitwise lossless guarantee.
 
 ---
 
-## Live 1.0x Uncut Streaming Demo: Kimi 2.78T (`~$4,000` PC) vs. DeepSeek 552B (`1× DGX Spark`)
+## Live 1.0x Uncut Streaming Demo: Kimi 2.78T (`~$5,000` PC) vs. DeepSeek 552B (`1× DGX Spark`)
 
 ![Live 1.0x Uncut Food Debate: Kimi-K3.1-Pro (2.78T, 6x V100 + 2x RTX 3090 PC) vs DeepSeek-V4.1 (552B, 1x DGX Spark)](docs/demo_food_debate_en.gif)
 
 *100% uncut 1.0x real-time live SSE capture (`57.3s`): [Download MP4 (`427 KB`)](docs/demo_food_debate_en.mp4) · [Unedited Per-Token Timestamp JSON Log](docs/demo_food_debate_en_raw_log.json)*
 
 <details>
-<summary><b>Hardware Photo: The Actual ~$4,000 Used-Parts Rig (6× V100 16GB via OCuLink + 2× RTX 3090 24GB)</b></summary>
+<summary><b>Hardware Photo: The Actual ~$5,000 Used-Parts Rig (6× V100 16GB via OCuLink + 2× RTX 3090 24GB)</b></summary>
 
 <p align="center">
-  <img src="docs/orchestra_oculink_4k_rig.jpg" alt="Around $4,000 standalone rig: 6x Tesla V100 16GB via OCuLink + 2x RTX 3090 24GB" width="600" />
+  <img src="docs/orchestra_oculink_4k_rig.jpg" alt="Around $5,000 standalone rig: 6x Tesla V100 16GB via OCuLink + 2x RTX 3090 24GB" width="600" />
 </p>
 
 </details>
 
 > **Honest Note on Prefill Delay (Shown Uncut with In-Video Captions)**:
 > - **`DeepSeek-V4.1` (552B on `1× DGX Spark`)** keeps all `384/384` `KTR3` experts resident in `128 GB` UMA (`0.000 GB` MoE SSD reads), so prefill TTFT is **`1.16–1.25s`** (`7.8–8.5 tok/s` here while `KTR4` 4-bit MXFP4 NVMe HARQ dynamically verifies low-margin English tokens; `14.1–17.5 tok/s` on Japanese).
-> - **`Kimi-K3.1-Pro` (2.78T, `1.56 TB` official on `~$4,000` `144 GiB` VRAM PC)** has `896` experts/layer — fundamentally too large to hold every cold expert in `144 GiB` VRAM at once. During **prompt prefill**, cold experts are streamed from local NVMe RAID (`PREFILL_MAX_COLD=4`) to protect KV cache accuracy (`TTFT 9.9–13.2s` uncut). Once **decode** starts, active hot experts (`6,624` `V8MB`) hit GPU VRAM and stream at **`9.95–10.44 tok/s`** live over HTTP (`11.22 tok/s` standalone).
+> - **`Kimi-K3.1-Pro` (2.78T, `1.56 TB` official on `~$5,000` `144 GiB` VRAM PC)** has `896` experts/layer — fundamentally too large to hold every cold expert in `144 GiB` VRAM at once. During **prompt prefill**, cold experts are streamed from local NVMe RAID (`PREFILL_MAX_COLD=4`) to protect KV cache accuracy (`TTFT 9.9–13.2s` uncut). Once **decode** starts, active hot experts (`6,624` `V8MB`) hit GPU VRAM and stream at **`9.95–10.44 tok/s`** live over HTTP (`11.22 tok/s` standalone).
 
 <details>
 <summary><b>Full Verbatim Unedited Streaming Chat Log (Click to Expand)</b></summary>
 
-- **Turn 1 — `Kimi-K3.1-Pro` (2.78T, `~$4,000` PC)** (`58 tok` · `TTFT 13.16s` · **`10.44 tok/s`** · `Wall 18.61s`):  
+- **Turn 1 — `Kimi-K3.1-Pro` (2.78T, `~$5,000` PC)** (`58 tok` · `TTFT 13.16s` · **`10.44 tok/s`** · `Wall 18.61s`):  
   > Sushi is elegant, but ramen is the true soul food champion: rich broth, springy noodles, customizable toppings feed crowds and budgets alike. Your pristine slices may dazzle one bite; my steaming bowl delivers depth, warmth, satisfaction, and late-night glory every time after spoonful.
 - **Turn 2 — `DeepSeek-V4.1` (552B, `1× DGX Spark`)** (`58 tok` · `TTFT 1.16s` · `7.80 tok/s` · `Wall 8.47s`):  
   > Ramen’s broth can be salty, heavy, and repetitive—one bowl rarely matches sushi’s refined balance of rice, fish, and vinegar. Sushi wins the lively debate because each piece delivers clean flavor, visual elegance, and flexible sharing without drowning taste in oily soup.
-- **Turn 3 — `Kimi-K3.1-Pro` (2.78T, `~$4,000` PC)** (`65 tok` · `TTFT 9.87s` · **`9.95 tok/s`** · `Wall 16.30s`):  
+- **Turn 3 — `Kimi-K3.1-Pro` (2.78T, `~$5,000` PC)** (`65 tok` · `TTFT 9.87s` · **`9.95 tok/s`** · `Wall 16.30s`):  
   > Sushi’s precision can leave you hungry and wallet strained, while ramen’s broth, noodles, pork, egg, and customizable heat build a complete feast. Calling oily soup dull ignores miso, shio, yok toppings; one bowl gives contrast, crunch, warmth, and late-night satisfaction that raw rice cannot deliver.
 - **Turn 4 — `DeepSeek-V4.1` (552B, `1× DGX Spark`)** (`55 tok` · `TTFT 1.25s` · `8.46 tok/s` · `Wall 7.64s`):  
   > Ramen’s broth drowns nuance in salt and oil while sushi’s rice-fish-vinegar balance stays crisp and elegant bite by bite. Sushi wins because its clean flavors, visual grace, and flexible sharing satisfy without a heavy bowl of repetitive soup.
@@ -60,12 +60,14 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
 
 ### 1-2. `Kimi-K3.1-Pro` (2.78T, `93` layers · `92` MoE layers × `896` experts)
 
-| Hardware | Mode & Configuration | Measured Decode (`tok/s`) | Verified Quality (Honest 33Q Audit) | Raw Logs |
-|---|---|---:|---|---|
-| **Standalone PC (`~$4,000` used) `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **NEW `SPINE-TP4` × `8-GPU EP` Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, Exact `FP32` AllReduce) | **`11.0–11.2`** *(93L step `88.6–90.7 ms`, live JA `11.22`, HTTP `9.95–10.44`)*<br/>*(Ref `k=8`: **`13.1`** [`76.1 ms`])* | Clean Japanese & English streaming chat (`9,843` VRAM slots, `6,624` `V8MB`, exact `FP32` AR; live demo above) | [`BENCHMARKS`](docs/BENCHMARKS_AND_METHODOLOGY_EN.md) |
-| **Standalone PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`pipeline_3gpu` Fast Chat Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **`8.15–8.85`** *(E2E `5.96–7.02`)*<br/>*(Ref `k=8`: `9.73`)* | Clean Japanese & technical prose; `6,624` `V8MB` experts resident at `0 B` extra VRAM | [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md) |
-| **Standalone PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB`) | **Lightweight `KTR4` + Auto-AR** (`Full k=16`, 2-bit SQ2, `PREFILL_MAX_COLD=4`) | **JP Chat `5.09–5.18`** *(E2E `19.5–20.7s`)* · **GSM8K/Code `6.3–16.2`** | Non-code 15Q **`10/11 (90.9%)`** · GSM8K `7/10` · Auditor `3/4` · Exec Python `2/9` | [`eval15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) |
-| **Standalone PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB`) | **`V8MB` + `Fast-GEMV` + Top-4 Selective Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`) | **JP Chat `3.37–4.21`** · `B1/B2` `5.0` E2E<br/>*(Verify `6,119 → 2,008 ms`, `3.05×` faster)* | **Official 15Q `12/15` (`11/11` [100%] non-code PASS!)** · `0` timeouts · `76.2%` DRAM Full-SQ4 hit *(Exec Python `1/9` under `CODE_MAX_COLD=0` — open trade-off)* | [`fix4_15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
+> **Summary on `~$5,000` PC (`6× V100 16GB [OCuLink] + 2× RTX 3090`, `144 GiB` VRAM)**: **`~5+ tok/s` with `ECC-KTR4` ON** (accuracy-first default; `5.09–5.18 tok/s` JP chat / `6.3–16.2 tok/s` GSM8K & Code, `90.9–100%` non-code 15Q), and **`10–11.2 tok/s` without `ECC-KTR4`** (`ECC-KTR4` OFF, `SPINE-TP4` fast Direct-AR).
+
+| Hardware | Mode & Configuration | `ECC-KTR4` | Measured Decode (`tok/s`) | Verified Quality (Honest 33Q Audit) | Raw Logs |
+|---|---|---|---:|---|---|
+| **Standalone PC (`~$5,000` used) `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB`) | **Lightweight `KTR4` + Auto-AR** *(Accuracy-First Default, `Full k=16`, `PREFILL_MAX_COLD=4`)* | **ON** | **JP Chat `5.09–5.18`** *(E2E `19.5–20.7s`)* · **GSM8K/Code `6.3–16.2`** | Non-code 15Q **`10/11 (90.9%)`** · GSM8K `7/10` · Auditor `3/4` · Exec Python `2/9` | [`eval15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) |
+| **Standalone PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB`) | **`V8MB` + `Fast-GEMV` + Top-4 Selective Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`) | **ON (Full-SQ4)** | **JP Chat `3.37–4.21`** · `B1/B2` `5.0` E2E<br/>*(Verify `6,119 → 2,008 ms`, `3.05×` faster)* | **Official 15Q `12/15` (`11/11` [100%] non-code PASS!)** · `0` timeouts · `76.2%` DRAM Full-SQ4 hit *(Exec Python `1/9` under `CODE_MAX_COLD=0` — open trade-off)* | [`fix4_15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
+| **Standalone PC (`~$5,000` used) `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **`SPINE-TP4` × `8-GPU EP` Fast Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, Exact `FP32` AllReduce) | **OFF** *(Fast Mode)* | **`10.0–11.2`** *(93L step `88.6–90.7 ms`, live JA `11.22`, HTTP `9.95–10.44`)*<br/>*(Ref `k=8`: **`13.1`** [`76.1 ms`])* | Clean Japanese & English streaming chat (`9,843` VRAM slots, `6,624` `V8MB`, exact `FP32` AR; live demo above) | [`BENCHMARKS`](docs/BENCHMARKS_AND_METHODOLOGY_EN.md) |
+| **Standalone PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`pipeline_3gpu` Fast Chat Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **OFF** *(Fast Mode)* | **`8.15–8.85`** *(E2E `5.96–7.02`)*<br/>*(Ref `k=8`: `9.73`)* | Clean Japanese & technical prose; `6,624` `V8MB` experts resident at `0 B` extra VRAM | [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md) |
 
 ---
 
@@ -156,9 +158,13 @@ CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 ./run_kimi_ktr4_6xv100_16g_2x3090.sh
 
 ---
 
-## Note on Dual `2× 4TB DGX Spark` (`256 GB` UMA + `200GbE`)
+## Note on Original NVIDIA DGX Systems (`DGX-1 V100`, `DGX-2`, `DGX A100`) & Dual `2× 4TB DGX Spark`
 
-Turnkey scripts for running **`Kimi-K3.1-Pro` (2.78T)** on **`2× 4TB DGX Sparks`** (`install_kimi_ktr4_dgx_spark.sh` and `run_kimi_ktr4_dual_dgx_spark.sh`) are included, but we do not have a 2-Spark environment available and have not been able to test them on hardware yet. If you have a dual-Spark setup and would like to try them, see [`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md).
+- **Original NVIDIA DGX (`DGX-1` / `DGX-2` / `DGX A100` — Hardware Projection, Untested On-Site)**: Because our `~$5,000` test rig (`6× V100 16GB` via OCuLink + `2× RTX 3090 24GB` = `144 GiB` VRAM, `7.27 TB/s` aggregate) already runs on `sm_70` V100s over PCIe/OCuLink, **original DGX systems should match or exceed these numbers** (see [detailed bandwidth & NVLink analysis](docs/HOW_IT_FITS_AND_RUNS_EN.md#5-1-projected-performance-on-original-dgx-systems-dgx-1--dgx-2--dgx-a100)):
+  - **`DGX-1` (`8× V100-SXM2 32GB`, `256 GiB` VRAM, `512 GB` RAM, `7.2 TB/s` HBM2, `300 GB/s` NVLink)**: Virtually identical HBM2 bandwidth (`7.2` vs `7.27 TB/s`), **10×–40× faster inter-GPU NVLink** than OCuLink, `+112 GiB` VRAM, and `4×` Host RAM. Expected **equal or faster** on DS41 552B `ECC-KTR4` and **meaningfully faster** on Kimi 2.78T (NVLink slashes TP AllReduce from `~8–11 ms` to `~1–2 ms`, while `~200 GiB` MoE VRAM + `512 GB` RAM absorbs almost all Full-SQ4 HARQ SSD reads).
+  - **`DGX-1` (`8× V100-SXM2 16GB`, `128 GiB` VRAM, `512 GB` RAM, NVLink)**: Kimi 2.78T fits cleanly (`42.5 GiB` Spine + `~78 GiB` MoE VRAM + `512 GB` RAM) and runs **equal or faster** via NVLink; DS41 552B Pure AR `ECC-KTR4` runs comparably by setting `LLAMA_TRELLIS_CACHE_GB=96–100` (with `512 GB` RAM absorbing Engram + Exact-4bit MXFP4).
+  - **`DGX-2` (`16× V100 32GB`, `512 GiB`, NVSwitch) & `DGX A100` (`8× A100 80GB`, `640 GiB`, `16 TB/s`)**: `DGX-2` can pin virtually the entire Kimi `V8MB` + Spine 100% resident in VRAM (Zero-SSD / Zero-PCIe), and `DGX A100` offers `2.2×` HBM bandwidth (~`1.5–3×` faster expected).
+- **Dual `2× 4TB DGX Spark` (`256 GB` UMA + `200GbE`)**: Turnkey scripts for running **`Kimi-K3.1-Pro` (2.78T)** on **`2× 4TB DGX Sparks`** (`install_kimi_ktr4_dgx_spark.sh` and `run_kimi_ktr4_dual_dgx_spark.sh`) are included, but we do not have a 2-Spark environment available and have not been able to test them on hardware yet. If you have a dual-Spark setup and would like to try them, see [`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md).
 
 ---
 

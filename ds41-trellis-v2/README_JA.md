@@ -76,7 +76,8 @@ ENGRAM_DIR=$HOME/engram/ds41_1214 \
 ```
 *(純粋 Zero-SSD `KTR3` `19.95 tok/s` で使う場合は `LLAMA_KTR4_ECC=0` を指定)*
 
-### 2. 単独 `V100×N + RTX 3090×N` PC (`sm_70;sm_86`)
+### 2. 単独 `V100×N + RTX 3090×N` PC / オリジナル `DGX-1` (`sm_70;sm_86`)
+> ※独立 PCIe GPU 環境向けに `run_server_ktr4_4xv100_32g_2x3090.sh` は `LLAMA_UNIT_GPU_DISCRETE=1`（`cudaHostRegisterMapped` ゼロコピー）を自動有効化します。オリジナル `DGX-1`（`8× V100 16GB/32GB`）での見込みは [`HOW_IT_FITS_AND_RUNS_JA.md`](../docs/HOW_IT_FITS_AND_RUNS_JA.md#5-1-オリジナル-dgx-dgx-1--dgx-2--dgx-a100-での性能見込み) を参照してください。
 ```bash
 ./install_ktr4_v100_32g_3090.sh --llama-src /path/to/llama-src
 CUDA_VISIBLE_DEVICES=0,1,2,3,4,5 \

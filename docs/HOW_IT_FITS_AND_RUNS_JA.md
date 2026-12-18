@@ -3,7 +3,7 @@
 [🇬🇧 English](HOW_IT_FITS_AND_RUNS_EN.md) · ← [日本語トップガイド](../README_JA.md) · 📊 [速度・精度の測定法と結果](BENCHMARKS_AND_METHODOLOGY_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README_JA.md) · [ソースコード詳細](KTR4_ARCHITECTURE_JA.md)
 
 **KISNnoichigeki** を見た方が最初に抱く疑問はシンプルです。
-> *公式 4-bit 版でも **`DeepSeek-V4.1` (552B) は約 300+ GiB**、**`Kimi-K3.1-Pro` (2.78T) は 1.56 TB** ある。それがなぜ、`128 GB` の DGX Spark 1 台や、**OCuLink 接続の中古 `V100×6` ＋ `RTX 3090×2` を組んだ約 4,000 ドル級の単独 PC 1 台**（`144 GiB` VRAM）に収まり、`16〜67 tok/s`（DS41）や **`11+ tok/s`**（Kimi）で実用的に動くのか？*
+> *公式 4-bit 版でも **`DeepSeek-V4.1` (552B) は約 300+ GiB**、**`Kimi-K3.1-Pro` (2.78T) は 1.56 TB** ある。それがなぜ、`128 GB` の DGX Spark 1 台や、**OCuLink 接続の中古 `V100×6` ＋ `RTX 3090×2` を組んだ約 5,000 ドル級の単独 PC 1 台**（`144 GiB` VRAM）に収まり、`16〜67 tok/s`（DS41）や **`~5+ tok/s`（`ECC-KTR4` ON）／`10〜11 tok/s`（`ECC-KTR4` OFF）**（Kimi）で実用的に動くのか？*
 
 答えは魔法の 1 手ではなく、**互いに直交する 4 つの仕組みの掛け算** です。
 1. **ニューロン単位の非均等ビット配分・圧縮**（`KTR3` / `V8MB`）
@@ -106,7 +106,7 @@ KISNnoichigeki では GPU VRAM を **0 バイト** も使わず、CPU L2 上で 
 
 ## 5. 仕組み④：計算の性質に合わせた異種並列（Spine 並列 × MoE EP × 3 階層メモリ）
 
-約 4,000 ドル級の中古混在 GPU PC（**OCuLink 接続の `6× Tesla V100 16GB`** [`sm_70`, HBM2 `900 GB/s`] ＋ **`2× RTX 3090 24GB`** [`sm_86`, GDDR6X `936 GB/s`, NVLink `NV4`] = 合計 `144 GiB` VRAM・`7.27 TB/s`）でなぜ爆速が出るのか？
+約 5,000 ドル級の中古混在 GPU PC（**OCuLink 接続の `6× Tesla V100 16GB`** [`sm_70`, HBM2 `900 GB/s`] ＋ **`2× RTX 3090 24GB`** [`sm_86`, GDDR6X `936 GB/s`, NVLink `NV4`] = 合計 `144 GiB` VRAM・`7.27 TB/s`）でなぜ爆速が出るのか？
 
 それは **「密な Spine」と「疎な MoE」で最適な並列方式を分けている** からです。
 
@@ -120,6 +120,20 @@ KISNnoichigeki では GPU VRAM を **0 バイト** も使わず、CPU L2 上で 
 3. **3 階層メモリ（VRAM → Host DRAM → ローカル NVMe RAID）＆ 10GbE 構想**
    - 単体 PC 内で VRAM（最頻）・Host DRAM（準ホット＋Full-SQ4 `76.2%` 命中）・ローカル NVMe RAID（コールド）の 3 階層を自動運用。
    - 同じ「重み（`9〜18 MiB`）ではなく活性ベクトル（`10〜14 KiB`＝約 1/1,000）だけを運ぶ」原理は、将来構想の **10GbE 余剰 PC クラスタ**（※設計図・実機未検証）にもそのまま接続されます。
+
+### 5-1. オリジナル DGX（`DGX-1` / `DGX-2` / `DGX A100`）での性能見込み
+
+> **誠実な注記**：下表は実測済みの約 5,000 ドル級 OCuLink 検証機（`6× V100 16GB + 2× RTX 3090`, 総帯域 `7.27 TB/s`）を基にした **VRAM 帯域・容量・NVLink 物理に基づく見込み値** であり、オリジナル DGX 実機での実測ではありません。
+
+1 トークン MoE デコードは **HBM/VRAM 帯域幅**・**GPU 間通信遅延（AllReduce / EP 集約）**・**VRAM ＋ Host RAM 常駐量** でほぼ決まるため、オリジナルの NVIDIA DGX シリーズでは検証機と同等以上の性能が見込めます：
+
+| システム | VRAM / Host RAM / GPU間接続 | 総 VRAM 帯域 | `DeepSeek-V4.1` (552B `ECC-KTR4`) 見込み | `Kimi-K3.1-Pro` (2.78T `ECC-KTR4` / `SPINE-TP4`) 見込み |
+|---|---|---:|---|---|
+| **実測検証機（約 5,000 ドル級 PC）**<br/>`6× V100 16GB (OCuLink) + 2× 3090` | `144 GiB` VRAM / `128 GB` RAM<br/>OCuLink `PCIe Gen3 x4` (`~3.2 GB/s`) + PHB | `7.27 TB/s` | **実測 (`KTR3` 全部入り)**：`29.7〜67.4 tok/s`（SSD 読込 `0 B`） | **実測**：`11.0〜11.2 tok/s` (`SPINE-TP4`), `~5.5〜6.5` / `3.4〜5.2 tok/s` (`ECC-KTR4`) |
+| **オリジナル `DGX-1` (32GB)** *(見込み)*<br/>`8× Tesla V100-SXM2 32GB` | **`256 GiB`** VRAM / **`512 GB`** RAM<br/>**NVLink 2.0**（`300 GB/s/GPU`、OCuLink の 10〜40 倍） | `7.20 TB/s` | **同等〜高速**：`107 GiB` KTR3＋Spine＋DSpark＋Vision に加え Exact-4bit MXFP4 も大量常駐（`~110 GiB` VRAM＋`512 GB` RAM 余剰） | **明確に高速**：NVLink で TP AllReduce（`~8〜11 ms → ~1〜2 ms`）が激減し、`~200 GiB` VRAM MoE＋`512 GB` RAM が Full-SQ4 HARQ の SSD 読込もほぼ吸収 |
+| **オリジナル `DGX-1` (16GB)** *(見込み)*<br/>`8× Tesla V100-SXM2 16GB` | `128 GiB` VRAM / **`512 GB`** RAM<br/>**NVLink 2.0**（`300 GB/s/GPU`） | `7.20 TB/s` | **Pure AR で同等**：`LLAMA_TRELLIS_CACHE_GB=96〜100` とし `512 GB` RAM で Engram・Exact-4bit MXFP4 を吸収 | **同等〜高速**：`42.5 GiB` Spine＋`~78 GiB` VRAM MoE＋`512 GB` RAM が収まり、NVLink で AllReduce が高速化 |
+| **オリジナル `DGX-2`** *(見込み)*<br/>`16× Tesla V100-SXM2 32GB` | **`512 GiB`** VRAM / **`1.5 TB`** RAM<br/>**NVSwitch** | `14.4 TB/s` | **公式 4-bit MXFP4 を 100% VRAM 常駐可能** | **`V8MB`（`~318 GiB`）＋ Spine（`42.5 GiB`）をほぼ丸ごと VRAM 常駐**（Zero-SSD / Zero-PCIe、**約 1.5〜2 倍以上**） |
+| **`DGX A100` (80GB)** *(見込み)*<br/>`8× A100-SXM4 80GB` | **`640 GiB`** VRAM / **`1〜2 TB`** RAM<br/>**NVSwitch** ＋ ネイティブ `BF16` | **`16.0 TB/s`** | **公式 4-bit MXFP4 を 100% VRAM 常駐可能**（帯域 `2.2 倍`） | **`2.2 倍` の HBM2e 帯域 ＋ NVSwitch**（**約 2〜3 倍高速** 見込み） |
 
 ---
 

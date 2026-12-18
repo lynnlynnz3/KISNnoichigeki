@@ -18,6 +18,8 @@
 #     PROSE/CODE/FACT_LOCK の各状態でマージン低下時のみ `k=16` (+ 任意 Fine) で自動修復。
 # ============================================================================
 set -euo pipefail
+# Raise open-file limit so 92-layer SQ2/V8MB + Full-SQ4 fine.bin descriptors never hit EMFILE (errno=24)
+ulimit -n 65536 2>/dev/null || true
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_DIR="${SCRIPT_DIR}/src"

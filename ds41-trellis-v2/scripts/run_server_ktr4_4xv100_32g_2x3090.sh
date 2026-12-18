@@ -18,6 +18,7 @@
 #   - すべてのマージン/被曝/ルータ重み/二重一致パラメータは環境変数＋実行中 C ABI で動的変更可能。
 # ============================================================================
 set -euo pipefail
+ulimit -n 65536 2>/dev/null || true
 
 PKG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERVER_BIN="${SERVER_BIN:?Set SERVER_BIN=/path/to/llama-server}"
@@ -46,6 +47,8 @@ export LLAMA_ENGRAM_CACHE_MB="${LLAMA_ENGRAM_CACHE_MB:-1024}"
 export LLAMA_UNIT_GPU=1
 export LLAMA_UNIT_GPU_PREFILL=1
 export LLAMA_UNIT_GPU_OVERLAP_SHEXP=1
+# Discrete PCIe GPUs (RTX 3090 / V100) require cudaHostRegisterMapped zero-copy for Host DRAM caches
+export LLAMA_UNIT_GPU_DISCRETE="${LLAMA_UNIT_GPU_DISCRETE:-1}"
 export LLAMA_UNIT_GPU_TRELLIS_DIR="${TRELLIS_DIR}"
 export LLAMA_TRELLIS_CACHE_GB="${LLAMA_TRELLIS_CACHE_GB:-0}"
 export LLAMA_TRELLIS_EP="${LLAMA_TRELLIS_EP:-1}"
