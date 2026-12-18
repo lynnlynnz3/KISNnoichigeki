@@ -25,6 +25,8 @@
 #     ./run_kimi_ktr4_dual_dgx_spark.sh
 # ============================================================================
 set -euo pipefail
+# Raise open-file limit so 92-layer SQ2/V8MB + Full-SQ4 descriptors never hit EMFILE (errno=24)
+ulimit -n 65536 2>/dev/null || true
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_DIR="${SCRIPT_DIR}/src"
@@ -66,13 +68,65 @@ elif [[ "${ROLE}" == "compute" ]]; then
   export OMP_NUM_THREADS="${OMP_NUM_THREADS:-16}"
   export PYTHONUNBUFFERED=1
   export PYTHONPATH="${BUILD_DIR}:${SRC_DIR}:${PYTHONPATH:-}"
+  # Verified opt-in speedups (GB10 UMA keeps KIMI_V7_MOE_KEEP_PAGECACHE=0 to enforce Swap=0 B)
+  export KIMI_V7_SPINE_FAST_GEMV="${KIMI_V7_SPINE_FAST_GEMV:-1}"
+  export KIMI_V7_DSPARK_GPU_ATTN="${KIMI_V7_DSPARK_GPU_ATTN:-1}"
+  export KIMI_V7_MOE_PREFER_V8MB="${KIMI_V7_MOE_PREFER_V8MB:-1}"
+  export KIMI_V7_MOE_KEEP_PAGECACHE="${KIMI_V7_MOE_KEEP_PAGECACHE:-0}"
+
+  ENABLE_KTR4="${ENABLE_KTR4:-1}"
+  KTR4_STRICT_DIGITS="${KTR4_STRICT_DIGITS:-1}"
+  MOE_V8MB_OVERLAY_DIR="${MOE_V8MB_OVERLAY_DIR:-}"
+  MOE_DRAM_FULL_SQ4_SLOTS="${MOE_DRAM_FULL_SQ4_SLOTS:-0}"
+  KTR4_FULL_SQ4_TOP_J="${KTR4_FULL_SQ4_TOP_J:-0}"
+  KTR4_FULL_SQ4_SKIP_V8MB="${KTR4_FULL_SQ4_SKIP_V8MB:-1}"
+  KTR4_FULL_SQ4_MIN_W_SHARE="${KTR4_FULL_SQ4_MIN_W_SHARE:-0.06}"
+  KTR4_AUTO_AR_TAU_THRESH="${KTR4_AUTO_AR_TAU_THRESH:-2.6}"
+  KTR4_AUTO_AR_PROBE_INTERVAL="${KTR4_AUTO_AR_PROBE_INTERVAL:-48}"
 
   EXTRA_ARGS=()
   if [[ -n "${HOT_SNAPSHOT:-}" && -f "${HOT_SNAPSHOT}" ]]; then
-    EXTRA_ARGS+=(--hot-experts-snapshot "${HOT_SNAPSHOT}" --prewarm-max-experts-per-layer "${PREWARM_PER_LAYER:-48}")
+    EXTRA_ARGS+=(--hot-experts-snapshot "${HOT_SNAPSHOT}" --prewarm-max-experts-per-layer "${PREWARM_PER_LAYER:-72}")
   fi
   if [[ -n "${WFSA_PATH:-}" && -f "${WFSA_PATH}" ]]; then
     EXTRA_ARGS+=(--automaton-wfsa-path "${WFSA_PATH}")
+  fi
+  if [[ -n "${MOE_V8MB_OVERLAY_DIR}" && -d "${MOE_V8MB_OVERLAY_DIR}" ]]; then
+    EXTRA_ARGS+=(--moe-v8mb-overlay-dir "${MOE_V8MB_OVERLAY_DIR}")
+  fi
+  if [[ "${MOE_DRAM_FULL_SQ4_SLOTS}" -gt 0 ]]; then
+    EXTRA_ARGS+=(--moe-dram-full-sq4-slots "${MOE_DRAM_FULL_SQ4_SLOTS}")
+  fi
+  if [[ "${KTR4_FULL_SQ4_TOP_J}" -gt 0 ]]; then
+    EXTRA_ARGS+=(--ktr4-full-sq4-top-j "${KTR4_FULL_SQ4_TOP_J}")
+    if [[ "${KTR4_FULL_SQ4_SKIP_V8MB}" == "1" ]]; then
+      EXTRA_ARGS+=(--ktr4-full-sq4-skip-v8mb)
+    fi
+    if [[ "${KTR4_FULL_SQ4_MIN_W_SHARE}" != "0.0" && "${KTR4_FULL_SQ4_MIN_W_SHARE}" != "0" ]]; then
+      EXTRA_ARGS+=(--ktr4-full-sq4-min-w-share "${KTR4_FULL_SQ4_MIN_W_SHARE}")
+    fi
+  fi
+  if [[ "${KTR4_STRICT_DIGITS}" == "1" ]]; then
+    EXTRA_ARGS+=(--ktr4-strict-digits)
+  fi
+  if [[ "${ENABLE_KTR4}" == "1" ]]; then
+    EXTRA_ARGS+=(
+      --ktr4-ecc
+      --ktr4-margin-hard-prose "${KTR4_MARGIN_HARD_PROSE:-0.15}"
+      --ktr4-margin-hard-strict "${KTR4_MARGIN_HARD_STRICT:-0.55}"
+      --ktr4-margin-soft "${KTR4_MARGIN_SOFT:-0.35}"
+      --ktr4-exposure-thresh "${KTR4_EXPOSURE_THRESH:-0.55}"
+      --ktr4-verify-active-k "${KTR4_VERIFY_ACTIVE_K:-16}"
+      --ktr4-verify-fine-m "${KTR4_VERIFY_FINE_M:-0}"
+      --ktr4-verify-max-cold "${KTR4_VERIFY_MAX_COLD:-1}"
+      --ktr4-auto-ar-tau-thresh "${KTR4_AUTO_AR_TAU_THRESH}"
+      --ktr4-auto-ar-probe-interval "${KTR4_AUTO_AR_PROBE_INTERVAL}"
+    )
+  elif [[ "${KTR4_AUTO_AR_TAU_THRESH}" != "0.0" && "${KTR4_AUTO_AR_TAU_THRESH}" != "0" ]]; then
+    EXTRA_ARGS+=(
+      --ktr4-auto-ar-tau-thresh "${KTR4_AUTO_AR_TAU_THRESH}"
+      --ktr4-auto-ar-probe-interval "${KTR4_AUTO_AR_PROBE_INTERVAL}"
+    )
   fi
 
   exec python3 -u "${SERVER_PY}" \
@@ -93,32 +147,24 @@ elif [[ "${ROLE}" == "compute" ]]; then
     --resident-spine --resident-int8 --overlap-shared-moe \
     --spine-min-free-mib 6144 --moe-min-free-mib 6144 \
     --moe-lru-sq2-slots -1 --moe-lru-fine-neurons "${MOE_LRU_FINE_NEURONS:-0}" \
-    --nozo-layer-m-schedule all:0 \
-    --nozo-active-experts 8 --nozo-cache-bias 0.20 --nozo-max-cold-experts 0 \
-    --nozo-cold-anchor-only --nozo-cold-score-margin 0.65 \
-    --prefill-cold-cap --prefill-max-cold-experts 20 \
+    --nozo-layer-m-schedule "${M_SCHEDULE:-all:0}" \
+    --nozo-active-experts "${NOZO_ACTIVE_K:-16}" --nozo-cache-bias "${NOZO_CACHE_BIAS:-0.08}" --nozo-max-cold-experts "${NOZO_MAX_COLD:-0}" \
+    --nozo-cold-anchor-only --nozo-cold-score-margin "${NOZO_COLD_MARGIN:-0.55}" \
+    --prefill-cold-cap --prefill-max-cold-experts "${PREFILL_MAX_COLD:-6}" \
     --topic-decay-shift 0 --repetition-penalty 1.0 \
-    --adaptive-tree --tree-budget 16 --spec-branch-pool-cap 0 \
+    --adaptive-tree --tree-budget "${TREE_BUDGET:-16}" --spec-branch-pool-cap 0 \
     --dspark-sparse-markov-topk 256 \
     --state-adaptive-routing \
-    --prose-spec-branch-pool-cap 16 --prose-active-experts 8 \
-    --code-active-experts 12 --code-cache-bias 0.05 --code-max-cold-experts 2 \
+    --prose-spec-branch-pool-cap "${PROSE_POOL_CAP:-0}" --prose-active-experts "${PROSE_ACTIVE_K:-16}" \
+    --code-active-experts "${CODE_ACTIVE_K:-16}" --code-cache-bias 0.05 --code-max-cold-experts "${CODE_MAX_COLD:-2}" \
     --automaton-drafter --automaton-logit-guard \
     --automaton-lib "${BUILD_DIR}/libkimi_v7_automaton_drafter.so" \
-    --crossword-margin 2.0 --crossword-min-prob-ratio 0.12 \
+    --crossword-margin "${CROSSWORD_MARGIN:-0.0}" --crossword-min-prob-ratio "${CROSSWORD_MIN_PROB_RATIO:-0.0}" \
     --crossword-code-margin 0.0 --crossword-protect-first-n-gen 2 \
     --prefix-cache \
     --moe-rdma-host "${BACKING_HOST}" --moe-rdma-port "${RDMA_PORT}" \
     --moe-rdma-dev "${RDMA_DEV}" --moe-rdma-gid "${RDMA_GID}" \
     --moe-rdma-staging-mib "${RDMA_STAGING_MIB:-256}" \
-    --ktr4-ecc \
-    --ktr4-margin-hard-prose "${KTR4_MARGIN_HARD_PROSE:-0.35}" \
-    --ktr4-margin-hard-strict "${KTR4_MARGIN_HARD_STRICT:-0.70}" \
-    --ktr4-margin-soft "${KTR4_MARGIN_SOFT:-0.75}" \
-    --ktr4-exposure-thresh "${KTR4_EXPOSURE_THRESH:-0.42}" \
-    --ktr4-verify-active-k "${KTR4_VERIFY_ACTIVE_K:-16}" \
-    --ktr4-verify-fine-m "${KTR4_VERIFY_FINE_M:-0}" \
-    --ktr4-verify-max-cold "${KTR4_VERIFY_MAX_COLD:-4}" \
     "${EXTRA_ARGS[@]}" \
     "$@"
 else
