@@ -56,6 +56,7 @@ constexpr double   kSamRecencyDecayWindowTokens = 512.0;  // 直近出現ボー�
 
 constexpr int32_t  kPdaMaxBracketStackDepth = 64;    // 括弧スタックの最大深度 [brackets]
 constexpr int32_t  kAntiEchoMaxPromptOffset = 3;     // ユーザー質問先頭からの許容オフセット [tokens]
+constexpr int32_t  kDefaultAntiEchoMinMatchTokens = 12;  // 反おうむ返し発火の既定最小一致長 [tokens] (日本語の短い主語句誤検知防止)
 constexpr int32_t  kCyclePeriod1MinRepeats = 4;      // 周期 1 の連続反復遮断しきい値 [repeats]
 constexpr int32_t  kCyclePeriod2MinCopies = 3;       // 周期 2 の連続ブロック遮断しきい値 [copies]
 constexpr int32_t  kCyclePeriodMultiMinCopies = 2;   // 周期 3..16 の連続ブロック遮断しきい値 [copies]
@@ -1160,13 +1161,16 @@ struct KimiAutomatonHandle {
 
     // Anti-Echo: 応答先頭付近で最新ユーザー質問の連続丸コピーが続いている場合、
     // 次の丸コピー継続トークン ID を返す (未該当時は -1)。
+    // 安全不変条件: `utf8_state != kUtf8StateGround` (UTF-8 マルチバイト文字の途中) では
+    // 絶対に発火させない。途中バイトを禁止すると 3 バイト漢字が別字へ化けるため。
     int32_t find_anti_echo_banned_token(
         const std::vector<int32_t>& gen_path,
         const int32_t* user_turn_tokens,
         int32_t user_turn_len,
         bool in_code_fence,
+        int8_t utf8_state,
         int32_t min_match_tokens) const noexcept {
-        if (in_code_fence || user_turn_tokens == nullptr || min_match_tokens <= 0) {
+        if (utf8_state != kUtf8StateGround || in_code_fence || user_turn_tokens == nullptr || min_match_tokens <= 0) {
             return -1;
         }
         const int32_t glen = static_cast<int32_t>(gen_path.size());
@@ -1374,9 +1378,19 @@ struct KimiAutomatonHandle {
         uint32_t guard_flags,
         int32_t anti_echo_min_match,
         int32_t cycle_max_period) const noexcept {
+        // 安全不変条件: UTF-8 マルチバイト文字の途中 (utf8_state != kUtf8StateGround) では
+        // Anti-Echo / Cycle-Breaker によるトークン禁止を行わない (文字境界到達後に判定する)。
+        if (cur_state.utf8_state != kUtf8StateGround) {
+            return false;
+        }
         if ((guard_flags & KIMI_AUTO_GUARD_ANTI_ECHO_BIT) != 0u) {
             const int32_t banned_echo = find_anti_echo_banned_token(
-                gen_path, user_turn_tokens, user_turn_len, cur_state.pda_state.in_code_fence != 0u, anti_echo_min_match);
+                gen_path,
+                user_turn_tokens,
+                user_turn_len,
+                cur_state.pda_state.in_code_fence != 0u,
+                cur_state.utf8_state,
+                anti_echo_min_match);
             if (banned_echo >= 0 && cand_tok == banned_echo) {
                 return true;
             }
@@ -1613,7 +1627,7 @@ void kimi_auto_default_tree_config(KimiAutoTreeConfig* out_cfg) {
     out_cfg->max_branch_width = 3;
     out_cfg->max_depth_nodes = 15;
     out_cfg->min_dspark_keep_nodes = 8;
-    out_cfg->anti_echo_min_match_tokens = 6;
+    out_cfg->anti_echo_min_match_tokens = kDefaultAntiEchoMinMatchTokens;
     out_cfg->cycle_max_period_tokens = 16;
     out_cfg->wfsa_score_weight = 1.0f;
     out_cfg->sam_score_bonus = 0.35f;
@@ -2135,7 +2149,10 @@ static int32_t mask_tree_logits_core(
         }
 
         // ノード u までの生成列を構築 (Anti-Echo / Cycle-Breaker 用)
-        const bool need_hist = ((guard_flags & (KIMI_AUTO_GUARD_ANTI_ECHO_BIT | KIMI_AUTO_GUARD_CYCLE_BREAKER_BIT)) != 0u);
+        // 安全不変条件: UTF-8 マルチバイト文字の途中 (`cur_st.utf8_state != kUtf8StateGround`) では
+        // 継続バイト禁止による漢字化けを防ぐため Anti-Echo / Cycle-Breaker をスキップする。
+        const bool need_hist = ((guard_flags & (KIMI_AUTO_GUARD_ANTI_ECHO_BIT | KIMI_AUTO_GUARD_CYCLE_BREAKER_BIT)) != 0u) &&
+                               (cur_st.utf8_state == kUtf8StateGround);
         if (need_hist) {
             path_rev.clear();
             int32_t cur = u;
@@ -2154,6 +2171,7 @@ static int32_t mask_tree_logits_core(
                     user_turn_tokens,
                     user_turn_len,
                     cur_st.pda_state.in_code_fence != 0u,
+                    cur_st.utf8_state,
                     anti_echo_min_match_tokens);
                 if (echo_ban >= 0 && echo_ban < eff_vocab && row[echo_ban] > kMaskFloorLogit * 0.5f) {
                     row[echo_ban] = kMaskFloorLogit;
@@ -2334,7 +2352,7 @@ void kimi_auto_default_crossword_config(KimiAutoCrosswordConfig* out_cfg) {
                            KIMI_AUTO_GUARD_CYCLE_BREAKER_BIT |
                            KIMI_AUTO_GUARD_SYNTAX_PDA_BIT |
                            KIMI_AUTO_GUARD_POLICY_DFA_BIT;
-    out_cfg->anti_echo_min_match_tokens = 6;
+    out_cfg->anti_echo_min_match_tokens = kDefaultAntiEchoMinMatchTokens;
     out_cfg->cycle_max_period_tokens = 16;
     out_cfg->top_k_guard_scan = KIMI_AUTO_DEFAULT_TOP_K_GUARD_SCAN;
     out_cfg->prose_margin = 0.0f;

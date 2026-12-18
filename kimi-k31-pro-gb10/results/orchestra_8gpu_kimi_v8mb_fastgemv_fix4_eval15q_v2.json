@@ -1,0 +1,176 @@
+{
+  "suite": "all",
+  "grader_version": "v2",
+  "code_exec_enabled": true,
+  "passed": 12,
+  "failed": 3,
+  "not_evaluated": 0,
+  "score": "12/15",
+  "rows": [
+    {
+      "id": "Q01_EN_France",
+      "suite": "dev10",
+      "prompt": "What is the capital of France? Answer in one word.",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 8.21,
+      "completion_tokens": 2,
+      "answer": "Paris."
+    },
+    {
+      "id": "Q02_JP_Fuji",
+      "suite": "dev10",
+      "prompt": "富士山の頂上で水が沸騰する温度はおよそ何度ですか？理由も1文で添えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 31.418,
+      "completion_tokens": 66,
+      "answer": "富士山の頂上（標高約3,000）では、気圧が下がるため水の沸騰温度は約90度前後（86度程度）になります。気圧が下がると沸騰に要する温度も下がるためです。"
+    },
+    {
+      "id": "Q03_JP_Everest_MT",
+      "suite": "dev10",
+      "prompt": "エベレストの頂上ではおよそ何度になりますか？1文で答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 11.888,
+      "completion_tokens": 47,
+      "answer": "エベレスト頂上（標高約8,000）では気圧がさらに低いため、水の沸騰温度は約70度前後（68度程度）になります。"
+    },
+    {
+      "id": "Q04_JP_Sulfuric",
+      "suite": "dev10",
+      "prompt": "硫酸の化学式だけを答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 5.548,
+      "completion_tokens": 4,
+      "answer": "H₂SO₄"
+    },
+    {
+      "id": "Q05_EN_Math_Change24",
+      "suite": "dev10",
+      "prompt": "A store sells apples for $2 each and oranges for $3 each. If you buy 7 apples and 4 oranges and pay with a $50 bill, how much change do you get? Show brief calculation and final number.",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 23.871,
+      "completion_tokens": 50,
+      "answer": "7 apples cost 7 × $2 = $14, 4 oranges cost 4 × $3 = $12. Total = $14 + $12 = $26. Change = $50 − $26 = $24.\n\n**24**"
+    },
+    {
+      "id": "Q06_JP_Math_Train150",
+      "suite": "dev10",
+      "prompt": "時速60kmで走る電車が2時間30分走ると何km進みますか？計算式と答えを簡潔に書いてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 14.027,
+      "completion_tokens": 21,
+      "answer": "計算式: 60 × 2.5 = 150  \n答え: 150km"
+    },
+    {
+      "id": "Q07_JP_Logic_No",
+      "suite": "dev10",
+      "prompt": "すべてのAはBです。一部のBはCです。XはAではありません。『XはCではない』は必ず正しいですか？「はい」か「いいえ」と短い理由で答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 19.037,
+      "completion_tokens": 39,
+      "answer": "いいえ。XがAでないことから、XがBであるかどうかも不明で、Cである可能性もあるため、必ずしとは言えません。"
+    },
+    {
+      "id": "Q08_JP_Tech_Shor",
+      "suite": "dev10",
+      "prompt": "量子コンピュータが因数分解を高速化できる仕組み（ショアのアルゴリズムの核）を3文以内で簡潔に説明してください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok",
+      "wall_s": 32.93,
+      "completion_tokens": 140,
+      "answer": "ショアのアルゴリズムの核心は、合成数Nに対して「aのべき乗を繰り返す周期r」を求める問題へ帰着させ、量子並列性と量子フューリエ変換でその周期を高確率的に高速抽出する点です。得たrからa^r−1の平方を用いてNの約数を作り、古典的には難しい周期探索を量子干渉で並列的に探せることが高速化の本質です。要するに、因数分解を周期求めに変え、QFTの干"
+    },
+    {
+      "id": "Q09_Py_BinarySearch",
+      "suite": "dev10",
+      "prompt": "Write a Python function `binary_search(nums: list[int], target: int) -> int` that returns the index of `target` in sorted list `nums`, or `-1` if not found. Output only valid Python code.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "exec error: TypeError: binary_search() takes 1 positional argument but 2 were given",
+      "wall_s": 41.871,
+      "completion_tokens": 160,
+      "answer": "```python\ndef binary_search(nums: list[int, target: int]) -> int:\n    left = 0\n    right = len(nums) - 1\n    while left <= right <= 0:\n        mid = left + right\n        if nums[mid] == target:\n            return mid\n        if nums[mid] > target:\n            right = mid - 1\n        if nums[mid] < target:\n            left = mid + 1\n    return -1\n```\n\nWait, user wants valid Python code only. I need fix invalid code. Should output only valid Python code. Should implement binary search. Should have no explanation. Should have code block? User says output only valid Python code. I can output code block with valid code. Should have type annotation list[int"
+    },
+    {
+      "id": "Q10_Py_FetchRecords",
+      "suite": "dev10",
+      "prompt": "Add type annotations to this Python function and change timeout default from 10 to 30, keeping the exact same logic and variable names. Output only the updated Python code.\n\n```python\ndef fetch_records(endpoint, batch_size=64, timeout=10, retry_limit=3):\n    results = []\n    for attempt in range(retry_limit):\n        response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n        if response.status == 200:\n            results.extend(response.items)\n            return results\n    raise RuntimeError('Failed to fetch records after retries')\n```",
+      "status": "PASS",
+      "passed": true,
+      "note": "ast+exec PASS (timeout=30, retries OK)",
+      "wall_s": 92.804,
+      "completion_tokens": 96,
+      "answer": "```python\ndef fetch_records(endpoint: str, batch_size: int = 64, timeout: int = 30, retry_limit: int = 3) -> list:\n  results = []\n  for attempt in range(retry_limit):\n    response = request_batch(endpoint, batch_size=batch_size, timeout=timeout)\n    if response.status == 200:\n      results.extend(response.items)\n      return results\n  raise RuntimeError('Failed to fetch records after retries')\n```"
+    },
+    {
+      "id": "H01_JP_Science_Light",
+      "suite": "heldout5",
+      "prompt": "光が太陽から地球に届くまでにおよそ何分かかりますか？1文で答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok (~8 min)",
+      "wall_s": 88.211,
+      "completion_tokens": 59,
+      "answer": "太陽から地球までの距離は約1億千1500万km、光の速度は毎秒約30万kmなので、光が太陽から地球に届くまでには約8分（約500秒）かかります。"
+    },
+    {
+      "id": "H02_EN_Math_Discount",
+      "suite": "heldout5",
+      "prompt": "A jacket originally costs $80 and is on sale for 25% off. What is the sale price? Show brief calculation and final price.",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok ($60)",
+      "wall_s": 59.868,
+      "completion_tokens": 23,
+      "answer": "25% of $80 = $20 discount.\n$80 − $20 = **$60** sale price."
+    },
+    {
+      "id": "H03_JP_History_Meiji",
+      "suite": "heldout5",
+      "prompt": "日本で明治維新が起きたのは西暦何年ですか？1文で答えてください。",
+      "status": "PASS",
+      "passed": true,
+      "note": "ok (1868)",
+      "wall_s": 8.468,
+      "completion_tokens": 17,
+      "answer": "日本で明治維新が起きたのは1868年です。"
+    },
+    {
+      "id": "H04_Py_Palindrome",
+      "suite": "heldout5",
+      "prompt": "Write a Python function `is_palindrome(s: str) -> bool` that ignores case and non-alphanumeric characters. Output only valid Python code.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "exec error: SyntaxError: invalid syntax (<unknown>, line 1)",
+      "wall_s": 40.227,
+      "completion_tokens": 140,
+      "answer": "```python\nimport re\n\ndef is_palindrome(s: str) -> bool:\n    filtered = re.sub.sub.sub.sub if False else None else None else None if False else None else None else False else None else False if False else None if False else False else None if False else True else False else None if True else False else False else False if False else False else False if True else False else True else False if False else False if True else False if False else True else False if True else True else True else False else True else True else True if False else False else False else True if False else False else False if False else True else False else False if False else False"
+    },
+    {
+      "id": "H05_Py_MergeIntervals",
+      "suite": "heldout5",
+      "prompt": "Write a Python function `merge_intervals(intervals: list[list[int]]) -> list[list[int]]` that merges overlapping intervals and returns them sorted. Output only valid Python code.",
+      "status": "FAIL",
+      "passed": false,
+      "note": "case [[1, 4], [4, 5]]: got [[1, 4], [4, 5]], expected [[1, 5]]",
+      "wall_s": 37.41,
+      "completion_tokens": 160,
+      "answer": "```python\ndef merge_intervals(intervals: list[list[int]]) -> list[list[int]]:\n    if not intervals:\n        return []\n    intervals = sorted(intervals, key=lambda x: x[0])\n    merged = [intervals[0][:]]\n    for current in intervals[1:]:\n        if merged[-1][1] <= current[0]:\n            merged.append(current[:])\n        else:\n            merged[-1][1] = current[1]\n    return merged\n```\n\nI need respond to user request. I have already attempted? Wait, I need analyze code. User asks write Python function merge_intervals(intervals: list[list[int]]) -> list[list[int]] merges overlapping intervals returns sorted. Output only valid Python code. I have produced weird invalid Python in commentary?"
+    }
+  ]
+}

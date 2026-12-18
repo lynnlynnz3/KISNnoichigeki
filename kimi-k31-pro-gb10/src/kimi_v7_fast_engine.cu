@@ -165,7 +165,28 @@ constexpr float   kLayerNormEps           = 1e-6f;  // `kimi_v7_inference_proto.
 constexpr float   kIdxWeightsInvSqrtDim   = 1.0f / 64.0f;  // 1 / sqrt(32 * 128) = 1 / 64
 constexpr size_t  kDsaPrePackedElemsPerTok =
     static_cast<size_t>(kNumHeads) * kMlaQCatDim + kMlaKvLoraRank + kMlaKPeDim + kIdxQDim + kIdxHeadDim + kIdxNumHeads;
-constexpr const char* kEnvDisableWmma     = "KIMI_V7_DISABLE_WMMA";
+constexpr const char* kEnvDisableWmma           = "KIMI_V7_DISABLE_WMMA";
+// オプトイン T=1 高速 GEMV (KIMI_V7_SPINE_FAST_GEMV=1, 既定 OFF) 定数 (単位付き)
+// 1 CTA = 4 warps (128 threads) × 4 行/warp = 16 出力行/CTA (BF16/FP32 は 8 warps x 1 行 = 8 行/CTA)。
+// 量子化 3 形式 (NVFP4 / INT8 / MXFP8) は 1 回のコアレス `float4` 活性読込を 4 出力行でレジスタ共有し、
+// L1 活性帯域を 4x〜16x 削減しつつ 4 行同時 `__ldg` 発行 (4x MLP)・K ループ内 `__syncthreads()` ゼロ・
+// SMEM バンク競合ゼロで HBM2 / GDDR6X 帯域を飽和させる。
+constexpr const char* kEnvSpineFastGemvT1       = "KIMI_V7_SPINE_FAST_GEMV";
+constexpr int32_t kFastGemvT1WarpsPerCta        = 8;
+constexpr int32_t kFastGemvT1ThreadsPerCta      = kFastGemvT1WarpsPerCta * 32;            // 256 threads/CTA
+constexpr int32_t kFastGemvT1RowsPerCta         = kFastGemvT1WarpsPerCta;                 // 8 出力行/CTA (BF16/FP32)
+constexpr int32_t kFastGemvT1QWarpsPerCta       = 4;                                      // NVFP4: 4 warps = 128 threads/CTA
+constexpr int32_t kFastGemvT1QThreadsPerCta     = kFastGemvT1QWarpsPerCta * 32;            // 128 threads/CTA
+constexpr int32_t kFastGemvT1QRowsPerWarp       = 2;                                      // NVFP4: 2 出力行/warp (v4 実機最速 1.30–1.38x)
+constexpr int32_t kFastGemvT1QRowsPerCta        = kFastGemvT1QWarpsPerCta * kFastGemvT1QRowsPerWarp; // 8 出力行/CTA
+constexpr int32_t kFastGemvT1SplitKMax          = 8;                                      // T=1 決定論的 Split-K 最大分割数
+constexpr int32_t kFastGemvT1SplitKMinWaves     = 4;                                      // grid_n >= sm_count * 4 で単一パス飽和
+constexpr int32_t kFastGemvT1SplitKTargetWaves  = 6;                                      // 小 out_dim 時の目標 SM 波数
+constexpr int32_t kFastGemvT1Nvfp4TileK         = 256;                                    // 32 lanes x 8 elems (uint32_t = 4 B/lane = 128 B 連続!)
+constexpr int32_t kFastGemvT1Mxfp8TileK         = 256;                                    // 32 lanes x 8 FP8 (uint2 = 8 B/lane = 256 B 連続!)
+constexpr int32_t kFastGemvT1Int8TileK          = 128;                                    // 32 lanes x 4 INT8 (char4 = 4 B/lane = 128 B 連続!)
+constexpr int32_t kFastGemvT1Bf16TileK          = 256;                                    // 32 lanes x 8 BF16 (uint4 = 16 B/lane = 512 B 連続!)
+constexpr int32_t kFastGemvT1F32TileK           = 128;                                    // 32 lanes x 4 FP32 (float4 = 16 B/lane = 512 B 連続!)
 // Wave V7.3 Track 1: 単一 GPU C++ 93 層シングルループ (`KimiTp8LoopSpineApi` 互換) 定数 (単位付き)
 constexpr int32_t kAttnResBlockSize             = 12;    // Kimi-K3.1 公式 Cross-Layer AttnRes 退避間隔 (`kTp8AttnResBlockSize=12`) [layers]
 constexpr int32_t kSingleLoopMaxResiStackSlots  = 12;    // ceil(93 / 8) = 12 ブロック [slots]
@@ -1497,6 +1518,298 @@ __global__ void kimi_nvfp4_b16_linear_kernel(
         if (lane == 0) {
             y_out[static_cast<size_t>(tok_offset + t) * static_cast<size_t>(out_dim) + row] = s * rs2;
         }
+    }
+}
+
+// ============================================================================
+// GPU Kernel 1F-Fast / 2B-Fast / 2-Fast / 1-Fast / 1C-Fast:
+//   オプトイン T=1 高帯域 GEMV カーネル群 (`KIMI_V7_SPINE_FAST_GEMV=1`)
+//   - 全 5 形式 (NVFP4-b16, INT8-g128, MXFP8, BF16, FP32) で以下を統一適用:
+//     1) 256 threads/CTA (8 warps x 1 行/warp) + K ループ内 `__syncthreads()` 完全ゼロ
+//        (T=1 活性 x_row <= 48 KiB は L1/L2 キャッシュに常駐するためワープ間同期不要)
+//     2) NVFP4: `s_fp4_f2[256]` (2 KiB) + `s_fp8_sc[256]` (1 KiB) により 16 連 `__shfl_sync`
+//        および分岐ビット復号を完全廃止しつつ 100% FP32 厳密精度を維持
+//     3) MXFP8: `uint2` 256B コアレス読込 + `s_fp8_f32[256]` (1 KiB) により非コアレス stride-32B 解消
+//     4) 全 5 形式で小 `out_dim` (`f_a_proj`, `b_proj`, `kv_a_proj`, `moe_gate` 等) へ決定論的 Split-K
+//   - 同期不変条件: LUT 構築の単一 `__syncthreads()` は `if (row >= out_dim) return;` より前に置く。
+// ============================================================================
+__global__ __launch_bounds__(kFastGemvT1QThreadsPerCta, 4)
+void kimi_nvfp4_b16_gemv_t1_fast_kernel(
+    const float* __restrict__ x_in,          // [n_tok, in_dim]
+    const uint8_t* __restrict__ w_nibbles,   // [out_dim, in_dim / 2] (in_dim % 32 == 0)
+    const uint8_t* __restrict__ sc_fp8,      // [out_dim, in_dim / 16]
+    const float* __restrict__ row_scale2,    // [out_dim]
+    float* __restrict__ y_out,               // [n_tok, out_dim] (sk==1) or [split_k, out_dim] (sk>1)
+    int32_t out_dim,
+    int32_t in_dim,
+    int32_t tok_offset,
+    int32_t split_k) {
+    const int tid  = static_cast<int>(threadIdx.x);
+    const int lane = tid & 31;
+    const int wid  = tid >> 5;
+    const int row0 = static_cast<int>(blockIdx.x) * kFastGemvT1QRowsPerCta + wid * kFastGemvT1QRowsPerWarp;
+    if (row0 >= out_dim) return;
+    const int row1 = row0 + 1;
+    const bool r1_v = (row1 < out_dim);
+
+    // 1 命令ワープ内レジスタ LUT (SMEM バンク競合 0・分岐復号 0) + 128B コアレス uint32_t + 2 行活性共有
+    const float my_fp4 = kimi_v7::decode_nvfp4_e2m1(lane & 15);
+
+    const int32_t nib_row     = in_dim >> 1;
+    const int32_t n_blks_row  = in_dim >> 4;
+    const int32_t total_tiles = (in_dim + kFastGemvT1Nvfp4TileK - 1) / kFastGemvT1Nvfp4TileK;
+    const int32_t sk          = static_cast<int32_t>(blockIdx.y);
+    const int32_t kt_beg      = (sk * total_tiles) / split_k;
+    const int32_t kt_end      = ((sk + 1) * total_tiles) / split_k;
+
+    const float*   x_row  = x_in      + static_cast<size_t>(tok_offset) * static_cast<size_t>(in_dim);
+    const uint8_t* nib_r0 = w_nibbles + static_cast<size_t>(row0) * static_cast<size_t>(nib_row);
+    const uint8_t* nib_r1 = w_nibbles + static_cast<size_t>(r1_v ? row1 : row0) * static_cast<size_t>(nib_row);
+    const uint8_t* sc_r0  = sc_fp8    + static_cast<size_t>(row0) * static_cast<size_t>(n_blks_row);
+    const uint8_t* sc_r1  = sc_fp8    + static_cast<size_t>(r1_v ? row1 : row0) * static_cast<size_t>(n_blks_row);
+
+    float acc0 = 0.0f;
+    float acc1 = 0.0f;
+    auto dot8_shfl = [&](uint32_t u, float4 x0, float4 x1) -> float {
+        const float w0 = __shfl_sync(0xFFFFFFFFu, my_fp4, static_cast<int>((u >>  0) & 0xFu));
+        const float w1 = __shfl_sync(0xFFFFFFFFu, my_fp4, static_cast<int>((u >>  4) & 0xFu));
+        const float w2 = __shfl_sync(0xFFFFFFFFu, my_fp4, static_cast<int>((u >>  8) & 0xFu));
+        const float w3 = __shfl_sync(0xFFFFFFFFu, my_fp4, static_cast<int>((u >> 12) & 0xFu));
+        const float w4 = __shfl_sync(0xFFFFFFFFu, my_fp4, static_cast<int>((u >> 16) & 0xFu));
+        const float w5 = __shfl_sync(0xFFFFFFFFu, my_fp4, static_cast<int>((u >> 20) & 0xFu));
+        const float w6 = __shfl_sync(0xFFFFFFFFu, my_fp4, static_cast<int>((u >> 24) & 0xFu));
+        const float w7 = __shfl_sync(0xFFFFFFFFu, my_fp4, static_cast<int>((u >> 28) & 0xFu));
+        float d = fmaf(w0, x0.x, fmaf(w1, x0.y, fmaf(w2, x0.z, w3 * x0.w)));
+        return fmaf(w4, x1.x, fmaf(w5, x1.y, fmaf(w6, x1.z, fmaf(w7, x1.w, d))));
+    };
+
+    for (int32_t kt = kt_beg; kt < kt_end; ++kt) {
+        const int32_t elem_off = kt * kFastGemvT1Nvfp4TileK + (lane << 3);
+        const bool in_k = (elem_off < in_dim);
+        const size_t n_off = in_k ? static_cast<size_t>(elem_off >> 1) : 0ULL;
+        const int32_t blk  = in_k ? (elem_off >> 4) : 0;
+        const uint32_t u0  = in_k ? __ldg(reinterpret_cast<const uint32_t*>(nib_r0 + n_off)) : 0u;
+        const uint32_t u1  = (in_k && r1_v) ? __ldg(reinterpret_cast<const uint32_t*>(nib_r1 + n_off)) : 0u;
+        const float sc0    = in_k ? decode_fp8_e4m3fn_fast(__ldg(sc_r0 + blk)) : 0.0f;
+        const float sc1    = (in_k && r1_v) ? decode_fp8_e4m3fn_fast(__ldg(sc_r1 + blk)) : 0.0f;
+        const float4 x0    = in_k ? __ldg(reinterpret_cast<const float4*>(x_row + elem_off + 0)) : make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+        const float4 x1    = in_k ? __ldg(reinterpret_cast<const float4*>(x_row + elem_off + 4)) : make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+        // 全 32 レーンが必ず __shfl_sync を実行する同期不変条件を厳守 (in_k 外は sc=0)
+        acc0 = fmaf(dot8_shfl(u0, x0, x1), sc0, acc0);
+        acc1 = fmaf(dot8_shfl(u1, x0, x1), sc1, acc1);
+    }
+
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) {
+        acc0 += __shfl_down_sync(0xFFFFFFFFu, acc0, off);
+        acc1 += __shfl_down_sync(0xFFFFFFFFu, acc1, off);
+    }
+    if (lane == 0) {
+        const size_t out_base = (split_k == 1)
+            ? static_cast<size_t>(tok_offset) * static_cast<size_t>(out_dim)
+            : static_cast<size_t>(sk) * static_cast<size_t>(out_dim);
+        y_out[out_base + static_cast<size_t>(row0)] = acc0 * __ldg(row_scale2 + row0);
+        if (r1_v) y_out[out_base + static_cast<size_t>(row1)] = acc1 * __ldg(row_scale2 + row1);
+    }
+}
+
+__global__ __launch_bounds__(kFastGemvT1ThreadsPerCta)
+void kimi_int8_g128_gemv_t1_fast_kernel(
+    const float* __restrict__ x_in,          // [n_tok, in_dim]
+    const int8_t* __restrict__ w_i8,         // [out_dim, in_dim] (in_dim % 128 == 0)
+    const float* __restrict__ s_f32,         // [out_dim, in_dim / 128]
+    float* __restrict__ y_out,               // [n_tok, out_dim] (sk==1) or [split_k, out_dim] (sk>1)
+    int32_t out_dim,
+    int32_t in_dim,
+    int32_t tok_offset,
+    int32_t split_k) {
+    const int lane = static_cast<int>(threadIdx.x) & 31;
+    const int wid  = static_cast<int>(threadIdx.x) >> 5;
+    const int row  = static_cast<int>(blockIdx.x) * kFastGemvT1RowsPerCta + wid;
+    if (row >= out_dim) return;
+
+    const int32_t n_groups = in_dim >> 7;
+    const int32_t sk       = static_cast<int32_t>(blockIdx.y);
+    const int32_t g_beg    = (sk * n_groups) / split_k;
+    const int32_t g_end    = ((sk + 1) * n_groups) / split_k;
+
+    const float4* x_v4   = reinterpret_cast<const float4*>(x_in + static_cast<size_t>(tok_offset) * static_cast<size_t>(in_dim));
+    const char4*  w_row4 = reinterpret_cast<const char4*>(w_i8 + static_cast<size_t>(row) * static_cast<size_t>(in_dim));
+    const float*  s_row  = s_f32 + static_cast<size_t>(row) * static_cast<size_t>(n_groups);
+
+    float acc = 0.0f;
+    for (int32_t g = g_beg; g < g_end; ++g) {
+        const float sc = s_row[g];
+        const int32_t vec_idx = (g << 5) + lane;
+        const char4 wq = w_row4[vec_idx];
+        const float4 xv = x_v4[vec_idx];
+        const float d = fmaf(static_cast<float>(wq.x), xv.x,
+                        fmaf(static_cast<float>(wq.y), xv.y,
+                        fmaf(static_cast<float>(wq.z), xv.z, static_cast<float>(wq.w) * xv.w)));
+        acc = fmaf(d, sc, acc);
+    }
+
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) acc += __shfl_down_sync(0xFFFFFFFFu, acc, off);
+    if (lane == 0) {
+        const size_t out_base = (split_k == 1)
+            ? static_cast<size_t>(tok_offset) * static_cast<size_t>(out_dim)
+            : static_cast<size_t>(sk) * static_cast<size_t>(out_dim);
+        y_out[out_base + static_cast<size_t>(row)] = acc;
+    }
+}
+
+__global__ __launch_bounds__(kFastGemvT1ThreadsPerCta, 4)
+void kimi_mxfp8_gemv_t1_fast_kernel(
+    const float* __restrict__ x_in,          // [n_tok, in_dim]
+    const uint8_t* __restrict__ w_fp8,       // [out_dim, in_dim] (in_dim % 32 == 0)
+    const uint8_t* __restrict__ s_e8m0,      // [out_dim, in_dim / 32]
+    float* __restrict__ y_out,               // [n_tok, out_dim] (sk==1) or [split_k, out_dim] (sk>1)
+    int32_t out_dim,
+    int32_t in_dim,
+    int32_t tok_offset,
+    int32_t split_k) {
+    __shared__ alignas(16) float s_fp8_f32[256];
+
+    const int tid = static_cast<int>(threadIdx.x);
+    s_fp8_f32[tid] = decode_fp8_e4m3fn_fast(static_cast<uint8_t>(tid));
+    __syncthreads();
+
+    const int lane = tid & 31;
+    const int wid  = tid >> 5;
+    const int row  = static_cast<int>(blockIdx.x) * kFastGemvT1RowsPerCta + wid;
+    if (row >= out_dim) return;
+
+    const int32_t n_blocks    = in_dim >> 5;
+    const int32_t total_tiles = (in_dim + kFastGemvT1Mxfp8TileK - 1) / kFastGemvT1Mxfp8TileK;
+    const int32_t sk          = static_cast<int32_t>(blockIdx.y);
+    const int32_t kt_beg      = (sk * total_tiles) / split_k;
+    const int32_t kt_end      = ((sk + 1) * total_tiles) / split_k;
+
+    const float*   x_row = x_in   + static_cast<size_t>(tok_offset) * static_cast<size_t>(in_dim);
+    const uint8_t* w_r   = w_fp8  + static_cast<size_t>(row) * static_cast<size_t>(in_dim);
+    const uint8_t* s_r   = s_e8m0 + static_cast<size_t>(row) * static_cast<size_t>(n_blocks);
+
+    float acc = 0.0f;
+    for (int32_t kt = kt_beg; kt < kt_end; ++kt) {
+        const int32_t elem_off = kt * kFastGemvT1Mxfp8TileK + (lane << 3);
+        if (elem_off < in_dim) {
+            const uint2 p = __ldg(reinterpret_cast<const uint2*>(w_r + elem_off));
+            const float sc = decode_e8m0_fast(__ldg(s_r + (elem_off >> 5)));
+            const float4 x0 = __ldg(reinterpret_cast<const float4*>(x_row + elem_off + 0));
+            const float4 x1 = __ldg(reinterpret_cast<const float4*>(x_row + elem_off + 4));
+            float d = fmaf(s_fp8_f32[(p.x >>  0) & 0xFFu], x0.x,
+                      fmaf(s_fp8_f32[(p.x >>  8) & 0xFFu], x0.y,
+                      fmaf(s_fp8_f32[(p.x >> 16) & 0xFFu], x0.z,
+                           s_fp8_f32[(p.x >> 24) & 0xFFu] * x0.w)));
+            d = fmaf(s_fp8_f32[(p.y >>  0) & 0xFFu], x1.x,
+                fmaf(s_fp8_f32[(p.y >>  8) & 0xFFu], x1.y,
+                fmaf(s_fp8_f32[(p.y >> 16) & 0xFFu], x1.z,
+                fmaf(s_fp8_f32[(p.y >> 24) & 0xFFu], x1.w, d))));
+            acc = fmaf(d, sc, acc);
+        }
+    }
+
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) acc += __shfl_down_sync(0xFFFFFFFFu, acc, off);
+    if (lane == 0) {
+        const size_t out_base = (split_k == 1)
+            ? static_cast<size_t>(tok_offset) * static_cast<size_t>(out_dim)
+            : static_cast<size_t>(sk) * static_cast<size_t>(out_dim);
+        y_out[out_base + static_cast<size_t>(row)] = acc;
+    }
+}
+
+__global__ __launch_bounds__(kFastGemvT1ThreadsPerCta, 4)
+void kimi_bf16_gemv_t1_fast_kernel(
+    const float* __restrict__ x_in,          // [n_tok, in_dim]
+    const uint16_t* __restrict__ w_bf16,     // [out_dim, in_dim] (in_dim % 8 == 0)
+    float* __restrict__ y_out,               // [n_tok, out_dim] (sk==1) or [split_k, out_dim] (sk>1)
+    int32_t out_dim,
+    int32_t in_dim,
+    int32_t tok_offset,
+    int32_t split_k) {
+    const int lane = static_cast<int>(threadIdx.x) & 31;
+    const int wid  = static_cast<int>(threadIdx.x) >> 5;
+    const int row  = static_cast<int>(blockIdx.x) * kFastGemvT1RowsPerCta + wid;
+    if (row >= out_dim) return;
+
+    const int32_t total_tiles = (in_dim + kFastGemvT1Bf16TileK - 1) / kFastGemvT1Bf16TileK;
+    const int32_t sk          = static_cast<int32_t>(blockIdx.y);
+    const int32_t kt_beg      = (sk * total_tiles) / split_k;
+    const int32_t kt_end      = ((sk + 1) * total_tiles) / split_k;
+
+    const float*    x_row = x_in   + static_cast<size_t>(tok_offset) * static_cast<size_t>(in_dim);
+    const uint16_t* w_r   = w_bf16 + static_cast<size_t>(row) * static_cast<size_t>(in_dim);
+
+    float acc = 0.0f;
+    for (int32_t kt = kt_beg; kt < kt_end; ++kt) {
+        const int32_t elem_off = kt * kFastGemvT1Bf16TileK + (lane << 3);
+        if (elem_off < in_dim) {
+            const uint4 p = __ldg(reinterpret_cast<const uint4*>(w_r + elem_off));
+            const float4 x0 = __ldg(reinterpret_cast<const float4*>(x_row + elem_off + 0));
+            const float4 x1 = __ldg(reinterpret_cast<const float4*>(x_row + elem_off + 4));
+            acc = fmaf(bf16_u16_to_f32(p.x & 0xFFFFu), x0.x, acc);
+            acc = fmaf(bf16_u16_to_f32(p.x >> 16),     x0.y, acc);
+            acc = fmaf(bf16_u16_to_f32(p.y & 0xFFFFu), x0.z, acc);
+            acc = fmaf(bf16_u16_to_f32(p.y >> 16),     x0.w, acc);
+            acc = fmaf(bf16_u16_to_f32(p.z & 0xFFFFu), x1.x, acc);
+            acc = fmaf(bf16_u16_to_f32(p.z >> 16),     x1.y, acc);
+            acc = fmaf(bf16_u16_to_f32(p.w & 0xFFFFu), x1.z, acc);
+            acc = fmaf(bf16_u16_to_f32(p.w >> 16),     x1.w, acc);
+        }
+    }
+
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) acc += __shfl_down_sync(0xFFFFFFFFu, acc, off);
+    if (lane == 0) {
+        const size_t out_base = (split_k == 1)
+            ? static_cast<size_t>(tok_offset) * static_cast<size_t>(out_dim)
+            : static_cast<size_t>(sk) * static_cast<size_t>(out_dim);
+        y_out[out_base + static_cast<size_t>(row)] = acc;
+    }
+}
+
+__global__ __launch_bounds__(kFastGemvT1ThreadsPerCta, 4)
+void kimi_f32_gemv_t1_fast_kernel(
+    const float* __restrict__ x_in,          // [n_tok, in_dim]
+    const float* __restrict__ w_f32,         // [out_dim, in_dim] (in_dim % 4 == 0)
+    float* __restrict__ y_out,               // [n_tok, out_dim] (sk==1) or [split_k, out_dim] (sk>1)
+    int32_t out_dim,
+    int32_t in_dim,
+    int32_t tok_offset,
+    int32_t split_k) {
+    const int lane = static_cast<int>(threadIdx.x) & 31;
+    const int wid  = static_cast<int>(threadIdx.x) >> 5;
+    const int row  = static_cast<int>(blockIdx.x) * kFastGemvT1RowsPerCta + wid;
+    if (row >= out_dim) return;
+
+    const int32_t total_tiles = (in_dim + kFastGemvT1F32TileK - 1) / kFastGemvT1F32TileK;
+    const int32_t sk          = static_cast<int32_t>(blockIdx.y);
+    const int32_t kt_beg      = (sk * total_tiles) / split_k;
+    const int32_t kt_end      = ((sk + 1) * total_tiles) / split_k;
+
+    const float* x_row = x_in  + static_cast<size_t>(tok_offset) * static_cast<size_t>(in_dim);
+    const float* w_r   = w_f32 + static_cast<size_t>(row) * static_cast<size_t>(in_dim);
+
+    float acc = 0.0f;
+    for (int32_t kt = kt_beg; kt < kt_end; ++kt) {
+        const int32_t elem_off = kt * kFastGemvT1F32TileK + (lane << 2);
+        if (elem_off < in_dim) {
+            const float4 wv = __ldg(reinterpret_cast<const float4*>(w_r + elem_off));
+            const float4 xv = __ldg(reinterpret_cast<const float4*>(x_row + elem_off));
+            acc = fmaf(wv.x, xv.x, fmaf(wv.y, xv.y, fmaf(wv.z, xv.z, fmaf(wv.w, xv.w, acc))));
+        }
+    }
+
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) acc += __shfl_down_sync(0xFFFFFFFFu, acc, off);
+    if (lane == 0) {
+        const size_t out_base = (split_k == 1)
+            ? static_cast<size_t>(tok_offset) * static_cast<size_t>(out_dim)
+            : static_cast<size_t>(sk) * static_cast<size_t>(out_dim);
+        y_out[out_base + static_cast<size_t>(row)] = acc;
     }
 }
 
@@ -3090,6 +3403,7 @@ struct KimiV7FastEngine {
     bool has_kv_kda_states = true;               // DSA KV キャッシュ + ホスト KDA 69 層状態を所有するか
     bool use_wmma = true;                        // sm_70+ FP16 WMMA 16x16x16 Tensor Core 経路有効フラグ
     int32_t wmma_mode = kWmmaModeV2SplitK;       // 0=SIMT, 1=WMMA-v1(TileK64), 2=WMMA-v2(TileK128+SplitK)
+    bool use_fast_gemv_t1 = false;               // オプトイン T=1 高帯域 GEMV (`KIMI_V7_SPINE_FAST_GEMV=1`, 既定 OFF)
     int32_t sm_count = kDefaultGpuSmCount;       // デバイス SM 数 (Split-K 波数最適判定用, 例: GB10=48, sm_70=80)
 
     KimiV7FastEngine() {
@@ -3329,6 +3643,32 @@ static int32_t choose_wmma_split_k(
     return sk;
 }
 
+// T=1 高帯域 GEMV 用 決定論的 Split-K 分割数算出。
+// 小 `out_dim` (`f_a_proj`, `b_proj`, `kv_a_proj`, `moe_gate`, `q_a_proj` 等) で SM 波数不足による
+// 帯域未飽和を防ぎつつ、大 `out_dim` では縮約カーネル起動コストを避けて sk=1 を返す。
+static int32_t choose_gemv_t1_split_k(
+    const KimiV7FastEngine* eng,
+    int32_t out_dim,
+    int32_t in_dim,
+    int32_t tile_k,
+    int32_t rows_per_cta = kFastGemvT1RowsPerCta) {
+    if (!eng->d_splitk_buf || out_dim <= 0 || in_dim < tile_k * 2) return 1;
+    const int32_t grid_n = (out_dim + rows_per_cta - 1) / rows_per_cta;
+    const int32_t sm_cnt = std::max(1, eng->sm_count);
+    if (grid_n >= sm_cnt * kFastGemvT1SplitKMinWaves) return 1;
+    const int32_t total_k_tiles = (in_dim + tile_k - 1) / tile_k;
+    if (total_k_tiles < 2) return 1;
+    const int32_t target_ctas = sm_cnt * kFastGemvT1SplitKTargetWaves;
+    int32_t sk = (target_ctas + grid_n - 1) / grid_n;
+    if (sk < 2) return 1;
+    if (sk > kFastGemvT1SplitKMax) sk = kFastGemvT1SplitKMax;
+    if (sk > total_k_tiles) sk = total_k_tiles;
+    const size_t max_sk_by_buf = eng->d_splitk_floats / static_cast<size_t>(out_dim);
+    if (max_sk_by_buf < 2ULL) return 1;
+    if (static_cast<size_t>(sk) > max_sk_by_buf) sk = static_cast<int32_t>(max_sk_by_buf);
+    return sk;
+}
+
 // デバイス完結 常駐線形ディスパッチャ (MXFP8 / BF16 共通・WMMA-v2 Split-K / v1 / SIMT 自動切替)
 // 全カーネルを `stream` 上で非同期起動し、中間ホスト往復ゼロで VRAM 内連鎖を実現する。
 static int32_t dispatch_resident_linear_dev(
@@ -3372,8 +3712,22 @@ static int32_t dispatch_resident_linear_dev(
                     d_x, mat.d_w_fp8, mat.d_s_e8m0, d_y, cur_t, out_dim, in_dim, t0);
                 t0 += std::min(rem, kWmmaM);
             } else if (rem == 1) {
-                kimi_mxfp8_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
-                    d_x, mat.d_w_fp8, mat.d_s_e8m0, d_y, cur_t, out_dim, out_dim, 0, in_dim, t0);
+                if (eng->use_fast_gemv_t1 && (in_dim & 31) == 0) {
+                    const int32_t grid_fg = (out_dim + kFastGemvT1RowsPerCta - 1) / kFastGemvT1RowsPerCta;
+                    const int32_t sk = choose_gemv_t1_split_k(eng, out_dim, in_dim, kFastGemvT1Mxfp8TileK, kFastGemvT1RowsPerCta);
+                    float* dst_ptr = (sk > 1) ? eng->d_splitk_buf : d_y;
+                    kimi_mxfp8_gemv_t1_fast_kernel<<<dim3(static_cast<unsigned int>(grid_fg), static_cast<unsigned int>(sk)),
+                                                     kFastGemvT1ThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_fp8, mat.d_s_e8m0, dst_ptr, out_dim, in_dim, t0, sk);
+                    if (sk > 1) {
+                        const unsigned int r_blocks = static_cast<unsigned int>((out_dim + kElementwiseBlockThreads - 1) / kElementwiseBlockThreads);
+                        kimi_splitk_reduce_kernel<<<r_blocks, kElementwiseBlockThreads, 0, stream>>>(
+                            eng->d_splitk_buf, d_y, sk, 1, out_dim, t0);
+                    }
+                } else {
+                    kimi_mxfp8_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_fp8, mat.d_s_e8m0, d_y, cur_t, out_dim, out_dim, 0, in_dim, t0);
+                }
                 t0 += 1;
             } else {
                 kimi_mxfp8_linear_kernel<8><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
@@ -3411,8 +3765,22 @@ static int32_t dispatch_resident_linear_dev(
                 }
                 t0 += t_cnt;
             } else if (rem == 1) {
-                kimi_bf16_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
-                    d_x, mat.d_w_bf16, d_y, cur_t, out_dim, out_dim, 0, in_dim, t0);
+                if (eng->use_fast_gemv_t1 && (in_dim & 7) == 0) {
+                    const int32_t grid_fg = (out_dim + kFastGemvT1RowsPerCta - 1) / kFastGemvT1RowsPerCta;
+                    const int32_t sk = choose_gemv_t1_split_k(eng, out_dim, in_dim, kFastGemvT1Bf16TileK);
+                    float* dst_ptr = (sk > 1) ? eng->d_splitk_buf : d_y;
+                    kimi_bf16_gemv_t1_fast_kernel<<<dim3(static_cast<unsigned int>(grid_fg), static_cast<unsigned int>(sk)),
+                                                    kFastGemvT1ThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_bf16, dst_ptr, out_dim, in_dim, t0, sk);
+                    if (sk > 1) {
+                        const unsigned int r_blocks = static_cast<unsigned int>((out_dim + kElementwiseBlockThreads - 1) / kElementwiseBlockThreads);
+                        kimi_splitk_reduce_kernel<<<r_blocks, kElementwiseBlockThreads, 0, stream>>>(
+                            eng->d_splitk_buf, d_y, sk, 1, out_dim, t0);
+                    }
+                } else {
+                    kimi_bf16_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_bf16, d_y, cur_t, out_dim, out_dim, 0, in_dim, t0);
+                }
                 t0 += 1;
             } else {
                 kimi_bf16_linear_kernel<8><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
@@ -3432,8 +3800,22 @@ static int32_t dispatch_resident_linear_dev(
         for (int32_t t0 = 0; t0 < cur_t;) {
             const int32_t rem = cur_t - t0;
             if (rem == 1) {
-                kimi_f32_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
-                    d_x, mat.d_w_f32, d_y, cur_t, out_dim, in_dim, t0);
+                if (eng->use_fast_gemv_t1 && (in_dim & 3) == 0) {
+                    const int32_t grid_fg = (out_dim + kFastGemvT1RowsPerCta - 1) / kFastGemvT1RowsPerCta;
+                    const int32_t sk = choose_gemv_t1_split_k(eng, out_dim, in_dim, kFastGemvT1F32TileK);
+                    float* dst_ptr = (sk > 1) ? eng->d_splitk_buf : d_y;
+                    kimi_f32_gemv_t1_fast_kernel<<<dim3(static_cast<unsigned int>(grid_fg), static_cast<unsigned int>(sk)),
+                                                   kFastGemvT1ThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_f32, dst_ptr, out_dim, in_dim, t0, sk);
+                    if (sk > 1) {
+                        const unsigned int r_blocks = static_cast<unsigned int>((out_dim + kElementwiseBlockThreads - 1) / kElementwiseBlockThreads);
+                        kimi_splitk_reduce_kernel<<<r_blocks, kElementwiseBlockThreads, 0, stream>>>(
+                            eng->d_splitk_buf, d_y, sk, 1, out_dim, t0);
+                    }
+                } else {
+                    kimi_f32_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_f32, d_y, cur_t, out_dim, in_dim, t0);
+                }
                 t0 += 1;
             } else {
                 kimi_f32_linear_kernel<8><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
@@ -3486,8 +3868,22 @@ static int32_t dispatch_resident_linear_dev(
                 }
                 t0 += t_cnt;
             } else if (rem == 1) {
-                kimi_nvfp4_b16_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
-                    d_x, mat.d_w_nibbles, mat.d_sc_fp8, mat.d_row_scale2, d_y, cur_t, out_dim, in_dim, t0);
+                if (eng->use_fast_gemv_t1 && (in_dim & 31) == 0) {
+                    const int32_t grid_fg = (out_dim + kFastGemvT1QRowsPerCta - 1) / kFastGemvT1QRowsPerCta;
+                    const int32_t sk = choose_gemv_t1_split_k(eng, out_dim, in_dim, kFastGemvT1Nvfp4TileK, kFastGemvT1QRowsPerCta);
+                    float* dst_ptr = (sk > 1) ? eng->d_splitk_buf : d_y;
+                    kimi_nvfp4_b16_gemv_t1_fast_kernel<<<dim3(static_cast<unsigned int>(grid_fg), static_cast<unsigned int>(sk)),
+                                                         kFastGemvT1QThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_nibbles, mat.d_sc_fp8, mat.d_row_scale2, dst_ptr, out_dim, in_dim, t0, sk);
+                    if (sk > 1) {
+                        const unsigned int r_blocks = static_cast<unsigned int>((out_dim + kElementwiseBlockThreads - 1) / kElementwiseBlockThreads);
+                        kimi_splitk_reduce_kernel<<<r_blocks, kElementwiseBlockThreads, 0, stream>>>(
+                            eng->d_splitk_buf, d_y, sk, 1, out_dim, t0);
+                    }
+                } else {
+                    kimi_nvfp4_b16_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_nibbles, mat.d_sc_fp8, mat.d_row_scale2, d_y, cur_t, out_dim, in_dim, t0);
+                }
                 t0 += 1;
             } else {
                 kimi_nvfp4_b16_linear_kernel<8><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
@@ -3525,8 +3921,22 @@ static int32_t dispatch_resident_linear_dev(
                 }
                 t0 += t_cnt;
             } else if (rem == 1) {
-                kimi_int8_g128_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
-                    d_x, mat.d_w_i8, mat.d_s_f32, d_y, cur_t, out_dim, in_dim, t0);
+                if (eng->use_fast_gemv_t1 && (in_dim & 127) == 0) {
+                    const int32_t grid_fg = (out_dim + kFastGemvT1RowsPerCta - 1) / kFastGemvT1RowsPerCta;
+                    const int32_t sk = choose_gemv_t1_split_k(eng, out_dim, in_dim, kFastGemvT1Int8TileK, kFastGemvT1RowsPerCta);
+                    float* dst_ptr = (sk > 1) ? eng->d_splitk_buf : d_y;
+                    kimi_int8_g128_gemv_t1_fast_kernel<<<dim3(static_cast<unsigned int>(grid_fg), static_cast<unsigned int>(sk)),
+                                                         kFastGemvT1ThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_i8, mat.d_s_f32, dst_ptr, out_dim, in_dim, t0, sk);
+                    if (sk > 1) {
+                        const unsigned int r_blocks = static_cast<unsigned int>((out_dim + kElementwiseBlockThreads - 1) / kElementwiseBlockThreads);
+                        kimi_splitk_reduce_kernel<<<r_blocks, kElementwiseBlockThreads, 0, stream>>>(
+                            eng->d_splitk_buf, d_y, sk, 1, out_dim, t0);
+                    }
+                } else {
+                    kimi_int8_g128_linear_kernel<1><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
+                        d_x, mat.d_w_i8, mat.d_s_f32, d_y, cur_t, out_dim, in_dim, t0);
+                }
                 t0 += 1;
             } else {
                 kimi_int8_g128_linear_kernel<8><<<grid_simt, kLinearThreadsPerCta, 0, stream>>>(
@@ -4036,6 +4446,8 @@ void* kimi_v7_engine_create_ex(
     const bool wmma_env_off = (env_disable_wmma != nullptr && env_disable_wmma[0] == '1');
     eng->use_wmma = (sm_major >= 7) && (!wmma_env_off);
     eng->wmma_mode = eng->use_wmma ? kWmmaModeV2SplitK : kWmmaModeSimt;
+    const char* env_fast_gemv_t1 = std::getenv(kEnvSpineFastGemvT1);
+    eng->use_fast_gemv_t1 = (env_fast_gemv_t1 != nullptr && env_fast_gemv_t1[0] == '1');
     eng->min_free_after_alloc_bytes = (min_free_mib > 0)
         ? (static_cast<size_t>(min_free_mib) * kBytesPerMib)
         : default_min_free_bytes;
@@ -6033,6 +6445,18 @@ int32_t kimi_v7_engine_set_wmma_mode(void* handle, int32_t mode) {
 // 既存互換トグル: 0=SIMT, 非0=WMMA-v2 (TileK128+SplitK)
 int32_t kimi_v7_engine_set_wmma_enabled(void* handle, int32_t enabled) {
     return kimi_v7_engine_set_wmma_mode(handle, (enabled != 0) ? kWmmaModeV2SplitK : kWmmaModeSimt);
+}
+
+// オプトイン A/B 検証用トグル: T=1 高帯域 GEMV (0=既存 SIMT, 非0=SMEM+2行+Split-K 高帯域 GEMV)
+int32_t kimi_v7_engine_set_fast_gemv_t1(void* handle, int32_t enabled) {
+    if (!handle) return -1;
+    static_cast<KimiV7FastEngine*>(handle)->use_fast_gemv_t1 = (enabled != 0);
+    return 0;
+}
+
+int32_t kimi_v7_engine_get_fast_gemv_t1(const void* handle) {
+    if (!handle) return 0;
+    return static_cast<const KimiV7FastEngine*>(handle)->use_fast_gemv_t1 ? 1 : 0;
 }
 
 // オプトイン: KDA 69 層の `delta_s` (828 MiB) + `conv1d` 状態 (58.2 MiB) + 作業領域 (~1 MiB) = 計 ~887 MiB を

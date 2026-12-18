@@ -746,6 +746,73 @@ def test_12_pda_dangling_bracket_recovery_and_five_state_crossword(lib_path: Pat
     print("[PASS] TEST 12: PDA Dangling-Bracket Recovery, 5-State CODE_PROSE Crossword & Prefix-State Query")
 
 
+def test_13_mid_utf8_anti_echo_and_short_jp_subject_safety(lib_path: Path) -> None:
+    """UTF-8 途中バイトでの Anti-Echo 誤禁止 (漢字化け) 防止と 6-token 主語句保護を検証する。"""
+    id_to_b, m = _build_toy_vocab()
+    V = len(id_to_b)
+    # 模擬トークン列: [q0, q1, q2, q3, q4, futsu_b0, futsu_b1, futsu_b2, q6, q7, q8, t_ha, t_kiatsu]
+    # 6 トークン一致後の次トークンが 3 バイト漢字「沸」の 3 バイト目 (`futsu_b2`) である状況を作る。
+    user_mid_utf8 = [
+        m["q0"], m["q1"], m["q2"], m["q3"], m["q4"],
+        m["futsu_b0"], m["futsu_b1"], m["futsu_b2"],
+        m["q6"], m["q7"], m["q8"], m["t_ha"], m["t_kiatsu"],
+    ]
+    with KimiProductAutomatonEngine(vocab_size=V, lib_path=lib_path) as eng:
+        eng.register_vocab_bytes(id_to_b, special_ground_ids={m["eog"]})
+
+        # 1) anti_echo_min_match_tokens=6 を明示しても、UTF-8 継続状態 (futsu_b0 -> futsu_b1 後) では
+        #    3 バイト目 `futsu_b2` を絶対に禁止してはならない (エベレストの「頂」->「頁/頻」化け回帰防止)!
+        lg = np.full((1, V), -5.0, dtype=np.float32)
+        lg[0, m["futsu_b2"]] = 25.0
+        lg[0, m["cont_80"]] = 10.0  # 別の合法継続バイト (誤って選ばれると漢字が別字へ化ける!)
+        masked, st = eng.mask_tree_logits(
+            lg,
+            [m["futsu_b1"]],
+            [-1],
+            generated_prefix_tokens=user_mid_utf8[:6],  # q0..q4 + futsu_b0; + anchor futsu_b1 = 7 tokens match!
+            user_turn_tokens=user_mid_utf8,
+            guard_flags=kAutoGuardUtf8Bit | kAutoGuardAntiEchoBit,
+            anti_echo_min_match_tokens=6,
+        )
+        assert int(np.argmax(masked[0])) == m["futsu_b2"], (
+            f"Anti-Echo corrupted mid-UTF-8 continuation byte! argmax={int(np.argmax(masked[0]))}"
+        )
+        assert st["anti_echo_banned_tokens"] == 0
+
+        # 2) 新既定値 (anti_echo_min_match_tokens=12) では 6 トークンの日本語主語句は遮断せず、
+        #    12 トークン以上の丸コピーのみ確実に遮断する。
+        lg_short = np.full((1, V), -5.0, dtype=np.float32)
+        lg_short[0, m["q6"]] = 20.0
+        lg_short[0, m["ans_alt"]] = 10.0
+        user_long = [
+            m["q0"], m["q1"], m["q2"], m["q3"], m["q4"], m["q5"],
+            m["q6"], m["q7"], m["q8"], m["t_ha"], m["t_kiatsu"], m["t_low"], m["t_boil"],
+        ]
+        m_short, st_short = eng.mask_tree_logits(
+            lg_short,
+            [m["q5"]],
+            [-1],
+            generated_prefix_tokens=user_long[:5],  # 6-token Japanese subject echo -> must be allowed by default!
+            user_turn_tokens=user_long,
+            guard_flags=kAutoGuardUtf8Bit | kAutoGuardAntiEchoBit,
+        )
+        assert int(np.argmax(m_short[0])) == m["q6"] and st_short["anti_echo_banned_tokens"] == 0
+
+        lg_long = np.full((1, V), -5.0, dtype=np.float32)
+        lg_long[0, m["t_boil"]] = 20.0
+        lg_long[0, m["ans_alt"]] = 10.0
+        m_long, st_long = eng.mask_tree_logits(
+            lg_long,
+            [m["t_low"]],
+            [-1],
+            generated_prefix_tokens=user_long[:11],  # 12-token verbatim echo -> MUST be blocked!
+            user_turn_tokens=user_long,
+            guard_flags=kAutoGuardUtf8Bit | kAutoGuardAntiEchoBit,
+        )
+        assert int(np.argmax(m_long[0])) == m["ans_alt"] and st_long["anti_echo_banned_tokens"] == 1
+    print("[PASS] TEST 13: Mid-UTF-8 Anti-Echo Safety & 12-Token Japanese Subject Protection")
+
+
 def main() -> None:
     lib_path = _compile_test_library()
     test_1_utf8_dfa(lib_path)
@@ -760,7 +827,8 @@ def main() -> None:
     test_10_automaton_native_state_crossword_and_numeric_loop(lib_path)
     test_11_mixed_backtick_and_fuzzy_loop_guard(lib_path)
     test_12_pda_dangling_bracket_recovery_and_five_state_crossword(lib_path)
-    print("\n=== ALL 12/12 PRODUCT AUTOMATON GATE-1 CPU TESTS PASSED ===")
+    test_13_mid_utf8_anti_echo_and_short_jp_subject_safety(lib_path)
+    print("\n=== ALL 13/13 PRODUCT AUTOMATON GATE-1 CPU TESTS PASSED ===")
 
 
 if __name__ == "__main__":

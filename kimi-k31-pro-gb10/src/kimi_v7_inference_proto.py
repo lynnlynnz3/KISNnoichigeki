@@ -728,6 +728,58 @@ class Gpu4MoeBridge:
                 ctypes.POINTER(ctypes.c_int64),
             ]
             self.lib.kimi_v7_moe_get_dram_sq2_stats.restype = ctypes.c_int32
+        self._has_v8mb_overlay_abi = hasattr(self.lib, "kimi_v7_moe_set_v8mb_overlay_dir")
+        if self._has_v8mb_overlay_abi:
+            self.lib.kimi_v7_moe_set_v8mb_overlay_dir.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+            self.lib.kimi_v7_moe_set_v8mb_overlay_dir.restype = ctypes.c_int32
+            if hasattr(self.lib, "kimi_v7_moe_get_v8mb_runtime_loads"):
+                self.lib.kimi_v7_moe_get_v8mb_runtime_loads.argtypes = [ctypes.c_void_p]
+                self.lib.kimi_v7_moe_get_v8mb_runtime_loads.restype = ctypes.c_int64
+        self._full_sq4_mode = False
+        self._has_full_sq4_abi = (
+            hasattr(self.lib, "kimi_v7_moe_set_full_sq4_mode")
+            and hasattr(self.lib, "kimi_v7_moe_get_full_sq4_mode")
+        )
+        if self._has_full_sq4_abi:
+            self.lib.kimi_v7_moe_set_full_sq4_mode.argtypes = [ctypes.c_void_p, ctypes.c_int32]
+            self.lib.kimi_v7_moe_set_full_sq4_mode.restype = ctypes.c_int32
+            self.lib.kimi_v7_moe_get_full_sq4_mode.argtypes = [ctypes.c_void_p]
+            self.lib.kimi_v7_moe_get_full_sq4_mode.restype = ctypes.c_int32
+        self._has_dram_full_sq4_cache_abi = (
+            hasattr(self.lib, "kimi_v7_moe_init_dram_full_sq4_cache")
+            and hasattr(self.lib, "kimi_v7_moe_get_dram_full_sq4_stats")
+        )
+        if self._has_dram_full_sq4_cache_abi:
+            self.lib.kimi_v7_moe_init_dram_full_sq4_cache.argtypes = [ctypes.c_int32]
+            self.lib.kimi_v7_moe_init_dram_full_sq4_cache.restype = ctypes.c_int32
+            self.lib.kimi_v7_moe_get_dram_full_sq4_stats.argtypes = [
+                ctypes.POINTER(ctypes.c_int32),
+                ctypes.POINTER(ctypes.c_int32),
+                ctypes.POINTER(ctypes.c_int64),
+                ctypes.POINTER(ctypes.c_int64),
+            ]
+            self.lib.kimi_v7_moe_get_dram_full_sq4_stats.restype = ctypes.c_int32
+        self._has_ktr4_full_sq4_top_j_abi = (
+            hasattr(self.lib, "kimi_v7_moe_set_ktr4_full_sq4_top_j")
+            and hasattr(self.lib, "kimi_v7_moe_get_ktr4_full_sq4_top_j")
+        )
+        if self._has_ktr4_full_sq4_top_j_abi:
+            self.lib.kimi_v7_moe_set_ktr4_full_sq4_top_j.argtypes = [ctypes.c_int32]
+            self.lib.kimi_v7_moe_set_ktr4_full_sq4_top_j.restype = ctypes.c_int32
+            self.lib.kimi_v7_moe_get_ktr4_full_sq4_top_j.argtypes = []
+            self.lib.kimi_v7_moe_get_ktr4_full_sq4_top_j.restype = ctypes.c_int32
+        self._has_ktr4_lowbit_filter_abi = (
+            hasattr(self.lib, "kimi_v7_moe_set_ktr4_full_sq4_lowbit_filter")
+            and hasattr(self.lib, "kimi_v7_moe_get_ktr4_full_sq4_skip_v8mb")
+            and hasattr(self.lib, "kimi_v7_moe_get_ktr4_full_sq4_min_w_share")
+        )
+        if self._has_ktr4_lowbit_filter_abi:
+            self.lib.kimi_v7_moe_set_ktr4_full_sq4_lowbit_filter.argtypes = [ctypes.c_int32, ctypes.c_float]
+            self.lib.kimi_v7_moe_set_ktr4_full_sq4_lowbit_filter.restype = ctypes.c_int32
+            self.lib.kimi_v7_moe_get_ktr4_full_sq4_skip_v8mb.argtypes = []
+            self.lib.kimi_v7_moe_get_ktr4_full_sq4_skip_v8mb.restype = ctypes.c_int32
+            self.lib.kimi_v7_moe_get_ktr4_full_sq4_min_w_share.argtypes = []
+            self.lib.kimi_v7_moe_get_ktr4_full_sq4_min_w_share.restype = ctypes.c_float
         self._has_warm_dram_abi = hasattr(self.lib, "kimi_v7_moe_warm_dram_sq2_layer")
         if self._has_warm_dram_abi:
             self.lib.kimi_v7_moe_warm_dram_sq2_layer.argtypes = [
@@ -1015,6 +1067,122 @@ class Gpu4MoeBridge:
         rc = self.lib.kimi_v7_moe_set_store_root(self.handle, str(moe_dir).encode("utf-8"))
         if rc != 0:
             raise RuntimeError(f"kimi_v7_moe_set_store_root failed rc={rc}")
+
+    def set_v8mb_overlay_dir(self, overlay_dir: str | Path | None) -> int:
+        """オプトイン: ローカル非破壊 KISNV8MB Candidate-D ホットオーバーレイを登録する (None/空文字で解除)。"""
+        if not self._has_v8mb_overlay_abi or not self.handle:
+            return 0
+        raw = "" if overlay_dir is None else str(overlay_dir).strip()
+        arg = raw.encode("utf-8") if raw else None
+        rc = int(self.lib.kimi_v7_moe_set_v8mb_overlay_dir(self.handle, arg))
+        if rc < 0:
+            raise RuntimeError(f"kimi_v7_moe_set_v8mb_overlay_dir({raw!r}) failed rc={rc}")
+        return rc
+
+    def get_v8mb_runtime_loads(self) -> int:
+        """KISNV8MB オーバーレイから読み込んだエキスパート累積回数を返す。"""
+        if not self._has_v8mb_overlay_abi or not self.handle or not hasattr(self.lib, "kimi_v7_moe_get_v8mb_runtime_loads"):
+            return 0
+        return int(self.lib.kimi_v7_moe_get_v8mb_runtime_loads(self.handle))
+
+    def set_full_sq4_mode(self, enabled: bool) -> None:
+        """オプトイン: Full 4-bit Nested H64-SQ4 常時モードを切り替える。"""
+        if not self._has_full_sq4_abi or not self.handle:
+            if enabled:
+                raise RuntimeError("Loaded libkimi_v7_moe.so does not export kimi_v7_moe_set_full_sq4_mode")
+            return
+        en = bool(enabled)
+        rc = int(self.lib.kimi_v7_moe_set_full_sq4_mode(self.handle, 1 if en else 0))
+        if rc != 0:
+            raise RuntimeError(f"kimi_v7_moe_set_full_sq4_mode({en}) failed rc={rc} on GPU {self.gpu_idx}")
+        self._full_sq4_mode = en
+
+    def get_full_sq4_mode(self) -> bool:
+        if not self._has_full_sq4_abi or not self.handle:
+            return False
+        val = int(self.lib.kimi_v7_moe_get_full_sq4_mode(self.handle)) > 0
+        self._full_sq4_mode = val
+        return val
+
+    def init_dram_full_sq4_cache(self, max_experts: int) -> bool:
+        """オプトイン: プロセス共有 Host DRAM Full-SQ4 プール (`16.734 MiB/exp`) を初期化する。"""
+        if not self._has_dram_full_sq4_cache_abi:
+            return False
+        rc = int(self.lib.kimi_v7_moe_init_dram_full_sq4_cache(int(max_experts)))
+        return rc == 0
+
+    def get_dram_full_sq4_stats(self) -> dict[str, Any]:
+        """プロセス共有 Host DRAM Full-SQ4 キャッシュの統計を返す。"""
+        if not self._has_dram_full_sq4_cache_abi:
+            return {
+                "supported": False,
+                "enabled": False,
+                "cap_experts": 0,
+                "used_experts": 0,
+                "hits": 0,
+                "misses": 0,
+                "hit_rate": 0.0,
+                "hit_pct": 0.0,
+            }
+        c_cap = ctypes.c_int32(0)
+        c_used = ctypes.c_int32(0)
+        c_hits = ctypes.c_int64(0)
+        c_misses = ctypes.c_int64(0)
+        rc = int(
+            self.lib.kimi_v7_moe_get_dram_full_sq4_stats(
+                ctypes.byref(c_cap),
+                ctypes.byref(c_used),
+                ctypes.byref(c_hits),
+                ctypes.byref(c_misses),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"kimi_v7_moe_get_dram_full_sq4_stats failed rc={rc}")
+        hits = int(c_hits.value)
+        misses = int(c_misses.value)
+        tot = hits + misses
+        cap = int(c_cap.value)
+        return {
+            "supported": True,
+            "enabled": cap > 0,
+            "cap_experts": cap,
+            "used_experts": int(c_used.value),
+            "hits": hits,
+            "misses": misses,
+            "hit_rate": round(hits / tot, 4) if tot > 0 else 0.0,
+            "hit_pct": round(100.0 * hits / tot, 2) if tot > 0 else 0.0,
+        }
+
+    def set_ktr4_full_sq4_top_j(self, top_j: int) -> bool:
+        """オプトイン: KTR4 選択的 Full-SQ4 オーバーレイの上位エキスパート昇格数 Top-J (`0`=全K, `1..16`) を設定。"""
+        if not self._has_ktr4_full_sq4_top_j_abi:
+            return False
+        rc = int(self.lib.kimi_v7_moe_set_ktr4_full_sq4_top_j(int(top_j)))
+        if rc != 0:
+            raise RuntimeError(f"kimi_v7_moe_set_ktr4_full_sq4_top_j({top_j}) failed rc={rc}")
+        return True
+
+    def get_ktr4_full_sq4_top_j(self) -> int:
+        if not self._has_ktr4_full_sq4_top_j_abi:
+            return 0
+        return int(self.lib.kimi_v7_moe_get_ktr4_full_sq4_top_j())
+
+    def set_ktr4_full_sq4_lowbit_filter(self, skip_v8mb: bool, min_w_share: float) -> bool:
+        """オプトイン: DeepSeek 式 lowbit KTR4 Full-SQ4 フィルタ (V8MB 済み除外 + ルータ重み占有率下限) を設定。"""
+        if not self._has_ktr4_lowbit_filter_abi:
+            return False
+        rc = int(self.lib.kimi_v7_moe_set_ktr4_full_sq4_lowbit_filter(1 if skip_v8mb else 0, float(min_w_share)))
+        if rc != 0:
+            raise RuntimeError(f"kimi_v7_moe_set_ktr4_full_sq4_lowbit_filter({skip_v8mb}, {min_w_share}) failed rc={rc}")
+        return True
+
+    def get_ktr4_full_sq4_lowbit_filter(self) -> dict[str, Any]:
+        if not self._has_ktr4_lowbit_filter_abi:
+            return {"skip_v8mb": False, "min_w_share": 0.0}
+        return {
+            "skip_v8mb": bool(self.lib.kimi_v7_moe_get_ktr4_full_sq4_skip_v8mb()),
+            "min_w_share": round(float(self.lib.kimi_v7_moe_get_ktr4_full_sq4_min_w_share()), 4),
+        }
 
     def prefetch_hint(
         self,
@@ -2036,6 +2204,62 @@ class MultiGpuMoePool:
         if not self.bridges:
             return False
         return self.bridges[0].init_dram_sq2_cache(int(max_experts))
+
+    def set_v8mb_overlay_dir(self, overlay_dir: str | Path | None) -> int:
+        """全配下 GPU へ KISNV8MB Candidate-D オーバーレイディレクトリを登録する。"""
+        n_layers = 0
+        for b in self.bridges:
+            n_layers = b.set_v8mb_overlay_dir(overlay_dir)
+        return n_layers
+
+    def get_v8mb_runtime_loads(self) -> int:
+        return sum(b.get_v8mb_runtime_loads() for b in self.bridges)
+
+    def set_full_sq4_mode(self, enabled: bool) -> None:
+        for b in self.bridges:
+            b.set_full_sq4_mode(bool(enabled))
+
+    def get_full_sq4_mode(self) -> bool:
+        return bool(self.bridges and self.bridges[0].get_full_sq4_mode())
+
+    def init_dram_full_sq4_cache(self, max_experts: int) -> bool:
+        if not self.bridges:
+            return False
+        return self.bridges[0].init_dram_full_sq4_cache(int(max_experts))
+
+    def get_dram_full_sq4_stats(self) -> dict[str, Any]:
+        if not self.bridges:
+            return {
+                "supported": False,
+                "enabled": False,
+                "cap_experts": 0,
+                "used_experts": 0,
+                "hits": 0,
+                "misses": 0,
+                "hit_rate": 0.0,
+                "hit_pct": 0.0,
+            }
+        return self.bridges[0].get_dram_full_sq4_stats()
+
+    def set_ktr4_full_sq4_top_j(self, top_j: int) -> bool:
+        if not self.bridges:
+            return False
+        return self.bridges[0].set_ktr4_full_sq4_top_j(int(top_j))
+
+    def get_ktr4_full_sq4_top_j(self) -> int:
+        if not self.bridges:
+            return 0
+        return self.bridges[0].get_ktr4_full_sq4_top_j()
+
+    def set_ktr4_full_sq4_lowbit_filter(self, skip_v8mb: bool, min_w_share: float) -> bool:
+        if not self.bridges:
+            return False
+        return self.bridges[0].set_ktr4_full_sq4_lowbit_filter(bool(skip_v8mb), float(min_w_share))
+
+    def get_ktr4_full_sq4_lowbit_filter(self) -> dict[str, Any]:
+        if not self.bridges:
+            return {"skip_v8mb": False, "min_w_share": 0.0}
+        return self.bridges[0].get_ktr4_full_sq4_lowbit_filter()
 
     def get_dram_sq2_stats(self) -> dict[str, Any]:
         """プロセス共有 Host DRAM SQ2 キャッシュの統計を返す。"""

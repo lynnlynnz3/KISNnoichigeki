@@ -36,10 +36,14 @@ export PYTHONUNBUFFERED=1
 export PYTHONPATH="${BUILD_DIR}:${SRC_DIR}:${PYTHONPATH:-}"
 # オプトイン GPU GQA ドラフター (Orchestra 実測 9.5–15.4x 高速化, 既定 ON; C++/Python ライブラリ単体は既定 OFF)
 export KIMI_V7_DSPARK_GPU_ATTN="${KIMI_V7_DSPARK_GPU_ATTN:-1}"
+# オプトイン T=1 高帯域 Spine GEMV (実機 Gate-1 cos=1.00000000, det=0: NVFP4 1.44–1.48x, MXFP8 1.59–1.70x)
+export KIMI_V7_SPINE_FAST_GEMV="${KIMI_V7_SPINE_FAST_GEMV:-1}"
 # オプトイン 2-Island GPU P2P MoE リダクション:
 #   - PCIe V100 (PHB/PIX) では 5 枚同時ピン留め D2H (1.232ms/L) が PCIe P2P 4:1 集約 (1.931ms/L) より速いため既定 0
 #   - SXM2 NVLink 構成のみ 1 を指定すること (Spine 3090<->3090 NV4 P2P DMA は常時自動有効)
 export KIMI_V7_MOE_P2P_REDUCE="${KIMI_V7_MOE_P2P_REDUCE:-0}"
+# オプトイン OS Pagecache 保持 (0=GB10 UMA 向け DONTNEED 維持、1=独立 DRAM PC の空き RAM を第2.5キャッシュ活用)
+export KIMI_V7_MOE_KEEP_PAGECACHE="${KIMI_V7_MOE_KEEP_PAGECACHE:-0}"
 
 HOST="${HOST:-127.0.0.1}"
 PORT="${PORT:-18450}"
@@ -83,6 +87,13 @@ MOE_LRU_FINE_NEURONS="${MOE_LRU_FINE_NEURONS:-0}"   # M_SCHEDULE で常時 Fine 
 # オプトイン: オートマトン動的投機ゲーティング (0.0=常に T=16 ツリー、2.6=Orchestra 向け損益分岐自動切替)
 KTR4_AUTO_AR_TAU_THRESH="${KTR4_AUTO_AR_TAU_THRESH:-0.0}"
 KTR4_AUTO_AR_PROBE_INTERVAL="${KTR4_AUTO_AR_PROBE_INTERVAL:-48}"
+# オプトイン: KISNV8MB (4-bit Top-1,024 混載) + 選択的 Full-SQ4 4-bit オーバーレイ + DeepSeek 式 lowbit フィルタ
+MOE_V8MB_OVERLAY_DIR="${MOE_V8MB_OVERLAY_DIR:-}"
+MOE_DRAM_FULL_SQ4_SLOTS="${MOE_DRAM_FULL_SQ4_SLOTS:-0}"
+KTR4_FULL_SQ4_TOP_J="${KTR4_FULL_SQ4_TOP_J:-0}"
+KTR4_FULL_SQ4_SKIP_V8MB="${KTR4_FULL_SQ4_SKIP_V8MB:-0}"
+KTR4_FULL_SQ4_MIN_W_SHARE="${KTR4_FULL_SQ4_MIN_W_SHARE:-0.0}"
+KTR4_STRICT_DIGITS="${KTR4_STRICT_DIGITS:-0}"
 
 if [[ ! -f "${SERVER_PY}" ]]; then
   SERVER_PY="${SRC_DIR}/kimi_v7_server.py"
@@ -110,6 +121,24 @@ if [[ "${ENABLE_HIPPOCAMPUS}" == "1" ]]; then
 fi
 if [[ "${ENABLE_C_LOOP}" == "1" ]]; then
   EXTRA_ARGS+=(--single-gpu-c-loop)
+fi
+if [[ -n "${MOE_V8MB_OVERLAY_DIR}" && -d "${MOE_V8MB_OVERLAY_DIR}" ]]; then
+  EXTRA_ARGS+=(--moe-v8mb-overlay-dir "${MOE_V8MB_OVERLAY_DIR}")
+fi
+if [[ "${MOE_DRAM_FULL_SQ4_SLOTS}" -gt 0 ]]; then
+  EXTRA_ARGS+=(--moe-dram-full-sq4-slots "${MOE_DRAM_FULL_SQ4_SLOTS}")
+fi
+if [[ "${KTR4_FULL_SQ4_TOP_J}" -gt 0 ]]; then
+  EXTRA_ARGS+=(--ktr4-full-sq4-top-j "${KTR4_FULL_SQ4_TOP_J}")
+fi
+if [[ "${KTR4_FULL_SQ4_SKIP_V8MB}" == "1" ]]; then
+  EXTRA_ARGS+=(--ktr4-full-sq4-skip-v8mb)
+fi
+if [[ "${KTR4_FULL_SQ4_MIN_W_SHARE}" != "0.0" && "${KTR4_FULL_SQ4_MIN_W_SHARE}" != "0" ]]; then
+  EXTRA_ARGS+=(--ktr4-full-sq4-min-w-share "${KTR4_FULL_SQ4_MIN_W_SHARE}")
+fi
+if [[ "${KTR4_STRICT_DIGITS}" == "1" ]]; then
+  EXTRA_ARGS+=(--ktr4-strict-digits)
 fi
 if [[ "${ENABLE_KTR4}" == "1" ]]; then
   EXTRA_ARGS+=(

@@ -41,6 +41,7 @@ from kimi_v7_fast_proto import build_tree_verify_plan, kKimiTreeMaxNodes
 kAutoMaxTreeNodes: int = 32
 kAutoWfsaMaxOrderTokens: int = 6
 kAutoDefaultTopKGuardScan: int = 64
+kAutoDefaultAntiEchoMinMatchTokens: int = 12  # 反おうむ返し発火の既定最小連続一致長 [tokens] (短い日本語主語句の誤遮断防止)
 kAutoDefaultDsparkRootTopK: int = 32  # WFSA 誘導用に DSpark pos+1 から抽出する上位確率候補数 [tokens]
 
 kAutoGuardUtf8Bit: int = 1 << 0
@@ -785,7 +786,7 @@ class KimiProductAutomatonEngine:
         generated_prefix_tokens: Sequence[int] = (),
         user_turn_tokens: Sequence[int] | None = None,
         guard_flags: int = kAutoGuardAllBits,
-        anti_echo_min_match_tokens: int = 6,
+        anti_echo_min_match_tokens: int = kAutoDefaultAntiEchoMinMatchTokens,
         cycle_max_period_tokens: int = 16,
         top_k_guard_scan: int = kAutoDefaultTopKGuardScan,
     ) -> tuple[np.ndarray, dict[str, int | float]]:
@@ -873,7 +874,7 @@ class KimiProductAutomatonEngine:
         code_min_prob_ratio: float = 0.0,
         protect_first_n_gen_tokens: int = 0,
         protect_digits_and_units: bool = True,
-        anti_echo_min_match_tokens: int = 6,
+        anti_echo_min_match_tokens: int = kAutoDefaultAntiEchoMinMatchTokens,
         cycle_max_period_tokens: int = 16,
         top_k_guard_scan: int = kAutoDefaultTopKGuardScan,
         in_place: bool = False,

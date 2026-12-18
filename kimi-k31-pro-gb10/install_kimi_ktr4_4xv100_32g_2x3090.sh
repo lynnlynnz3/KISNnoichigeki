@@ -143,8 +143,8 @@ if [[ -f "${SRC_DIR}/patch_kimi_ktr4_server.py" && -f "${SRC_DIR}/kimi_v7_server
   cp -f "${SRC_DIR}/kimi_ktr4_automaton_ecc.py" "${BUILD_DIR}/kimi_ktr4_automaton_ecc.py"
 fi
 
-# 4. Gate-1 自己検証 (KTR4 Automaton ECC 10/10 + Product Automaton 12/12)
-echo "[GATE-1] Running Kimi KTR4 Automaton ECC self-test (10/10)..."
+# 4. Gate-1 自己検証 (KTR4 Automaton ECC 11/11 + Product Automaton 13/13)
+echo "[GATE-1] Running Kimi KTR4 Automaton ECC self-test (11/11)..."
 PYTHONPATH="${SRC_DIR}:${BUILD_DIR}:${PYTHONPATH:-}" python3 "${SRC_DIR}/test_kimi_ktr4_automaton_ecc.py"
 if [[ -f "${SRC_DIR}/test_kimi_v7_pipeline_cloop_gate1.py" ]]; then
   echo "[GATE-1] Running Multi-GPU Pipeline Spine C++ c_loop self-test..."

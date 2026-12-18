@@ -235,8 +235,13 @@ class KimiKtr4EccController:
         committed_prefix_tail: list[int],
         exposure: float,
         strict_state: bool,
+        strict_token_ids: set[int] | frozenset[int] | None = None,
     ) -> KimiKtr4RoundDecision:
-        """採択予定の `winner_nodes` 経路を走査し、HARQ Exact 再検証の要否を判定する。"""
+        """採択予定の `winner_nodes` 経路を走査し、HARQ Exact 再検証の要否を判定する。
+
+        `strict_token_ids` (オプトイン: 数字・等号など数値厳密トークン集合) が指定された場合、
+        通常文章状態 (`strict_state=False`) でも該当トークン位置のみ `margin_hard_strict` を適用する。
+        """
         dec = KimiKtr4RoundDecision(exposure=float(exposure), strict_state=bool(strict_state))
         if not self.cfg.enabled or not winner_nodes:
             return dec
@@ -244,7 +249,6 @@ class KimiKtr4EccController:
         self.rounds_total += 1
         self.sum_exposure += float(exposure)
 
-        base_hard = self.cfg.margin_hard_strict if strict_state else self.cfg.margin_hard_prose
         hist = list(committed_prefix_tail[-2:])
 
         for pos_i, node_idx in enumerate(winner_nodes):
@@ -261,6 +265,13 @@ class KimiKtr4EccController:
             if margin < dec.min_margin:
                 dec.min_margin = margin
 
+            is_digit_strict = bool(
+                strict_token_ids is not None
+                and (cur_tok in strict_token_ids or top1_id in strict_token_ids)
+            )
+            pos_strict = bool(strict_state) or is_digit_strict
+            base_hard = self.cfg.margin_hard_strict if pos_strict else self.cfg.margin_hard_prose
+
             ng_hot = self.lookup_ngram_hot(prev2, prev1)
             if ng_hot:
                 self.ngram_hits += 1
@@ -273,7 +284,12 @@ class KimiKtr4EccController:
 
             triggered_reason: str | None = None
             if margin < base_hard:
-                triggered_reason = "hard_strict" if strict_state else "hard_prose"
+                if strict_state:
+                    triggered_reason = "hard_strict"
+                elif is_digit_strict:
+                    triggered_reason = "hard_strict_digit"
+                else:
+                    triggered_reason = "hard_prose"
             elif ng_hot and margin < eff_hard:
                 triggered_reason = "ngram_boosted"
             elif margin < eff_soft and exposure >= self.cfg.exposure_thresh:
@@ -284,6 +300,8 @@ class KimiKtr4EccController:
                 dec.trigger_pos_in_winner = pos_i
                 dec.reason = triggered_reason
                 dec.ngram_hit = ng_hot
+                if is_digit_strict:
+                    dec.strict_state = True
 
         return dec
 
@@ -388,3 +406,33 @@ class KimiKtr4EccController:
             "verify_active_k": int(self.cfg.verify_active_k),
             "verify_fine_m": int(self.cfg.verify_fine_m),
         }
+
+
+def build_ktr4_strict_digit_token_ids(tok: Any) -> frozenset[int]:
+    """トークナイザ語彙から ASCII 数字 (`0-9`) または等号 (`=`) を含むトークン ID 集合を構築する。
+
+    `PureTiktokenBPE` のように `id_to_bytes: dict[int, bytes]` を持つ場合は
+    UTF-8 の ASCII 非衝突性（`0x30..0x39`, `0x3d` はマルチバイト文字に現れない）を
+    利用して < 10 ms で全語彙を走査し、それ以外のトークナイザには `decode([tid])` で安全にフォールバックする。
+    """
+    digit_ids: set[int] = set()
+    id_to_bytes = getattr(tok, "id_to_bytes", None)
+    if isinstance(id_to_bytes, dict):
+        for tid, raw in id_to_bytes.items():
+            if isinstance(raw, (bytes, bytearray)) and any(
+                (48 <= b <= 57) or (b == 61) for b in raw
+            ):
+                digit_ids.add(int(tid))
+        return frozenset(digit_ids)
+
+    vsz = int(getattr(tok, "vocab_size", 0) or 0)
+    if vsz <= 0 and hasattr(tok, "__len__"):
+        vsz = int(len(tok))
+    for tid in range(vsz):
+        try:
+            piece = tok.decode([tid])
+        except Exception:
+            continue
+        if isinstance(piece, str) and any(("0" <= ch <= "9") or (ch == "=") for ch in piece):
+            digit_ids.add(tid)
+    return frozenset(digit_ids)

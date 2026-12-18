@@ -12,6 +12,7 @@ from kimi_ktr4_automaton_ecc import (
     KimiKtr4AdapterEvent,
     KimiKtr4Config,
     KimiKtr4EccController,
+    build_ktr4_strict_digit_token_ids,
     compute_top1_top2_margin_np,
     estimate_round_exposure,
 )
@@ -38,7 +39,7 @@ def main() -> int:
         strict_state=True,
     )
     assert not d0.should_verify
-    print("[PASS 1/10] Default OFF opt-in invariant")
+    print("[PASS 1/12] Default OFF opt-in invariant")
 
     spy_events: list[KimiKtr4AdapterEvent] = []
     ctrl = KimiKtr4EccController(
@@ -65,7 +66,7 @@ def main() -> int:
         strict_state=True,
     )
     assert not d2.should_verify and d2.fast_top1_tokens == [3]
-    print("[PASS 2/10] High-margin Spark-local fast-path skip")
+    print("[PASS 2/12] High-margin Spark-local fast-path skip")
 
     # 3. PROSE_BODY low margin (< 0.80) triggers hard_prose
     l_prose = np.stack([make_logits(7, 2.0, 8, 1.4)], axis=0)
@@ -78,7 +79,7 @@ def main() -> int:
         strict_state=False,
     )
     assert d3.should_verify and d3.reason == "hard_prose"
-    print("[PASS 3/10] PROSE_BODY hard low-margin trigger")
+    print("[PASS 3/12] PROSE_BODY hard low-margin trigger")
 
     # 4. CODE_SYNTAX / FACT_LOCK tightened margin (1.10 < 1.40) triggers hard_strict
     l_code = np.stack([make_logits(11, 3.0, 12, 1.9)], axis=0)
@@ -91,7 +92,7 @@ def main() -> int:
         strict_state=True,
     )
     assert d4.should_verify and d4.reason == "hard_strict"
-    print("[PASS 4/10] CODE_SYNTAX / FACT_LOCK strict margin trigger")
+    print("[PASS 4/12] CODE_SYNTAX / FACT_LOCK strict margin trigger")
 
     # 5. Same margin (1.10) in PROSE with low exposure (0.18 < 0.25) skips!
     d5 = ctrl.evaluate_winner_path(
@@ -103,7 +104,7 @@ def main() -> int:
         strict_state=False,
     )
     assert not d5.should_verify
-    print("[PASS 5/10] PROSE + low-exposure skip")
+    print("[PASS 5/12] PROSE + low-exposure skip")
 
     # 6. Exact exposure (k=16, max_cold=-1, fine_m=256) yields 0.0 -> skips!
     exp_exact = estimate_round_exposure(active_k=16, max_cold=-1, fine_m=256, round_lru_sq2_hit_pct=100.0)
@@ -117,7 +118,7 @@ def main() -> int:
         strict_state=False,
     )
     assert not d6.should_verify
-    print("[PASS 6/10] Zero-exposure exact pass skip")
+    print("[PASS 6/12] Zero-exposure exact pass skip")
 
     # 7. n-gram flip learning + boost + Adapter callback
     # Margin 1.20 in PROSE with exposure 0.18 -> initially skipped
@@ -160,7 +161,7 @@ def main() -> int:
     assert st["round_top1_change_rate_pct"] == 100.0
     assert st["tokens_verified"] == 1 and st["token_top1_disagreements"] == 1
     assert st["ngram_entries"] == 1 and st["ngram_hits"] == 1
-    print("[PASS 7/10] n-gram flip memory + boost + adapter callback")
+    print("[PASS 7/12] n-gram flip memory + boost + adapter callback")
 
     # 8. Margin exactness with ties, negative values, and NaNs
     arr = np.array([-5.0, -2.5, math.nan, -1.0, -2.5, -1.0], dtype=np.float32)
@@ -169,7 +170,7 @@ def main() -> int:
     arr[5] = -3.75
     t2, m2, ok2 = compute_top1_top2_margin_np(arr)
     assert ok2 and t2 == 3 and abs(m2 - 1.5) < 1e-6
-    print("[PASS 8/10] NumPy Top-1/Top-2 margin exactness (ties, negatives, NaNs)")
+    print("[PASS 8/12] NumPy Top-1/Top-2 margin exactness (ties, negatives, NaNs)")
 
     # 9. Dynamic runtime policy update without server restart
     ctrl.update_policy(margin_hard_prose=0.20, margin_hard_strict=0.30, margin_soft=0.40, verify_active_k=12)
@@ -187,7 +188,7 @@ def main() -> int:
         committed_prefix_tail=[3001], exposure=0.45, strict_state=False,
     )
     assert d9b.should_verify
-    print("[PASS 9/10] Live dynamic runtime policy mutation & clamping")
+    print("[PASS 9/12] Live dynamic runtime policy mutation & clamping")
 
     # 10. Multi-token-per-round counter separation invariant (never mix rounds and token positions)
     c10 = KimiKtr4EccController(KimiKtr4Config(enabled=True))
@@ -232,9 +233,78 @@ def main() -> int:
     assert st10_2["tokens_verified"] == 5
     assert st10_2["token_top1_disagreements"] == 2
     assert st10_2["token_top1_disagreement_pct"] == 40.0
-    print("[PASS 10/10] Strict round-level vs token-level Top-1 disagreement separation")
+    print("[PASS 10/12] Strict round-level vs token-level Top-1 disagreement separation")
 
-    print("ALL 10/10 KIMI KTR4 AUTOMATON GATE-1 TESTS PASSED!")
+    # 11. Opt-in strict_token_ids (digit/math protection inside PROSE_BODY)
+    c11 = KimiKtr4EccController(
+        KimiKtr4Config(
+            enabled=True,
+            margin_hard_prose=0.20,
+            margin_hard_strict=0.70,
+            margin_soft=0.80,
+            exposure_thresh=0.50,
+        )
+    )
+    logits11 = np.zeros((2, 64), dtype=np.float32)
+    # pos 0: prose token (id=5 -> top1=7) margin=0.45 (>= 0.20 prose, < 0.70 strict)
+    logits11[0, 7] = 5.45
+    logits11[0, 8] = 5.00
+    # pos 1: digit token (top1=42 in strict_token_ids) margin=0.45 -> must trigger hard_strict_digit
+    logits11[1, 42] = 5.45
+    logits11[1, 43] = 5.00
+    d11_prose = c11.evaluate_winner_path(
+        ver_logits=logits11[:1],
+        winner_nodes=[0],
+        tree_token_ids=[5],
+        committed_prefix_tail=[1, 2],
+        exposure=0.20,
+        strict_state=False,
+        strict_token_ids=frozenset({42, 43}),
+    )
+    assert not d11_prose.should_verify
+    d11_digit = c11.evaluate_winner_path(
+        ver_logits=logits11,
+        winner_nodes=[0, 1],
+        tree_token_ids=[5, 7],
+        committed_prefix_tail=[1, 2],
+        exposure=0.20,
+        strict_state=False,
+        strict_token_ids=frozenset({42, 43}),
+    )
+    assert d11_digit.should_verify
+    assert d11_digit.trigger_pos_in_winner == 1
+    assert d11_digit.reason == "hard_strict_digit"
+    assert d11_digit.strict_state is True
+    print("[PASS 11/12] Opt-in strict_token_ids protects digits inside prose without affecting plain prose")
+
+    # 12. build_ktr4_strict_digit_token_ids supports PureTiktokenBPE-like (no __len__, id_to_bytes dict)
+    #     and fallback decode-only tokenizers without raising TypeError
+    class _MockPureTiktoken:
+        def __init__(self) -> None:
+            self.id_to_bytes = {
+                0: b"hello",
+                1: b"186",
+                2: b"=",
+                3: "東京".encode("utf-8"),
+                4: "1868年".encode("utf-8"),
+            }
+
+        def decode(self, ids: list[int]) -> str:
+            return b"".join(self.id_to_bytes[i] for i in ids).decode("utf-8", errors="replace")
+
+    class _MockDecodeTok:
+        vocab_size = 4
+
+        def decode(self, ids: list[int]) -> str:
+            return ["abc", "x=5", "日本語", "0"][ids[0]]
+
+    d_pure = build_ktr4_strict_digit_token_ids(_MockPureTiktoken())
+    assert d_pure == frozenset({1, 2, 4}), f"unexpected pure ids: {d_pure}"
+    d_dec = build_ktr4_strict_digit_token_ids(_MockDecodeTok())
+    assert d_dec == frozenset({1, 3}), f"unexpected decode ids: {d_dec}"
+    print("[PASS 12/12] build_ktr4_strict_digit_token_ids works on PureTiktokenBPE (no __len__) & decode-only tokenizers")
+
+    print("ALL 12/12 KIMI KTR4 AUTOMATON GATE-1 TESTS PASSED!")
     return 0
 
 

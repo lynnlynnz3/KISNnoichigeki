@@ -74,7 +74,7 @@ typedef struct KimiAutoTreeConfig {
     int32_t max_branch_width;             // 1 ノードからオートマトンが展開する最大子数 [branches]
     int32_t max_depth_nodes;              // ツリー最大深さ (anchor=0 からの距離) [steps]
     int32_t min_dspark_keep_nodes;        // ハイブリッド時に優先保持する DSpark 上位ノード数 [nodes]
-    int32_t anti_echo_min_match_tokens;   // 反おうむ返し発火の最小連続一致トークン数 [tokens] (推奨 6)
+    int32_t anti_echo_min_match_tokens;   // 反おうむ返し発火の最小連続一致トークン数 [tokens] (推奨 12)
     int32_t cycle_max_period_tokens;      // 周期ループ検出の最大周期 [tokens] (1..16, 推奨 16)
     float   wfsa_score_weight;            // WFSA 対数確率のスコア係数 (推奨 1.0f)
     float   sam_score_bonus;              // SAM 一致エッジへのスコア加算 (推奨 0.35f)
@@ -246,7 +246,7 @@ int32_t kimi_auto_mask_tree_logits(
 // 状態依存 Crossword 検証の設定 (直積オートマトンの状態 S_u ごとに緩和しきい値を自動切替)
 typedef struct KimiAutoCrosswordConfig {
     uint32_t guard_flags;                  // KIMI_AUTO_GUARD_* のビット和
-    int32_t  anti_echo_min_match_tokens;   // 反おうむ返し発火の最小連続一致長 [tokens] (推奨 6)
+    int32_t  anti_echo_min_match_tokens;   // 反おうむ返し発火の最小連続一致長 [tokens] (推奨 12)
     int32_t  cycle_max_period_tokens;      // 周期ループ遮断の最大周期 [tokens] (推奨 16)
     int32_t  top_k_guard_scan;             // PDA/Policy 遅延検査件数 [tokens] (0 で既定 64)
     float    prose_margin;                 // 通常会話 (PROSE_BODY) の許容ロジット差 (0.0=Strict)
