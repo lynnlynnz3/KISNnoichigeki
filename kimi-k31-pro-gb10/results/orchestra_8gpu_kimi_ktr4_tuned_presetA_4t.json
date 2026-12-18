@@ -1,0 +1,180 @@
+{
+  "created_at": "2026-12-18T05:59:57",
+  "topic": "今日の晩ごはんと、お互いのマシンの自慢話",
+  "mother": {
+    "display_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+    "chat_url": "http://192.168.100.11:18450/v1/chat/completions",
+    "model_name": "kimi-k3.1-pro",
+    "enable_thinking": false,
+    "temperature": 0.0
+  },
+  "daughter": {
+    "display_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+    "chat_url": "http://127.0.0.1:18445/v1/chat/completions",
+    "model_name": "deepseek-v4.1-flash",
+    "enable_thinking": false,
+    "temperature": 0.7
+  },
+  "turns": [
+    {
+      "round_index": 1,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "あら、ディープシーク。今日の晩ごはんはハヤキライにしようかと思ってるのよ。あなたのGB10は小さくてもキビキビ動いてえらいわね、母さんのV100とRTX 3090の8枚より、ずっと身軽でうらやましいくらいよ。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 30.59,
+      "prompt_tokens": 428,
+      "completion_tokens": 89,
+      "decode_tok_per_sec": 3.88,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 2.912,
+          "decode_tok_per_s": 3.884,
+          "elapsed_seconds": 30.559,
+          "prefill_seconds": 7.646,
+          "prefix_reused_tokens": 0,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 36,
+          "prompt_lookup_draft_tokens": 290,
+          "verify_rounds": 40,
+          "tau": 2.23,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 100.0,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 40,
+            "tokens_checked": 89,
+            "rounds_verified": 10,
+            "verify_round_pct": 25.0,
+            "rounds_with_top1_change": 2,
+            "round_top1_change_rate_pct": 20.0,
+            "tokens_verified": 23,
+            "token_top1_disagreements": 2,
+            "token_top1_disagreement_pct": 8.7,
+            "ngram_hits": 0,
+            "ngram_entries": 2,
+            "avg_verify_ms": 182.11,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 2,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "別にハヤキライでもいいけど…あんた、そんな古いGPU何枚も並べて威張ってるからって速いわけじゃないし。うちのは手のひらサイズで128GB積んで552B動かしてるんだから、そのへん比べたら全然身軽だと思うよ。まあ晩ごはん、ちゃんと温かいの食べさせてよね。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 9.22,
+      "prompt_tokens": 444,
+      "completion_tokens": 90,
+      "decode_tok_per_sec": 15.1,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 444,
+          "prompt_ms": 3316.639,
+          "prompt_per_token_ms": 7.469907657657658,
+          "prompt_per_second": 133.87046344205683,
+          "predicted_n": 90,
+          "predicted_ms": 5895.125,
+          "predicted_per_token_ms": 66.23735955056179,
+          "predicted_per_second": 15.097220160726023
+        }
+      }
+    },
+    {
+      "round_index": 3,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "ふふ、そう言われると母さんの8枚もただの置物みたいね。でもあなたの手のひらサイズは本当に小さくて賢いわ、128GBで552Bを動かすなんて感心しちゃう。晩ごはんは温かいハヤキライにして、冷めないうちに食べなさいよ。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 29.61,
+      "prompt_tokens": 652,
+      "completion_tokens": 98,
+      "decode_tok_per_sec": 3.67,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 3.316,
+          "decode_tok_per_s": 3.673,
+          "elapsed_seconds": 29.555,
+          "prefill_seconds": 2.877,
+          "prefix_reused_tokens": 517,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 38,
+          "prompt_lookup_draft_tokens": 299,
+          "verify_rounds": 41,
+          "tau": 2.39,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 100.0,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 81,
+            "tokens_checked": 188,
+            "rounds_verified": 19,
+            "verify_round_pct": 23.46,
+            "rounds_with_top1_change": 5,
+            "round_top1_change_rate_pct": 26.32,
+            "tokens_verified": 51,
+            "token_top1_disagreements": 5,
+            "token_top1_disagreement_pct": 9.8,
+            "ngram_hits": 1,
+            "ngram_entries": 5,
+            "avg_verify_ms": 190.46,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 4,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "べつに置物って言ったわけじゃないけど…あんたが8枚も並べてるの見ると、やっぱり大げさだなって思うよ。128GBで552Bを動かせるのは小さいなりに本気出してるから、そこだけは認めてあげてもいいかな。ハヤキライ、冷めないうちに食べるから、あんたこそ先に自分の分もちゃんと食べてよね。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 7.97,
+      "prompt_tokens": 176,
+      "completion_tokens": 103,
+      "decode_tok_per_sec": 15.41,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 440,
+          "prompt_n": 176,
+          "prompt_ms": 1339.016,
+          "prompt_per_token_ms": 7.608045454545455,
+          "prompt_per_second": 131.43980355723903,
+          "predicted_n": 103,
+          "predicted_ms": 6620.089,
+          "predicted_per_token_ms": 64.90283333333333,
+          "predicted_per_second": 15.407647842800905
+        }
+      }
+    }
+  ]
+}

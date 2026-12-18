@@ -60,15 +60,20 @@ ENABLE_C_LOOP="${ENABLE_C_LOOP:-1}"
 
 # ---- KTR4 オートマトン埋め込み HARQ パラメータ (環境変数＋実行中 update_policy() で可変) ----
 ENABLE_KTR4="${ENABLE_KTR4:-1}"
-KTR4_MARGIN_HARD_PROSE="${KTR4_MARGIN_HARD_PROSE:-0.15}"
-KTR4_MARGIN_HARD_STRICT="${KTR4_MARGIN_HARD_STRICT:-0.60}"
-KTR4_MARGIN_SOFT="${KTR4_MARGIN_SOFT:-0.45}"
+KTR4_MARGIN_HARD_PROSE="${KTR4_MARGIN_HARD_PROSE:-0.35}"
+KTR4_MARGIN_HARD_STRICT="${KTR4_MARGIN_HARD_STRICT:-0.65}"
+KTR4_MARGIN_SOFT="${KTR4_MARGIN_SOFT:-0.75}"
 KTR4_EXPOSURE_THRESH="${KTR4_EXPOSURE_THRESH:-0.48}"
 KTR4_VERIFY_ACTIVE_K="${KTR4_VERIFY_ACTIVE_K:-16}"
-KTR4_VERIFY_FINE_M="${KTR4_VERIFY_FINE_M:-0}"       # 256/512 にすると SQ4 Fine 残差検証まで有効化
-# 0 = VRAM/DRAM 常駐エキスパートのみで Zero-SSD 高速再検証 (~340 ms/回); 4 にすると SSD コールド読込も許可
-KTR4_VERIFY_MAX_COLD="${KTR4_VERIFY_MAX_COLD:-0}"
-MOE_LRU_FINE_NEURONS="${MOE_LRU_FINE_NEURONS:-0}"   # KTR4_VERIFY_FINE_M > 0 時は 262144 等を指定
+# 注: m=0 (SQ2, 層出力ノルム 0.5471) と m=128 (SQ4 Fine, 同 0.5990, +9.5%/層) を
+# 一部検証トークンだけ混在させると KDA/KV 分布ショックで文章品質が低下するため、
+# KTR4 検証は既定 0 (プリフィル・デコードと同一分布) とする。SQ4 Fine を使う場合は
+# M_SCHEDULE で全トークン共通の層スケジュールを指定すること。
+KTR4_VERIFY_FINE_M="${KTR4_VERIFY_FINE_M:-0}"
+# 0 = VRAM/DRAM 常駐のみで最速再検証 (~182 ms/回, Preset A);
+# 1 = 未知語用の 1 体/層コールド補完を許可 (ハヤシライス修復等の品質重視, Preset F)
+KTR4_VERIFY_MAX_COLD="${KTR4_VERIFY_MAX_COLD:-1}"
+MOE_LRU_FINE_NEURONS="${MOE_LRU_FINE_NEURONS:-0}"   # M_SCHEDULE で常時 Fine を使う場合のみ -1 等を指定
 
 if [[ ! -f "${SERVER_PY}" ]]; then
   SERVER_PY="${SRC_DIR}/kimi_v7_server.py"
@@ -135,11 +140,11 @@ exec python3 -u "${SERVER_PY}" \
   --moe-dram-sq2-slots "${MOE_DRAM_SQ2_SLOTS}" \
   --moe-lru-fine-neurons "${MOE_LRU_FINE_NEURONS}" \
   --nozo-layer-m-schedule "${M_SCHEDULE:-all:0}" \
-  --nozo-active-experts 8 \
-  --nozo-cache-bias "${NOZO_CACHE_BIAS:-0.20}" \
+  --nozo-active-experts "${NOZO_ACTIVE_K:-12}" \
+  --nozo-cache-bias "${NOZO_CACHE_BIAS:-0.08}" \
   --nozo-max-cold-experts "${NOZO_MAX_COLD:-0}" \
   --nozo-cold-anchor-only \
-  --nozo-cold-score-margin "${NOZO_COLD_MARGIN:-0.65}" \
+  --nozo-cold-score-margin "${NOZO_COLD_MARGIN:-0.55}" \
   --prefill-cold-cap \
   --prefill-max-cold-experts "${PREFILL_MAX_COLD:-0}" \
   --topic-decay-shift "${TOPIC_DECAY_SHIFT:-0}" \
@@ -149,16 +154,16 @@ exec python3 -u "${SERVER_PY}" \
   --spec-branch-pool-cap 0 \
   --dspark-sparse-markov-topk "${SPARSE_MARKOV_TOPK:-256}" \
   --state-adaptive-routing \
-  --prose-spec-branch-pool-cap "${PROSE_POOL_CAP:-16}" \
-  --prose-active-experts "${PROSE_ACTIVE_K:-8}" \
-  --code-active-experts "${CODE_ACTIVE_K:-12}" \
+  --prose-spec-branch-pool-cap "${PROSE_POOL_CAP:-0}" \
+  --prose-active-experts "${PROSE_ACTIVE_K:-12}" \
+  --code-active-experts "${CODE_ACTIVE_K:-16}" \
   --code-cache-bias "${CODE_CACHE_BIAS:-0.05}" \
   --code-max-cold-experts "${CODE_MAX_COLD:-2}" \
   --automaton-drafter \
   --automaton-logit-guard \
   --automaton-lib "${BUILD_DIR}/libkimi_v7_automaton_drafter.so" \
-  --crossword-margin "${CROSSWORD_MARGIN:-2.0}" \
-  --crossword-min-prob-ratio "${CROSSWORD_MIN_PROB_RATIO:-0.12}" \
+  --crossword-margin "${CROSSWORD_MARGIN:-0.0}" \
+  --crossword-min-prob-ratio "${CROSSWORD_MIN_PROB_RATIO:-0.0}" \
   --crossword-code-margin "${CROSSWORD_CODE_MARGIN:-0.0}" \
   --crossword-protect-first-n-gen "${CROSSWORD_PROTECT_FIRST_N:-2}" \
   --prefix-cache \

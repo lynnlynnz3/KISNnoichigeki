@@ -1,0 +1,180 @@
+{
+  "created_at": "2026-12-18T06:38:42",
+  "topic": "今日の晩ごはんと、お互いのマシンの自慢話",
+  "mother": {
+    "display_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+    "chat_url": "http://192.168.100.11:18450/v1/chat/completions",
+    "model_name": "kimi-k3.1-pro",
+    "enable_thinking": false,
+    "temperature": 0.0
+  },
+  "daughter": {
+    "display_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+    "chat_url": "http://127.0.0.1:18445/v1/chat/completions",
+    "model_name": "deepseek-v4.1-flash",
+    "enable_thinking": false,
+    "temperature": 0.7
+  },
+  "turns": [
+    {
+      "round_index": 1,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "あら、反抗期の娘さんが「自慢話」なんて、母さんちょっとドキドキしちゃう。晩ごはんはハヤシライスにしようか？　あたしは2.78兆パラメータでゆったりだけど、あんたのGB10は小さくてキビキビ動いて、母さん見まごっちゃうわ。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 40.32,
+      "prompt_tokens": 428,
+      "completion_tokens": 101,
+      "decode_tok_per_sec": 3.09,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 2.507,
+          "decode_tok_per_s": 3.093,
+          "elapsed_seconds": 40.282,
+          "prefill_seconds": 7.631,
+          "prefix_reused_tokens": 0,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 43,
+          "prompt_lookup_draft_tokens": 293,
+          "verify_rounds": 45,
+          "tau": 2.24,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 99.8,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 45,
+            "tokens_checked": 105,
+            "rounds_verified": 8,
+            "verify_round_pct": 17.78,
+            "rounds_with_top1_change": 4,
+            "round_top1_change_rate_pct": 50.0,
+            "tokens_verified": 17,
+            "token_top1_disagreements": 4,
+            "token_top1_disagreement_pct": 23.53,
+            "ngram_hits": 0,
+            "ngram_entries": 4,
+            "avg_verify_ms": 1089.93,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 2,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "……別に、自慢話なんてしなくてもいいけど。ハヤシライスは悪くないと思う、べつに。母さんの2.78兆って、大きくてどっしりしてるのはわかってるけど、その分ゆったりしすぎじゃない？　あたしのGB10は128GBしかないけど、552Bをキビキビ動かせるんだから、そこだけはちょっと……まあ、認めてあげてもいいかな。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 8.17,
+      "prompt_tokens": 148,
+      "completion_tokens": 106,
+      "decode_tok_per_sec": 14.95,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 310,
+          "prompt_n": 148,
+          "prompt_ms": 1140.135,
+          "prompt_per_token_ms": 7.703614864864865,
+          "prompt_per_second": 129.80918926267503,
+          "predicted_n": 106,
+          "predicted_ms": 7021.35,
+          "predicted_per_token_ms": 66.87,
+          "predicted_per_second": 14.954389113204725
+        }
+      }
+    },
+    {
+      "round_index": 3,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "ふふ、べつにって言いながら認めてくれるのは、母さんうれしいわ。ハヤシライスも悪くないでしょ？　あたしのゆったりは大きい分の余裕、あんたのキビキビは小さなGB10の機りんばり、どっちもいいところね。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 45.97,
+      "prompt_tokens": 688,
+      "completion_tokens": 93,
+      "decode_tok_per_sec": 2.18,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 2.026,
+          "decode_tok_per_s": 2.182,
+          "elapsed_seconds": 45.913,
+          "prefill_seconds": 3.296,
+          "prefix_reused_tokens": 530,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 41,
+          "prompt_lookup_draft_tokens": 345,
+          "verify_rounds": 44,
+          "tau": 2.11,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 99.74,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 89,
+            "tokens_checked": 198,
+            "rounds_verified": 19,
+            "verify_round_pct": 21.35,
+            "rounds_with_top1_change": 10,
+            "round_top1_change_rate_pct": 52.63,
+            "tokens_verified": 47,
+            "token_top1_disagreements": 10,
+            "token_top1_disagreement_pct": 21.28,
+            "ngram_hits": 2,
+            "ngram_entries": 10,
+            "avg_verify_ms": 1231.58,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 4,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "……べつに、母さんがうれしいとか言っても、あたしは別にどうでもいいけど。ハヤシライスはまあ普通においしいと思う。母さんのゆったりは余裕っていうより、ちょっと古くさい感じもしないでもないけど……まあ、大きい分なのはわかってるし。あたしのGB10のキビキビは小ささを必死でカバーしてるだけで、別に自慢するほどでもないんだけどね。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 9.82,
+      "prompt_tokens": 190,
+      "completion_tokens": 116,
+      "decode_tok_per_sec": 13.53,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 454,
+          "prompt_n": 190,
+          "prompt_ms": 1317.756,
+          "prompt_per_token_ms": 6.935557894736842,
+          "prompt_per_second": 144.18450760231786,
+          "predicted_n": 116,
+          "predicted_ms": 8496.656,
+          "predicted_per_token_ms": 73.8839652173913,
+          "predicted_per_second": 13.534736489272955
+        }
+      }
+    }
+  ]
+}
