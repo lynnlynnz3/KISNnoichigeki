@@ -84,8 +84,8 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
    - **Kimi (2.78T)**: `V8MB` packs the top `1,024` neurons in 4-bit + `1,136` in 2-bit inside the exact same `8.86 MiB` SQ2 VRAM slot (`0 B` extra VRAM), paired with `T=1` `Fast-GEMV` (`34/34` Gate-1 PASS, `cos=1.00000000`, `det=0`).
 2. **`< 10 µs` Deterministic Product Automaton**:
    - Tracks logit margin (`z1 - z2`), router-weighted low-bit exposure, 2-gram flip history (with empirical self-demotion), UTF-8 / Anti-Echo / Cycle-Breaker / Syntax-PDA (`CODE_SYNTAX` & `--ktr4-strict-digits`), live policy updates (`update_policy()`), and specialist adapters (`Ktr4AdapterCallback`).
-3. **Surgical 4-Bit HARQ Re-Verification (`~5–8%` of tokens)**:
-   - Only uncertain tokens escalate to 4-bit (`Official 4-bit MXFP4` via `6 GB/s io_uring` on DS41; rank-windowed selective `Full-SQ4` on Kimi).
+3. **Surgical Dynamic Compensation (`~5–10%` of tokens, not static pruning)**:
+   - Instead of permanently discarding precision or rare domain experts, `ECC-KTR4` keeps the full 4-bit store intact in Host DRAM / NVMe and dynamically compensates ONLY uncertain tokens (narrow margins, years/digits/units, rare proper nouns, code brackets) via selective 4-bit verification (`Official 4-bit MXFP4` on DS41; `Full-SQ4` + cold-expert recovery on Kimi) — delivering high accuracy without re-encoding or paying 4-bit bandwidth on every token.
 
 ### Controlled 4-Arm Ablation (`DeepSeek-V4.1` 552B on `1× DGX Spark`, `Swap = 0 B`)
 

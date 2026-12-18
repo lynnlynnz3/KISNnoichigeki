@@ -73,13 +73,22 @@ Low-bit quantization does **not** corrupt every token equally. On `~92–95%` of
 
 ![How ECC-KTR4 Recovers Accuracy: Type-II HARQ Selective 4-Bit Error Correction](kisnnoichigeki_ecc_ktr4_harq_en.jpg)
 
-### 4-1. The 4 Signals That Trigger Surgical 4-Bit Escalation
+### 4-1. Why Dynamic Compensation Beats Static Quantization & Expert Truncation
+
+Most consumer-hardware MoE setups rely purely on **static compression** — crushing every layer uniformly to 1.5–2 bit or permanently pruning/dropping rare experts (`max_cold=0` forever). Static truncation hits a hard wall: once a rare domain expert or outlier precision bit is discarded, **proper nouns, historical years, physical units, and code syntax are permanently degraded and cannot be recovered by prompting.**
+
+**KISNnoichigeki replaces static truncation with runtime dynamic compensation (`ECC-KTR4`)**:
+1. **Zero Permanent Knowledge Deletion**: The full 4-bit reference weights (and cold domain experts) stay intact in local Host DRAM / NVMe RAID — nothing is permanently thrown away.
+2. **Pay Precision Bandwidth Only Where Entropy Lives (`~5–10%` of tokens)**: `~90–95%` of confident prose runs at full VRAM speed, while uncertain tokens (narrow logit margin, digits/years/units, rare proper nouns, code brackets) dynamically pull full 4-bit precision (and missing domain experts) on demand for that exact token only.
+3. **Context-Adaptive & Live-Tunable Without Re-Encoding**: Precision tightens automatically inside `CODE_SYNTAX`, `FACT_LOCK` (`--ktr4-strict-digits`), or after a 2-gram flip, and thresholds can be adjusted live (`update_policy()`) without ever re-quantizing terabytes of weights.
+
+### 4-2. The 4 Signals That Trigger Surgical 4-Bit Escalation
 1. **Top-1 vs. Top-2 Logit Margin ($m = z_{(1)} - z_{(2)}$)**: Narrow margins trigger escalation; wide margins commit immediately with `0` extra I/O.
 2. **Router-Weighted Low-Bit Exposure ($E_{\text{low}}(t) = \sum_{j=1}^{k} r_j \sigma(e_j)$)**: A `< 0.5 µs` 1-warp GPU kernel measures how much router weight landed on heavily quantized experts. If all selected experts are already high-bit (`>= 1.20b` on DS41, or `V8MB` on Kimi), escalation is skipped.
 3. **2-Gram Flip Memory + Empirical Self-Demotion**: Whenever 4-bit verification flips Top-1 after bigram `(prev2, prev1)`, that 2-gram is recorded to tighten future checks — and automatically cools down if its empirical flip rate drops below `25%` (`flips * 4 < checks`), preventing verify-rate bloat in long sessions.
 4. **Syntax / Digit Lock & Independent Drafter Disagreement**: `CODE_SYNTAX`, `--ktr4-strict-digits`, and `dspark_high_conf_disagree` catch high-confidence errors on strict syntactic/numeric tokens.
 
-### 4-2. Controlled 2×2 Proof: Why BOTH Exact Prefill and Decode HARQ Matter
+### 4-3. Controlled 2×2 Proof: Why BOTH Exact Prefill and Decode HARQ Matter
 
 ![Controlled Verification: 2x2 ECC-KTR4 Ablation (DS41 552B) & Spine T=1 Fast-GEMV (Kimi 2.78T)](kisnnoichigeki_ablation_and_fastgemv_en.jpg)
 
