@@ -23,6 +23,8 @@ MIT-licensed CUDA kernels, `llama.cpp` runtime integrations, deterministic encod
 
 ## 2. How `KTR4` (`ECC-KTR4`) & `KTR3` Work
 
+![ECC-KTR4 Type-II HARQ Dynamic Error Correction](../docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
+
 1. **`KTR3` Fast Path (`97.44 GiB` UMA / `106.97 GiB` EP, `0.000 GB` MoE SSD)**: Stores all `384/384` routed experts and `9/9` neuron blocks per expert (zero neuron pruning) in unified `v=2` Bitshift Trellis (`L=10`, `G=256`, Warp-SOA) with mixed per-block bit widths from `1.00b` to `3.00b`.
 2. **Type-II HARQ Margin-Lock (`< 1%` non-I/O overhead, `LLAMA_KTR4_ECC=1`)**: A `< 0.5 µs` 1-warp GPU kernel tracks scale-invariant router-weighted low-bit exposure `E_low(t)`. Only uncertain tokens (low `Top-1 vs Top-2` logit margin, 2-gram flip memory with empirical self-demotion, or independent `dspark_high_conf_disagree`) trigger a 1-token KV rollback and surgical **Official 4-bit MXFP4** re-verification (`4.5 MiB` `O_DIRECT + io_uring` at `5.4–6.6 GB/s`, `T=1` `72×` reduced-atomic kernel).
 3. **Selective Escalation Scope (`full` vs `lowbit`)**: In `exact_mode=full`, all 6 routed experts per layer restore 100% MXFP4 neurons; in the fast `exact_mode=lowbit` profile (`exact_max_bits=1.20, min_router_share=0.16`), each selected high-share low-bit expert restores 100% MXFP4 neurons while higher-bit (`>= 1.20b`) or low-share experts stay on `KTR3`. `KTR4 v3.2` adds Bug #5 multi-step DSV4 KV rollback, `EXACT_PREFILL_CAP=256`, live `update_policy()`, and `Ktr4AdapterCallback`.

@@ -31,7 +31,11 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
 
 ---
 
-## 2. How `KTR4` Works (3 Pillars)
+## 2. How `KTR4` Works (3 Pillars + Visual Diagrams)
+
+![ECC-KTR4 Type-II HARQ Dynamic Error Correction](docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
+
+![KISNnoichigeki C++ Product Automaton Architecture](docs/kisnnoichigeki_product_automaton_ja.jpg)
 
 1. **Ultra-Low-Bit Resident Fast Path (`~92–95%` of tokens, zero extra I/O)**:
    - **DS41 (552B)**: `KTR3` (`97.44 GiB` UMA / `106.97 GiB` EP) keeps all `384/384` routed experts resident using mixed `1.0–3.0b` Warp-SOA Trellis (`0.000 GB` MoE SSD reads).

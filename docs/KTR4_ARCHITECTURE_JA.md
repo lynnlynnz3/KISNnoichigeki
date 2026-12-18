@@ -36,6 +36,8 @@
 
 ![KISNnoichigeki KTR4 全体図](kisnnoichigeki_ktr4_overview_ja.jpg)
 
+![ECC-KTR4 の仕組み：通信理論 Type-II HARQ による MoE 動的誤り訂正](kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
+
 ![KISNnoichigeki C++ 直積オートマトン内部構造図](kisnnoichigeki_product_automaton_ja.jpg)
 
 ### 3-1. トークン単位の判定と外科的再検証フロー

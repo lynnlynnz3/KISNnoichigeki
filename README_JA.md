@@ -45,6 +45,8 @@
 3. **危ない数%のトークンだけ 4-bit オーバーレイへ外科的昇格**
    - DS41 は公式 4-bit MXFP4（`io_uring` 6 GB/s）で昇格エキスパートの全ニューロンを 100% 復元。Kimi は未 `V8MB` 化の高寄与体だけを Full-SQ4（`3,072/3,072` ニューロン）へ昇格します。
 
+![ECC-KTR4 の仕組み：通信理論 Type-II HARQ による MoE 動的誤り訂正](docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
+
 ![KISNnoichigeki C++ 直積オートマトン内部構造図](docs/kisnnoichigeki_product_automaton_ja.jpg)
 
 > **より詳しい解説**：ステップ単位のシーケンス図・4 群アブレーション・Kimi 圧縮フォーマット (`SQ2` / `V8MB` / `Full-SQ4`)・CUDA `Fast-GEMV` 最適化・ソースファイル別の役割と Gate-1 テスト手順は **[`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md)** をご覧ください。

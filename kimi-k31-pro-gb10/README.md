@@ -22,6 +22,10 @@ All 3 operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident acro
 
 ## 2. Core Engineering Building Blocks (All Gate-1 Verified)
 
+![KISNnoichigeki C++ Product Automaton Architecture](../docs/kisnnoichigeki_product_automaton_ja.jpg)
+
+![ECC-KTR4 Type-II HARQ Dynamic Error Correction](../docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
+
 1. **`KISNV8MB` Candidate-D Hybrid Expert Format (`0 B` extra VRAM)**: Replaces uniform 2-bit SQ2 inside the exact same `8.865 MiB` slot (`9,293,056 <= 9,295,872 B`) with **1,024 4-bit Nested Lloyd-Max + 1,136 2-bit + 912 0-bit pruned** neurons calibrated by activation importance (`6,624` hot experts across 92 layers).
 2. **Spine `T=1` `Fast-GEMV` (`KIMI_V7_SPINE_FAST_GEMV=1`)**: Eliminates the `77.7%` Spine bottleneck (`91.67 / 118.02 ms` at `T=1, K=16`) via 2-row/warp coalesced `float4` activation sharing + 128B coalesced NVFP4 (`1.44–1.48×`), 256B coalesced MXFP8 (`1.59–1.70×`), and deterministic Split-K (`34/34` Gate-1 PASS on `RTX 3090` + `V100`, `cos = 1.00000000`, `bit_diffs = 0`).
 3. **Rank-Windowed `lowbit` Full-SQ4 Overlay + 4 NVMe/Cache Fixes**: Limits Full-SQ4 escalation to top-`J` (`r < max_rank`) plain-SQ2 high-share experts, eliminates per-layer `17.6 MiB` `mmap` churn with `thread_local` buffers, and enables opt-in `KIMI_V7_MOE_KEEP_PAGECACHE=1`, cutting verify latency **`3.05×`** (`6,119 → 2,008 ms`) and NVMe misses **`4.58×`** (`197 → 43`/verify; 7-GPU Gate-1 `TEST 1A..3D` PASS, `warm_1L = 2.19 ms`).
