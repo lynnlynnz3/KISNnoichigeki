@@ -2,7 +2,7 @@
 
 [🇬🇧 English](README.md) · ← [日本語トップガイド](../README_JA.md) · 📘 [なぜ動くか・ECC精度回復 図解](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · 📊 [速度・精度の測定法と結果](../docs/BENCHMARKS_AND_METHODOLOGY_JA.md) · 🖥️ [V100+3090 PC 導入ガイド](../docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md)
 
-**`Kimi-K3.1-Pro`**（総パラメータ `2.78T`、93 層・92 MoE 層 × 896 体）を **単独 `V100×N + RTX 3090×N` PC（`144〜176 GiB` VRAM・ローカル NVMe RAID・100GbE 不要）** または **`2× 4TB DGX Spark` (`200GbE`)** 上で動かすための MIT オープンソース CUDA エンジン・`< 10 µs` C++ 直積オートマトン・`KISNV8MB` 4-bit Top-1,024 混載オーバーレイ・導入ランチャー群です。
+**`Kimi-K3.1-Pro`**（総パラメータ `2.78T`、93 層・92 MoE 層 × 896 体）を **約 4,000 ドル級の中古パーツ構成・単独 `V100×N + RTX 3090×N` PC（`144〜176 GiB` VRAM・ローカル NVMe RAID・100GbE 不要）** または **`2× 4TB DGX Spark` (`200GbE`)** 上で動かすための MIT オープンソース CUDA エンジン・`< 10 µs` C++ 直積オートマトン・`KISNV8MB` 4-bit Top-1,024 混載オーバーレイ・導入ランチャー群です。
 
 > **誠実な前提**：本エンジンは **適応的混合精度（Adaptive Mixed-Precision）近似推論**（量子化 Spine ＋ `V8MB` / 2-bit SQ2 ファストパス ＋ 選択的 4-bit Full-SQ4 HARQ 再検証）であり、公式 `NVFP4`/`BF16` とのビット完全一致（Lossless）ではありません。モデル重みは一切再配布しません。
 
@@ -14,7 +14,8 @@
 
 | 動作モード (`T = 0.0`) | デコード速度 (`tok/s`) | 検証遅延 | 実測品質（正直な 33 問監査） | 生ログ |
 |---|---:|---:|---|---|
-| **高速チャット Direct-AR** (`Full k=16`, `V8MB` `6,624` 体 4-bit Top-1,024, `Fast-GEMV`) | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | `112 ms` VRAM HARQ | 自然な日本語解説・通常対話（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | — *(Open WebUI 運用デフォルト)* |
+| **最新 `SPINE-TP4` × `8-GPU EP` Direct-AR** (`4× V100 PHB TP4` Spine ＋ `8-GPU EP`, `Full k=16`, `V8MB`, `Fast-GEMV T=1`, 厳密 `FP32` AR) | **`11.0〜11.2`** *(93層 `88.6〜90.7 ms`, 実測日本語 `11.22`)*<br/>*(参考 `k=8`: **`13.1`** [`76.1 ms`])* | 厳密 `FP32` AR | クリーンな日英ライブ対話（`9,843` VRAM スロット・`6,624` `V8MB`・2.78T 単一 `T=1` で **`10 tok/s` 突破！**） | — *(最新実機ベンチ)* |
+| **`pipeline_3gpu` 高速チャット Direct-AR** (`Full k=16`, `V8MB` `6,624` 体 4-bit Top-1,024, `Fast-GEMV`) | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | `112 ms` VRAM HARQ | 自然な日本語解説・通常対話（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | — *(公開スクリプト既定)* |
 | **軽量 `KTR4` + Auto-AR** (`Full k=16`, 2-bit SQ2, `PREFILL_MAX_COLD=4`) | **日本語対話 `5.09〜5.18`** *(E2E `19.5〜20.7s`)* / **GSM8K・コード `6.3〜16.2`** | `1,116〜1,306 ms` (`5〜7%`) | **非コード 15Q `10/11 (90.9%)`**・**GSM8K `7/10`**・**監査 `3/4`**（`B1` 敬語完璧、`B3` Python 7/7）・Python 実行 `2/9` | [`eval15q`](results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) · [`autoar_4t`](results/orchestra_8gpu_kimi_ktr4_autoar_k16_fast_4t.json) |
 | **`V8MB` + `Fast-GEMV` + Top-4 選択的 Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`, `VERIFY_MAX_COLD=0`) | **日本語対話 `3.37〜4.21`** / `B1・B2` `5.0` E2E | **`2,008 ms`** *(旧 `6,119 ms` から **`3.05×` 短縮**、DRAM 命中 **`76.2%`**)* | **公式 15Q `12/15`（非コード全 `11/11` [100%] PASS — `Q02/Q03/Q05/H03` を修復！）**・タイムアウト `0`・GSM8K `6/10`・監査 `2/4`・Python 実行 `1/9` *(※`CODE_MAX_COLD=0` 下の課題)* | [`fix4_15q`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
 

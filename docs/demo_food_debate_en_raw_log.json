@@ -1,0 +1,1033 @@
+{
+  "lang": "en",
+  "recorded_at_utc": "2026-12-18T19:32:33.084671+00:00",
+  "topic": "Ramen vs. Sushi — Which Is Japan's Ultimate Dish?",
+  "kimi_hw": "6x V100 + 2x RTX 3090 PC (144 GiB VRAM, Zero 100GbE)",
+  "ds_hw": "1x DGX Spark (128 GB UMA, KTR4, Swap=0 B)",
+  "turns": [
+    {
+      "turn": 1,
+      "speaker_id": "kimi",
+      "speaker_name": "Kimi-K3.1-Pro (2.78T)",
+      "speaker_hw": "6x V100 + 2x RTX 3090 PC (144 GiB VRAM, Zero 100GbE)",
+      "text": "Sushi is elegant, but ramen is the true soul food champion: rich broth, springy noodles, customizable toppings feed crowds and budgets alike. Your pristine slices may dazzle one bite; my steaming bowl delivers depth, warmth, satisfaction, and late-night glory every time after spoonful.",
+      "events": [
+        {
+          "t": 13.1547,
+          "text": "S"
+        },
+        {
+          "t": 13.2535,
+          "text": "ushi"
+        },
+        {
+          "t": 13.3497,
+          "text": " is"
+        },
+        {
+          "t": 13.4459,
+          "text": " elegant"
+        },
+        {
+          "t": 13.5402,
+          "text": ","
+        },
+        {
+          "t": 13.6347,
+          "text": " but"
+        },
+        {
+          "t": 13.7293,
+          "text": " ramen"
+        },
+        {
+          "t": 13.8251,
+          "text": " is"
+        },
+        {
+          "t": 13.9203,
+          "text": " the"
+        },
+        {
+          "t": 14.0211,
+          "text": " true"
+        },
+        {
+          "t": 14.1167,
+          "text": " soul"
+        },
+        {
+          "t": 14.2127,
+          "text": " food"
+        },
+        {
+          "t": 14.3104,
+          "text": " champion"
+        },
+        {
+          "t": 14.4067,
+          "text": ":"
+        },
+        {
+          "t": 14.5024,
+          "text": " rich"
+        },
+        {
+          "t": 14.5986,
+          "text": " broth"
+        },
+        {
+          "t": 14.6938,
+          "text": ","
+        },
+        {
+          "t": 14.7874,
+          "text": " spring"
+        },
+        {
+          "t": 14.8801,
+          "text": "y"
+        },
+        {
+          "t": 14.9742,
+          "text": " noodles"
+        },
+        {
+          "t": 15.07,
+          "text": ","
+        },
+        {
+          "t": 15.1647,
+          "text": " customizable"
+        },
+        {
+          "t": 15.2619,
+          "text": " toppings"
+        },
+        {
+          "t": 15.3599,
+          "text": " feed"
+        },
+        {
+          "t": 15.4557,
+          "text": " crowds"
+        },
+        {
+          "t": 15.5518,
+          "text": " and"
+        },
+        {
+          "t": 15.6467,
+          "text": " budgets"
+        },
+        {
+          "t": 15.7458,
+          "text": " alike"
+        },
+        {
+          "t": 15.84,
+          "text": "."
+        },
+        {
+          "t": 15.9342,
+          "text": " Your"
+        },
+        {
+          "t": 16.0294,
+          "text": " pristine"
+        },
+        {
+          "t": 16.1256,
+          "text": " slices"
+        },
+        {
+          "t": 16.2196,
+          "text": " may"
+        },
+        {
+          "t": 16.3152,
+          "text": " dazz"
+        },
+        {
+          "t": 16.4089,
+          "text": "le"
+        },
+        {
+          "t": 16.5022,
+          "text": " one"
+        },
+        {
+          "t": 16.5982,
+          "text": " bite"
+        },
+        {
+          "t": 16.694,
+          "text": ";"
+        },
+        {
+          "t": 16.7891,
+          "text": " my"
+        },
+        {
+          "t": 16.8863,
+          "text": " steaming"
+        },
+        {
+          "t": 16.9809,
+          "text": " bowl"
+        },
+        {
+          "t": 17.0779,
+          "text": " delivers"
+        },
+        {
+          "t": 17.1729,
+          "text": " depth"
+        },
+        {
+          "t": 17.2686,
+          "text": ","
+        },
+        {
+          "t": 17.3632,
+          "text": " warmth"
+        },
+        {
+          "t": 17.4594,
+          "text": ","
+        },
+        {
+          "t": 17.5549,
+          "text": " satisfaction"
+        },
+        {
+          "t": 17.6503,
+          "text": ","
+        },
+        {
+          "t": 17.7459,
+          "text": " and"
+        },
+        {
+          "t": 17.8421,
+          "text": " late"
+        },
+        {
+          "t": 17.9372,
+          "text": "-night"
+        },
+        {
+          "t": 18.0336,
+          "text": " glory"
+        },
+        {
+          "t": 18.1292,
+          "text": " every"
+        },
+        {
+          "t": 18.2262,
+          "text": " time"
+        },
+        {
+          "t": 18.3211,
+          "text": " after"
+        },
+        {
+          "t": 18.4167,
+          "text": " spoon"
+        },
+        {
+          "t": 18.5134,
+          "text": "ful"
+        },
+        {
+          "t": 18.6145,
+          "text": "."
+        }
+      ],
+      "completion_tokens": 58,
+      "prompt_tokens": 109,
+      "ttft_s": 13.155,
+      "decode_s": 5.46,
+      "wall_s": 18.615,
+      "decode_tok_s": 10.44,
+      "e2e_tok_s": 3.12,
+      "server_timings": {}
+    },
+    {
+      "turn": 2,
+      "speaker_id": "ds41",
+      "speaker_name": "DeepSeek-V4.1 (552B)",
+      "speaker_hw": "1x DGX Spark (128 GB UMA, KTR4, Swap=0 B)",
+      "text": "Ramen’s broth can be salty, heavy, and repetitive—one bowl rarely matches sushi’s refined balance of rice, fish, and vinegar. Sushi wins the lively debate because each piece delivers clean flavor, visual elegance, and flexible sharing without drowning taste in oily soup.",
+      "events": [
+        {
+          "t": 1.1632,
+          "text": "R"
+        },
+        {
+          "t": 1.2208,
+          "text": "amen"
+        },
+        {
+          "t": 1.2793,
+          "text": "’"
+        },
+        {
+          "t": 1.334,
+          "text": "s"
+        },
+        {
+          "t": 1.389,
+          "text": " broth"
+        },
+        {
+          "t": 1.7223,
+          "text": " can"
+        },
+        {
+          "t": 2.0742,
+          "text": " be"
+        },
+        {
+          "t": 2.3613,
+          "text": " salty"
+        },
+        {
+          "t": 2.6668,
+          "text": ","
+        },
+        {
+          "t": 2.9256,
+          "text": " heavy"
+        },
+        {
+          "t": 2.9818,
+          "text": ","
+        },
+        {
+          "t": 3.0332,
+          "text": " and"
+        },
+        {
+          "t": 3.0872,
+          "text": " repetitive"
+        },
+        {
+          "t": 3.1398,
+          "text": "—"
+        },
+        {
+          "t": 3.1909,
+          "text": "one"
+        },
+        {
+          "t": 3.2454,
+          "text": " bowl"
+        },
+        {
+          "t": 3.3019,
+          "text": " rarely"
+        },
+        {
+          "t": 3.6329,
+          "text": " matches"
+        },
+        {
+          "t": 3.6881,
+          "text": " sushi"
+        },
+        {
+          "t": 3.7445,
+          "text": "’"
+        },
+        {
+          "t": 3.8003,
+          "text": "s"
+        },
+        {
+          "t": 3.8533,
+          "text": " refined"
+        },
+        {
+          "t": 3.9078,
+          "text": " balance"
+        },
+        {
+          "t": 4.1933,
+          "text": " of"
+        },
+        {
+          "t": 4.2472,
+          "text": " rice"
+        },
+        {
+          "t": 4.3006,
+          "text": ","
+        },
+        {
+          "t": 4.3562,
+          "text": " fish"
+        },
+        {
+          "t": 4.4093,
+          "text": ","
+        },
+        {
+          "t": 4.4653,
+          "text": " and"
+        },
+        {
+          "t": 4.7361,
+          "text": " vinegar"
+        },
+        {
+          "t": 4.795,
+          "text": "."
+        },
+        {
+          "t": 4.8511,
+          "text": " S"
+        },
+        {
+          "t": 4.9016,
+          "text": "ushi"
+        },
+        {
+          "t": 5.1931,
+          "text": " wins"
+        },
+        {
+          "t": 5.5507,
+          "text": " the"
+        },
+        {
+          "t": 5.6095,
+          "text": " lively"
+        },
+        {
+          "t": 5.6619,
+          "text": " debate"
+        },
+        {
+          "t": 5.716,
+          "text": " because"
+        },
+        {
+          "t": 5.9789,
+          "text": " each"
+        },
+        {
+          "t": 6.0377,
+          "text": " piece"
+        },
+        {
+          "t": 6.335,
+          "text": " delivers"
+        },
+        {
+          "t": 6.5809,
+          "text": " clean"
+        },
+        {
+          "t": 6.7913,
+          "text": " flavor"
+        },
+        {
+          "t": 6.8508,
+          "text": ","
+        },
+        {
+          "t": 7.0462,
+          "text": " visual"
+        },
+        {
+          "t": 7.1032,
+          "text": " elegance"
+        },
+        {
+          "t": 7.1633,
+          "text": ","
+        },
+        {
+          "t": 7.2185,
+          "text": " and"
+        },
+        {
+          "t": 7.4098,
+          "text": " flexible"
+        },
+        {
+          "t": 7.5924,
+          "text": " sharing"
+        },
+        {
+          "t": 7.8347,
+          "text": " without"
+        },
+        {
+          "t": 7.8926,
+          "text": " drowning"
+        },
+        {
+          "t": 7.9529,
+          "text": " taste"
+        },
+        {
+          "t": 8.0082,
+          "text": " in"
+        },
+        {
+          "t": 8.2953,
+          "text": " oily"
+        },
+        {
+          "t": 8.3584,
+          "text": " soup"
+        },
+        {
+          "t": 8.4177,
+          "text": "."
+        }
+      ],
+      "completion_tokens": 58,
+      "prompt_tokens": 108,
+      "ttft_s": 1.163,
+      "decode_s": 7.307,
+      "wall_s": 8.47,
+      "decode_tok_s": 7.8,
+      "e2e_tok_s": 6.85,
+      "server_timings": {
+        "cache_n": 1,
+        "prompt_n": 107,
+        "prompt_ms": 1155.487,
+        "prompt_per_token_ms": 10.798943925233646,
+        "prompt_per_second": 92.60164761697881,
+        "predicted_n": 58,
+        "predicted_ms": 7306.681,
+        "predicted_per_token_ms": 128.18738596491227,
+        "predicted_per_second": 7.801079587298255
+      }
+    },
+    {
+      "turn": 3,
+      "speaker_id": "kimi",
+      "speaker_name": "Kimi-K3.1-Pro (2.78T)",
+      "speaker_hw": "6x V100 + 2x RTX 3090 PC (144 GiB VRAM, Zero 100GbE)",
+      "text": "Sushi’s precision can leave you hungry and wallet strained, while ramen’s broth, noodles, pork, egg, and customizable heat build a complete feast. Calling oily soup dull ignores miso, shio, yok toppings; one bowl gives contrast, crunch, warmth, and late-night satisfaction that raw rice cannot deliver.",
+      "events": [
+        {
+          "t": 9.8709,
+          "text": "S"
+        },
+        {
+          "t": 9.9757,
+          "text": "ushi"
+        },
+        {
+          "t": 10.0781,
+          "text": "’s"
+        },
+        {
+          "t": 10.1792,
+          "text": " precision"
+        },
+        {
+          "t": 10.2807,
+          "text": " can"
+        },
+        {
+          "t": 10.3808,
+          "text": " leave"
+        },
+        {
+          "t": 10.48,
+          "text": " you"
+        },
+        {
+          "t": 10.5783,
+          "text": " hungry"
+        },
+        {
+          "t": 10.6766,
+          "text": " and"
+        },
+        {
+          "t": 10.7755,
+          "text": " wallet"
+        },
+        {
+          "t": 10.8749,
+          "text": " strained"
+        },
+        {
+          "t": 10.9745,
+          "text": ","
+        },
+        {
+          "t": 11.0749,
+          "text": " while"
+        },
+        {
+          "t": 11.1746,
+          "text": " ramen"
+        },
+        {
+          "t": 11.2751,
+          "text": "’s"
+        },
+        {
+          "t": 11.3741,
+          "text": " broth"
+        },
+        {
+          "t": 11.4739,
+          "text": ","
+        },
+        {
+          "t": 11.5723,
+          "text": " noodles"
+        },
+        {
+          "t": 11.6717,
+          "text": ","
+        },
+        {
+          "t": 11.7725,
+          "text": " pork"
+        },
+        {
+          "t": 11.8745,
+          "text": ","
+        },
+        {
+          "t": 11.9739,
+          "text": " egg"
+        },
+        {
+          "t": 12.0726,
+          "text": ","
+        },
+        {
+          "t": 12.1733,
+          "text": " and"
+        },
+        {
+          "t": 12.2743,
+          "text": " customizable"
+        },
+        {
+          "t": 12.3738,
+          "text": " heat"
+        },
+        {
+          "t": 12.4746,
+          "text": " build"
+        },
+        {
+          "t": 12.5738,
+          "text": " a"
+        },
+        {
+          "t": 12.6733,
+          "text": " complete"
+        },
+        {
+          "t": 12.7739,
+          "text": " feast"
+        },
+        {
+          "t": 12.8747,
+          "text": "."
+        },
+        {
+          "t": 12.9759,
+          "text": " Calling"
+        },
+        {
+          "t": 13.0759,
+          "text": " oily"
+        },
+        {
+          "t": 13.175,
+          "text": " soup"
+        },
+        {
+          "t": 13.2762,
+          "text": " dull"
+        },
+        {
+          "t": 13.3759,
+          "text": " ignores"
+        },
+        {
+          "t": 13.4762,
+          "text": " mis"
+        },
+        {
+          "t": 13.5773,
+          "text": "o"
+        },
+        {
+          "t": 13.6782,
+          "text": ","
+        },
+        {
+          "t": 13.7783,
+          "text": " sh"
+        },
+        {
+          "t": 13.8781,
+          "text": "io"
+        },
+        {
+          "t": 13.9777,
+          "text": ","
+        },
+        {
+          "t": 14.0783,
+          "text": " y"
+        },
+        {
+          "t": 14.1777,
+          "text": "ok"
+        },
+        {
+          "t": 14.2786,
+          "text": " toppings"
+        },
+        {
+          "t": 14.3795,
+          "text": ";"
+        },
+        {
+          "t": 14.479,
+          "text": " one"
+        },
+        {
+          "t": 14.5798,
+          "text": " bowl"
+        },
+        {
+          "t": 14.6819,
+          "text": " gives"
+        },
+        {
+          "t": 14.7833,
+          "text": " contrast"
+        },
+        {
+          "t": 14.8829,
+          "text": ","
+        },
+        {
+          "t": 14.984,
+          "text": " crunch"
+        },
+        {
+          "t": 15.0887,
+          "text": ","
+        },
+        {
+          "t": 15.1897,
+          "text": " warmth"
+        },
+        {
+          "t": 15.2895,
+          "text": ","
+        },
+        {
+          "t": 15.3904,
+          "text": " and"
+        },
+        {
+          "t": 15.4906,
+          "text": " late"
+        },
+        {
+          "t": 15.5909,
+          "text": "-night"
+        },
+        {
+          "t": 15.6911,
+          "text": " satisfaction"
+        },
+        {
+          "t": 15.7929,
+          "text": " that"
+        },
+        {
+          "t": 15.8938,
+          "text": " raw"
+        },
+        {
+          "t": 15.9954,
+          "text": " rice"
+        },
+        {
+          "t": 16.0944,
+          "text": " cannot"
+        },
+        {
+          "t": 16.1954,
+          "text": " deliver"
+        },
+        {
+          "t": 16.3011,
+          "text": "."
+        }
+      ],
+      "completion_tokens": 65,
+      "prompt_tokens": 250,
+      "ttft_s": 9.871,
+      "decode_s": 6.43,
+      "wall_s": 16.301,
+      "decode_tok_s": 9.95,
+      "e2e_tok_s": 3.99,
+      "server_timings": {}
+    },
+    {
+      "turn": 4,
+      "speaker_id": "ds41",
+      "speaker_name": "DeepSeek-V4.1 (552B)",
+      "speaker_hw": "1x DGX Spark (128 GB UMA, KTR4, Swap=0 B)",
+      "text": "Ramen’s broth drowns nuance in salt and oil while sushi’s rice-fish-vinegar balance stays crisp and elegant bite by bite. Sushi wins because its clean flavors, visual grace, and flexible sharing satisfy without a heavy bowl of repetitive soup.",
+      "events": [
+        {
+          "t": 1.2538,
+          "text": "R"
+        },
+        {
+          "t": 1.3107,
+          "text": "amen"
+        },
+        {
+          "t": 1.3601,
+          "text": "’"
+        },
+        {
+          "t": 1.415,
+          "text": "s"
+        },
+        {
+          "t": 1.4659,
+          "text": " broth"
+        },
+        {
+          "t": 1.8045,
+          "text": " drown"
+        },
+        {
+          "t": 1.8841,
+          "text": "s"
+        },
+        {
+          "t": 2.143,
+          "text": " nuance"
+        },
+        {
+          "t": 2.2029,
+          "text": " in"
+        },
+        {
+          "t": 2.2546,
+          "text": " salt"
+        },
+        {
+          "t": 2.3125,
+          "text": " and"
+        },
+        {
+          "t": 2.5516,
+          "text": " oil"
+        },
+        {
+          "t": 2.6072,
+          "text": " while"
+        },
+        {
+          "t": 2.6609,
+          "text": " sushi"
+        },
+        {
+          "t": 2.7113,
+          "text": "’"
+        },
+        {
+          "t": 2.7665,
+          "text": "s"
+        },
+        {
+          "t": 2.8174,
+          "text": " rice"
+        },
+        {
+          "t": 2.8716,
+          "text": "-f"
+        },
+        {
+          "t": 2.925,
+          "text": "ish"
+        },
+        {
+          "t": 2.9763,
+          "text": "-v"
+        },
+        {
+          "t": 3.0297,
+          "text": "ine"
+        },
+        {
+          "t": 3.088,
+          "text": "gar"
+        },
+        {
+          "t": 3.3437,
+          "text": " balance"
+        },
+        {
+          "t": 3.4023,
+          "text": " stays"
+        },
+        {
+          "t": 3.4593,
+          "text": " crisp"
+        },
+        {
+          "t": 3.697,
+          "text": " and"
+        },
+        {
+          "t": 3.9484,
+          "text": " elegant"
+        },
+        {
+          "t": 4.149,
+          "text": " bite"
+        },
+        {
+          "t": 4.2051,
+          "text": " by"
+        },
+        {
+          "t": 4.2583,
+          "text": " bite"
+        },
+        {
+          "t": 4.3153,
+          "text": "."
+        },
+        {
+          "t": 4.3708,
+          "text": " S"
+        },
+        {
+          "t": 4.4225,
+          "text": "ushi"
+        },
+        {
+          "t": 4.4795,
+          "text": " wins"
+        },
+        {
+          "t": 4.8349,
+          "text": " because"
+        },
+        {
+          "t": 5.1229,
+          "text": " its"
+        },
+        {
+          "t": 5.4493,
+          "text": " clean"
+        },
+        {
+          "t": 5.5017,
+          "text": " flavors"
+        },
+        {
+          "t": 5.5517,
+          "text": ","
+        },
+        {
+          "t": 5.7696,
+          "text": " visual"
+        },
+        {
+          "t": 6.0267,
+          "text": " grace"
+        },
+        {
+          "t": 6.0796,
+          "text": ","
+        },
+        {
+          "t": 6.1307,
+          "text": " and"
+        },
+        {
+          "t": 6.1811,
+          "text": " flexible"
+        },
+        {
+          "t": 6.2304,
+          "text": " sharing"
+        },
+        {
+          "t": 6.4902,
+          "text": " satisfy"
+        },
+        {
+          "t": 6.5434,
+          "text": " without"
+        },
+        {
+          "t": 6.8278,
+          "text": " a"
+        },
+        {
+          "t": 7.1203,
+          "text": " heavy"
+        },
+        {
+          "t": 7.1744,
+          "text": " bowl"
+        },
+        {
+          "t": 7.4351,
+          "text": " of"
+        },
+        {
+          "t": 7.4883,
+          "text": " repetitive"
+        },
+        {
+          "t": 7.5378,
+          "text": " soup"
+        },
+        {
+          "t": 7.5872,
+          "text": "."
+        }
+      ],
+      "completion_tokens": 55,
+      "prompt_tokens": 236,
+      "ttft_s": 1.254,
+      "decode_s": 6.385,
+      "wall_s": 7.639,
+      "decode_tok_s": 8.46,
+      "e2e_tok_s": 7.2,
+      "server_timings": {
+        "cache_n": 104,
+        "prompt_n": 132,
+        "prompt_ms": 1247.251,
+        "prompt_per_token_ms": 9.448871212121212,
+        "prompt_per_second": 105.83274737803379,
+        "predicted_n": 55,
+        "predicted_ms": 6385.002,
+        "predicted_per_token_ms": 118.24077777777778,
+        "predicted_per_second": 8.457319198960313
+      }
+    }
+  ]
+}

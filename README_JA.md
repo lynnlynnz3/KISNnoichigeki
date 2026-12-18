@@ -2,9 +2,35 @@
 
 [🇬🇧 English](README.md) · **📘 [なぜ動くか・ECC精度回復 図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **📊 [速度・精度の測定法と結果](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** · **[コード構造図解](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md)
 
-**KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1〜2 台、または中古 V100 / RTX 3090 を積んだ単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
+**KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1 台、または中古 V100 / RTX 3090 を組んだ約 4,000 ドル級の単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
 
 > **配布範囲と誠実な検証契約**：本リポジトリは **独自実装コード・パッチ・スクリプト・未編集の生ベンチマークログのみ** を収録し、モデル重みは一切再配布しません。また、`KTR4` は **適応的混合精度（Adaptive Mixed-Precision）推論** であり、全トークンのビット完全一致（Lossless）を数学的に保証するものではありません。
+
+---
+
+## 実機 1.0倍速ノーカット動画：Kimi 2.78T（約4,000ドル級 PC）× DeepSeek 552B（1× DGX Spark）食べ物ディベート
+
+![実機 1.0倍速ノーカット動画：Kimi-K3.1-Pro (2.78T, 単独PC) × DeepSeek-V4.1 (552B, DGX Spark) ラーメン vs 寿司ディベート](docs/demo_food_debate_ja.gif)
+
+*完全ノーカット 1.0 倍速 SSE 録画（`102.0s`）：[MP4 動画 (`588 KB`)](docs/demo_food_debate_ja.mp4) · [未編集・全トークン時刻付き生ログ JSON](docs/demo_food_debate_ja_raw_log.json)*
+
+> **Prefill 遅延（TTFT）についての正直な解説（動画内にもキャプション明記）**：
+> - **`DeepSeek-V4.1`（552B / `1× DGX Spark`）** は `KTR3` 全 `384/384` 体が `128 GB` UMA に完全常駐（SSD 読込ゼロ）するため、Prefill は **`1.28〜1.44 秒`** で即応し、そのまま **`14.11〜16.64 tok/s`** で流暢にストリーミング生成します。
+> - **`Kimi-K3.1-Pro`（2.78T・公式 `1.56 TB` / 約 4,000 ドル級 `144 GiB` VRAM PC）** は 1 層 896 体と超巨大なため、全コールド体を VRAM に載せ切ることは原理的に不可能です。そのため **Prefill 時のみ KV キャッシュ精度を守る目的でローカル NVMe RAID からコールド体を読込む遅延（TTFT `19.97〜44.65s`）** が発生します。一方、**Decode（生成）に入ると常駐 `6,624` 体 (`V8MB`) が VRAM 命中し、HTTP 実測 `9.52〜10.21 tok/s`（単体 `11.22 tok/s`）** で一気に高速生成します。
+
+<details>
+<summary><b>未編集・完全チャットログを見る（クリックで展開）</b></summary>
+
+- **Turn 1 — `Kimi-K3.1-Pro` (2.78T / 約4,000ドル級 PC)**（`96 tok` · `TTFT 19.97s` · **`10.21 tok/s`** · `Wall 29.27s`）:  
+  > ラーメンこそ日本最強のグルメだ！　熱々のスープに麺、具が一体となって襲うあの一杯は、まさに日本人の心を掴む魂の料理。寿司も確かに美味いが、所詰は冷たい飯と生魚ではないか！　温かいラーメンの前には敵わんぞ。
+- **Turn 2 — `DeepSeek-V4.1` (552B / `1× DGX Spark`)**（`87 tok` · `TTFT 1.44s` · **`14.11 tok/s`** · `Wall 7.54s`）:  
+  > ラーメンの熱々スープの魅力は認めますが、寿司の真髄は温度ではなく、シャリとネタの絶妙なバランスにあります。冷たい飯と生魚だからこそ、素材の鮮度と職人の包丁さばきが直接舌に伝わる、ラーメンでは味わえない繊細な旨みがあるのです。
+- **Turn 3 — `Kimi-K3.1-Pro` (2.78T / 約4,000ドル級 PC)**（`70 tok` · `TTFT 44.65s` · **`9.52 tok/s`** · `Wall 51.90s`）:  
+  > 素材の鮮度と職人技、たしかに寿司は繊細で芸術品だね。でもラーメンはスープの奥行きと麺の絡みで、何杯でも自分好みの物語を作れる温かい楽しさがあるんだよ。
+- **Turn 4 — `DeepSeek-V4.1` (552B / `1× DGX Spark`)**（`95 tok` · `TTFT 1.28s` · **`16.64 tok/s`** · `Wall 6.93s`）:  
+  > 確かにラーメンの一杯ごとに物語を紡ぐ自由度は魅力的ですが、寿司は一貫した職人の技が握る一粒一粒に宿り、その場でしか味わえない一期一会の緊張感があります。スープの奥行きを重ねるより、旬の魚と酢飯の調和が生む瞬間的な完成度こそ寿司の醍醐味です。
+
+</details>
 
 ---
 
@@ -28,7 +54,8 @@
 
 | マシン | モード・用途 | 実測デコード速度 (`tok/s`) | 精度・品質（正直な実測） | 生ログ |
 |---|---|---:|---|---|
-| **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM, 100GbE 不要) | **高速チャット Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | 日本語解説・通常会話クリーン（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [詳細ページ参照](kimi-k31-pro-gb10/README_JA.md) |
+| **約4,000ドル級 単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM, 100GbE 不要) | **最新 `SPINE-TP4` × `8-GPU EP` Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, 厳密 `FP32` AR) | **`11.0〜11.2`** *(93層 `88.6〜90.7 ms`, 実測日本語 `11.22`, HTTP `9.52〜10.44`)*<br/>*(参考 `k=8`: **`13.1`** [`76.1 ms`])* | 自然な日本語・英語ライブ対話（`9,843` VRAM スロット・`6,624` `V8MB`・厳密 `FP32` AllReduce；上の実機ムービー） | [`測定法と結果`](docs/BENCHMARKS_AND_METHODOLOGY_JA.md) |
+| **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM, 100GbE 不要) | **`pipeline_3gpu` 高速チャット Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | 日本語解説・通常会話クリーン（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [詳細ページ参照](kimi-k31-pro-gb10/README_JA.md) |
 | **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **軽量 `KTR4` + Auto-AR** (`Full k=16`, 2-bit SQ2, `PREFILL_MAX_COLD=4`) | **日本語対話 `5.09〜5.18`** *(E2E `19.5〜20.7s`)* / **GSM8K・コード `6.3〜16.2`** | 非コード 15Q **`10/11 (90.9%)`**・GSM8K `7/10`・監査 `3/4`・Python 実行 `2/9` | [`eval15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) |
 | **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`V8MB` + `Fast-GEMV` + Top-4 選択的 Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`) | **日本語対話 `3.37〜4.21`** / `B1・B2` `5.0` E2E<br/>*(検証 `6,119 → 2,008 ms`, `3.05×` 高速化)* | **公式 15Q `12/15`（非コード全 `11/11` [100%] PASS！）**・タイムアウト `0`・DRAM 命中 `76.2%` *(※`CODE_MAX_COLD=0` 時は Python `1/9` の課題あり)* | [`fix4_15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
 
@@ -123,7 +150,13 @@ CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 ./run_kimi_ktr4_6xv100_16g_2x3090.sh
 
 ---
 
-## 7. 謝辞・ライセンス
+## 7. `2× 4TB DGX Spark`（2 台構成）について
+
+**`Kimi-K3.1-Pro` (2.78T)** を **`2× 4TB DGX Spark`**（`256 GB` UMA・`200GbE`）で動かすためのスクリプト（`install_kimi_ktr4_dgx_spark.sh`・`run_kimi_ktr4_dual_dgx_spark.sh`）は用意しましたが、手元に 2 台環境がないため実機では試せていません。手順は [`kimi-k31-pro-gb10/README_JA.md`](kimi-k31-pro-gb10/README_JA.md) に記載しています。
+
+---
+
+## 8. 謝辞・ライセンス
 
 - 独自ソースコード・スクリプト・パッチは **MIT License**（[`LICENSE`](LICENSE)）で公開しています（モデル重みは非同梱）。
 - 基盤ランタイム [`llama.cpp`](https://github.com/ggml-org/llama.cpp)、および DS41 エキスパート別ビット配分の着想源となった [akakeishin 氏の DS41-1214 ルーティング解析](https://gist.github.com/akakeishin/88e5bd2cf0a4a9c9d5992f53c2dac781)（ビットマップは MIT 下で独自再計測）に感謝いたします。
