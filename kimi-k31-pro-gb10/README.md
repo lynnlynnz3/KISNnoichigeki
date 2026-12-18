@@ -2,13 +2,17 @@
 
 [🇯🇵 日本語 (Japanese)](README_JA.md) · ← [English Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive](../docs/HOW_IT_FITS_AND_RUNS_EN.md) · 📊 [Benchmarks & Methodology](../docs/BENCHMARKS_AND_METHODOLOGY_EN.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md)
 
-MIT-licensed CUDA engines, C++ `< 10 µs` Product Automaton, `KISNV8MB` 4-bit Top-1,024 hybrid expert overlay, and turnkey multi-GPU / Dual-Spark launchers for running **`Kimi-K3.1-Pro` (2.78T parameters, `93` layers · `92` MoE layers × `896` experts)** on an **around `$4,000` used-parts standalone `V100×N + RTX 3090×N` PC (`144–176 GiB` VRAM, local NVMe RAID, zero `100GbE`)** or **Dual `2× 4TB DGX Spark` (`200GbE`)**.
+MIT-licensed CUDA engines, C++ `< 10 µs` Product Automaton, `KISNV8MB` 4-bit Top-1,024 hybrid expert overlay, and turnkey multi-GPU / Dual-Spark launchers for running **`Kimi-K3.1-Pro` (2.78T parameters, `93` layers · `92` MoE layers × `896` experts)** on an **around `$4,000` used-parts standalone `V100×N (OCuLink) + RTX 3090×N` PC (`144–176 GiB` VRAM, local NVMe RAID)** or **Dual `2× 4TB DGX Spark` (`200GbE`)**.
 
 > **Honest Scope**: This is an **adaptive mixed-precision** approximate engine (quantized Spine + `V8MB`/2-bit SQ2 fast path + selective 4-bit Full-SQ4 HARQ re-verification). It is **not** lossless or bit-equivalent to full `NVFP4`/`BF16` Kimi-K3.1-Pro. Zero model weights are redistributed.
 
 ---
 
-## 1. At-a-Glance Verified Operating Points (`6× V100 16GB + 2× RTX 3090`, `144 GiB` VRAM, Zero `100GbE`)
+## 1. At-a-Glance Verified Operating Points (`~$4,000` used PC: `6× V100 16GB [OCuLink] + 2× RTX 3090`, `144 GiB` VRAM)
+
+<p align="center">
+  <img src="../docs/orchestra_oculink_4k_rig.jpg" alt="Around $4,000 standalone rig: 6x Tesla V100 16GB via OCuLink + 2x RTX 3090 24GB" width="520" />
+</p>
 
 All 3 operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident across 3 GPUs via C++ `c_loop` (`pipeline_3gpu`), `9,631` VRAM MoE slots (`83.38 GiB`) across 7 GPUs (`EP`), Host DRAM Tier-2 cache, and local NVMe RAID:
 
@@ -49,7 +53,7 @@ All 3 operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident acro
 
 ## 4. Quick Start
 
-### 1. Standalone `V100×N + RTX 3090×N` PC (`sm_70;sm_86`, Zero `100GbE`)
+### 1. Standalone `V100×N + RTX 3090×N` PC (`sm_70;sm_86`)
 ```bash
 cd kimi-k31-pro-gb10
 

@@ -2,7 +2,7 @@
 
 [🇬🇧 English](README.md) · **📘 [なぜ動くか・ECC精度回復 図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **📊 [速度・精度の測定法と結果](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** · **[コード構造図解](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md)
 
-**KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1 台、または中古 V100 / RTX 3090 を組んだ約 4,000 ドル級の単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
+**KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1 台、または OCuLink 接続の中古 V100×6 ＋ RTX 3090×2 を組んだ約 4,000 ドル級の単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
 
 > **配布範囲と誠実な検証契約**：本リポジトリは **独自実装コード・パッチ・スクリプト・未編集の生ベンチマークログのみ** を収録し、モデル重みは一切再配布しません。また、`KTR4` は **適応的混合精度（Adaptive Mixed-Precision）推論** であり、全トークンのビット完全一致（Lossless）を数学的に保証するものではありません。
 
@@ -12,7 +12,16 @@
 
 ![実機 1.0倍速ノーカット動画：Kimi-K3.1-Pro (2.78T, 単独PC) × DeepSeek-V4.1 (552B, DGX Spark) ラーメン vs 寿司ディベート](docs/demo_food_debate_ja.gif)
 
-*完全ノーカット 1.0 倍速 SSE 録画（`102.0s`）：[MP4 動画 (`588 KB`)](docs/demo_food_debate_ja.mp4) · [未編集・全トークン時刻付き生ログ JSON](docs/demo_food_debate_ja_raw_log.json)*
+*完全ノーカット 1.0 倍速 SSE 録画（`102.0s`）：[MP4 動画 (`589 KB`)](docs/demo_food_debate_ja.mp4) · [未編集・全トークン時刻付き生ログ JSON](docs/demo_food_debate_ja_raw_log.json)*
+
+<details>
+<summary><b>実機写真：約 4,000 ドル級の中古パーツ構成（OCuLink 接続 6× V100 16GB + 2× RTX 3090 24GB）</b></summary>
+
+<p align="center">
+  <img src="docs/orchestra_oculink_4k_rig.jpg" alt="約4,000ドル級の実機写真：OCuLink 接続の 6x Tesla V100 16GB + 2x RTX 3090 24GB" width="600" />
+</p>
+
+</details>
 
 > **Prefill 遅延（TTFT）についての正直な解説（動画内にもキャプション明記）**：
 > - **`DeepSeek-V4.1`（552B / `1× DGX Spark`）** は `KTR3` 全 `384/384` 体が `128 GB` UMA に完全常駐（SSD 読込ゼロ）するため、Prefill は **`1.28〜1.44 秒`** で即応し、そのまま **`14.11〜16.64 tok/s`** で流暢にストリーミング生成します。
@@ -54,8 +63,8 @@
 
 | マシン | モード・用途 | 実測デコード速度 (`tok/s`) | 精度・品質（正直な実測） | 生ログ |
 |---|---|---:|---|---|
-| **約4,000ドル級 単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM, 100GbE 不要) | **最新 `SPINE-TP4` × `8-GPU EP` Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, 厳密 `FP32` AR) | **`11.0〜11.2`** *(93層 `88.6〜90.7 ms`, 実測日本語 `11.22`, HTTP `9.52〜10.44`)*<br/>*(参考 `k=8`: **`13.1`** [`76.1 ms`])* | 自然な日本語・英語ライブ対話（`9,843` VRAM スロット・`6,624` `V8MB`・厳密 `FP32` AllReduce；上の実機ムービー） | [`測定法と結果`](docs/BENCHMARKS_AND_METHODOLOGY_JA.md) |
-| **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM, 100GbE 不要) | **`pipeline_3gpu` 高速チャット Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | 日本語解説・通常会話クリーン（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [詳細ページ参照](kimi-k31-pro-gb10/README_JA.md) |
+| **約4,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **最新 `SPINE-TP4` × `8-GPU EP` Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, 厳密 `FP32` AR) | **`11.0〜11.2`** *(93層 `88.6〜90.7 ms`, 実測日本語 `11.22`, HTTP `9.52〜10.44`)*<br/>*(参考 `k=8`: **`13.1`** [`76.1 ms`])* | 自然な日本語・英語ライブ対話（`9,843` VRAM スロット・`6,624` `V8MB`・厳密 `FP32` AllReduce；上の実機ムービー） | [`測定法と結果`](docs/BENCHMARKS_AND_METHODOLOGY_JA.md) |
+| **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`pipeline_3gpu` 高速チャット Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | 日本語解説・通常会話クリーン（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [詳細ページ参照](kimi-k31-pro-gb10/README_JA.md) |
 | **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **軽量 `KTR4` + Auto-AR** (`Full k=16`, 2-bit SQ2, `PREFILL_MAX_COLD=4`) | **日本語対話 `5.09〜5.18`** *(E2E `19.5〜20.7s`)* / **GSM8K・コード `6.3〜16.2`** | 非コード 15Q **`10/11 (90.9%)`**・GSM8K `7/10`・監査 `3/4`・Python 実行 `2/9` | [`eval15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) |
 | **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`V8MB` + `Fast-GEMV` + Top-4 選択的 Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`) | **日本語対話 `3.37〜4.21`** / `B1・B2` `5.0` E2E<br/>*(検証 `6,119 → 2,008 ms`, `3.05×` 高速化)* | **公式 15Q `12/15`（非コード全 `11/11` [100%] PASS！）**・タイムアウト `0`・DRAM 命中 `76.2%` *(※`CODE_MAX_COLD=0` 時は Python `1/9` の課題あり)* | [`fix4_15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
 
@@ -105,7 +114,7 @@
 |---|---|---|---|---|
 | **1** | **単独 `1× DGX Spark`** (`128 GB` UMA, 内蔵 NVMe) | `DeepSeek-V4.1` (552B) | [`install_ktr4_dgx_spark.sh`](ds41-trellis-v2/install_ktr4_dgx_spark.sh) · [`run_server_dgx_spark.sh`](ds41-trellis-v2/scripts/run_server_dgx_spark.sh) | **実機検証済み** |
 | **2** | **`2× 4TB DGX Spark`** (`256 GB` UMA, 200GbE) | `Kimi-K3.1-Pro` (2.78T) | [`install_kimi_ktr4_dgx_spark.sh`](kimi-k31-pro-gb10/install_kimi_ktr4_dgx_spark.sh) · [`run_kimi_ktr4_dual_dgx_spark.sh`](kimi-k31-pro-gb10/run_kimi_ktr4_dual_dgx_spark.sh) | ターンキー構築済 *(2台未実測)* |
-| **3** | **`V100×N + RTX 3090×N` 単独 PC** (`sm_70;sm_86`, 100GbE 不要) | `DeepSeek-V4.1` (552B) | [`install_ktr4_v100_32g_3090.sh`](ds41-trellis-v2/install_ktr4_v100_32g_3090.sh) · [`run_server_ktr4_4xv100_32g_2x3090.sh`](ds41-trellis-v2/scripts/run_server_ktr4_4xv100_32g_2x3090.sh) | **実機検証済み** |
+| **3** | **`V100×N + RTX 3090×N` 単独 PC** (`sm_70;sm_86`) | `DeepSeek-V4.1` (552B) | [`install_ktr4_v100_32g_3090.sh`](ds41-trellis-v2/install_ktr4_v100_32g_3090.sh) · [`run_server_ktr4_4xv100_32g_2x3090.sh`](ds41-trellis-v2/scripts/run_server_ktr4_4xv100_32g_2x3090.sh) | **実機検証済み** |
 | **4** | **`V100×N + RTX 3090×N` 単独 PC** (`sm_70;sm_86`, NVMe RAID) | `Kimi-K3.1-Pro` (2.78T) | [`install_kimi_ktr4_4xv100_32g_2x3090.sh`](kimi-k31-pro-gb10/install_kimi_ktr4_4xv100_32g_2x3090.sh) · [`run_kimi_ktr4_6xv100_16g_2x3090.sh`](kimi-k31-pro-gb10/run_kimi_ktr4_6xv100_16g_2x3090.sh) | **実機検証済み** |
 
 > **将来構想（※設計図・実機未検証）：10GbE 疎結合クラスタ**  
@@ -123,7 +132,7 @@ cd KISNnoichigeki/ds41-trellis-v2
 LLAMA_KTR4_ECC=1 ./scripts/run_server_dgx_spark.sh
 ```
 
-### `Kimi-K3.1-Pro` (2.78T) — `V100×N + RTX 3090×N` 単独 PC（100GbE 不要）
+### `Kimi-K3.1-Pro` (2.78T) — `V100×N + RTX 3090×N` 単独 PC
 ```bash
 cd KISNnoichigeki/kimi-k31-pro-gb10
 ./install_kimi_ktr4_4xv100_32g_2x3090.sh

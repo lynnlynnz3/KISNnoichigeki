@@ -3,7 +3,7 @@
 [🇬🇧 English](HOW_IT_FITS_AND_RUNS_EN.md) · ← [日本語トップガイド](../README_JA.md) · 📊 [速度・精度の測定法と結果](BENCHMARKS_AND_METHODOLOGY_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README_JA.md) · [ソースコード詳細](KTR4_ARCHITECTURE_JA.md)
 
 **KISNnoichigeki** を見た方が最初に抱く疑問はシンプルです。
-> *公式 4-bit 版でも **`DeepSeek-V4.1` (552B) は約 300+ GiB**、**`Kimi-K3.1-Pro` (2.78T) は 1.56 TB** ある。それがなぜ、`128 GB` の DGX Spark 1 台や中古 `V100×6 + RTX 3090×2` の単独 PC 1 台（`144 GiB` VRAM・InfiniBand なし）に収まり、`16〜67 tok/s`（DS41）や `8+ tok/s`（Kimi）で実用的に動くのか？*
+> *公式 4-bit 版でも **`DeepSeek-V4.1` (552B) は約 300+ GiB**、**`Kimi-K3.1-Pro` (2.78T) は 1.56 TB** ある。それがなぜ、`128 GB` の DGX Spark 1 台や、**OCuLink 接続の中古 `V100×6` ＋ `RTX 3090×2` を組んだ約 4,000 ドル級の単独 PC 1 台**（`144 GiB` VRAM）に収まり、`16〜67 tok/s`（DS41）や **`11+ tok/s`**（Kimi）で実用的に動くのか？*
 
 答えは魔法の 1 手ではなく、**互いに直交する 4 つの仕組みの掛け算** です。
 1. **ニューロン単位の非均等ビット配分・圧縮**（`KTR3` / `V8MB`）
@@ -97,7 +97,7 @@ KISNnoichigeki では GPU VRAM を **0 バイト** も使わず、CPU L2 上で 
 
 ## 5. 仕組み④：計算の性質に合わせた異種並列（Spine 並列 × MoE EP × 3 階層メモリ）
 
-中古の混在 GPU PC（**`6× Tesla V100 16GB` (`sm_70`, HBM2 `900 GB/s`) ＋ `2× RTX 3090 24GB` (`sm_86`, GDDR6X `936 GB/s`, NVLink `NV4`) = 合計 `144 GiB` VRAM・`7.27 TB/s`、InfiniBand なし**）でなぜ爆速が出るのか？
+約 4,000 ドル級の中古混在 GPU PC（**OCuLink 接続の `6× Tesla V100 16GB`** [`sm_70`, HBM2 `900 GB/s`] ＋ **`2× RTX 3090 24GB`** [`sm_86`, GDDR6X `936 GB/s`, NVLink `NV4`] = 合計 `144 GiB` VRAM・`7.27 TB/s`）でなぜ爆速が出るのか？
 
 それは **「密な Spine」と「疎な MoE」で最適な並列方式を分けている** からです。
 
@@ -106,10 +106,10 @@ KISNnoichigeki では GPU VRAM を **0 バイト** も使わず、CPU L2 上で 
 1. **MoE 部分 ＝ Expert Parallel (`EP = 7〜8 GPU`)**
    - 896 体（DS41 は 384 体）のエキスパートを空き VRAM 比率に応じて全 GPU へ分散常駐。
    - GPU 間で重みを一切コピーせず、各 GPU が自分の担当体だけを計算してピン留め DMA で合算するため、**Kimi 92 層 `T=1, K=16` でも MoE 全体がわずか `~22 ms`（MoE 単体 `45 tok/s` 相当！）**、DS41 は 100% Zero-SSD で **`30〜67.4 tok/s`** に達します。
-2. **Spine 部分（`41.66 GiB`） ＝ パイプライン + `T=1` `Fast-GEMV`（または Tensor Parallel `TP`）**
-   - Spine は全トークン共通のため EP 分割できません。プロファイルの結果、`T=1` ステップ時間の **77.7%（`91.67 / 118.02 ms`）** が Spine にあると判明したため、専用 **`T=1` `Fast-GEMV`**（2 行/warp `float4` 活性共有・128B コアレス NVFP4・256B コアレス MXFP8・決定論的 Split-K、両 GPU で `34/34` Gate-1 PASS `cos=1.00000000`, `det=0`）を実装し **`1.44〜1.70×` 高速化**。さらに `4× V100` PHB フルメッシュでの `SPINE-TP4`（Tensor Parallel）並列化も進めています。
+2. **Spine 部分（`38.3〜41.7 GiB`） ＝ パイプライン / `SPINE-TP4` ＋ `T=1` `Fast-GEMV`**
+   - Spine は全トークン共通のため EP 分割できません。プロファイルの結果、`T=1` ステップ時間の **77.7%（`91.67 / 118.02 ms`）** が Spine にあると判明したため、専用 **`T=1` `Fast-GEMV`**（2 行/warp `float4` 活性共有・128B コアレス NVFP4・256B コアレス MXFP8・決定論的 Split-K、両 GPU で `34/34` Gate-1 PASS `cos=1.00000000`, `det=0`）を実装して `pipeline_3gpu` を **`8.15〜8.85 tok/s`** へ加速。さらに `4× V100` PHB 12/12 P2P での **`SPINE-TP4`（Tensor Parallel）× `8-GPU MoE EP`** ＋厳密 `FP32` AllReduce により、2.78T 単一 `T=1` で **`11.0〜11.2 tok/s`（`Full k=16`, 最短 `88.6 ms/tok`；`k=8` は `13.1 tok/s`）** まで到達し、`10 tok/s` の壁を突破しました！
 3. **3 階層メモリ（VRAM → Host DRAM → ローカル NVMe RAID）＆ 10GbE 構想**
-   - 100GbE や InfiniBand を使わず、単体 PC 内で VRAM（最頻）・Host DRAM（準ホット＋Full-SQ4 `76.2%` 命中）・ローカル NVMe RAID（コールド）の 3 階層を自動運用。
+   - 単体 PC 内で VRAM（最頻）・Host DRAM（準ホット＋Full-SQ4 `76.2%` 命中）・ローカル NVMe RAID（コールド）の 3 階層を自動運用。
    - 同じ「重み（`9〜18 MiB`）ではなく活性ベクトル（`10〜14 KiB`＝約 1/1,000）だけを運ぶ」原理は、将来構想の **10GbE 余剰 PC クラスタ**（※設計図・実機未検証）にもそのまま接続されます。
 
 ---

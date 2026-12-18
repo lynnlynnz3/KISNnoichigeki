@@ -26,7 +26,7 @@ Every benchmark separates four distinct timing metrics so that overhead is never
 - **Deterministic Greedy Decoding (`T = 0.0`)**: All benchmark comparisons use `temperature = 0.0` (greedy argmax) so speed and quality differences reflect engine physics rather than sampling randomness.
 - **Testbed A — Single `1× NVIDIA DGX Spark` (`GB10`, `sm_121a`, `128 GB` LPDDR5x UMA, local NVMe)**:
   - **Why Pure AR (`16.4–17.5 tok/s` KTR4 / `19.95 tok/s` KTR3) beats All-in-One (`11.5–14.0 tok/s` JA prose)**: Inside `128 GB` UMA, Pure AR keeps all `97.44 GiB` of `KTR3` (`384/384` experts) 100% resident (`0.000 GB` MoE SSD). Co-residing `7.43 GiB` `DSpark Q8_0` + `0.91 GiB` `BF16 Vision` shrinks pinned MoE to `88.5 GiB`, pushing `~9 GiB` of cold tail experts onto NVMe on Japanese prose while still accelerating Code/Seq/Vision (`25.8–38.0 tok/s`).
-- **Testbed B — Standalone Multi-GPU PC (`6× Tesla V100 16GB` [`sm_70`] + `2× RTX 3090 24GB` [`sm_86`, NVLink `NV4`] = `144 GiB` VRAM, `128 GB` Host DRAM, local NVMe RAID, zero `100GbE`)**:
+- **Testbed B — Standalone Multi-GPU PC (`~$4,000` used parts: `6× Tesla V100 16GB` connected via **OCuLink** [`sm_70`] + `2× RTX 3090 24GB` [`sm_86`, NVLink `NV4`] = `144 GiB` VRAM, `128 GB` Host DRAM, local NVMe RAID)**:
   - `CUDA_DEVICE_ORDER=PCI_BUS_ID` pinned explicitly; all `106.97 GiB` of DS41 `KTR3` + DSpark + Vision remain 100% Zero-SSD simultaneously (`29.7–67.4 tok/s`), and Kimi 2.78T keeps `93/93` Spine + `9,631` MoE VRAM slots (`6,624` `V8MB`) resident locally without any InfiniBand or network backing.
 
 ---
@@ -100,7 +100,7 @@ Because 2.78T models running in `144 GiB` VRAM operate under a much steeper comp
 
 ## 4. Verified Results — `Kimi-K3.1-Pro` (2.78T)
 
-### 4-1. Standalone PC Operating Points (`6× V100 16GB + 2× RTX 3090`, `144 GiB` VRAM, Zero `100GbE`)
+### 4-1. Standalone PC Operating Points (`~$4,000` used: `6× V100 16GB [OCuLink] + 2× RTX 3090`, `144 GiB` VRAM)
 
 | Operating Mode (`T = 0.0`) | Decode (`tok/s`) | E2E / Latency | Verify Latency | Verified 33Q Audit Quality | Raw Logs |
 |---|---:|---:|---:|---|---|

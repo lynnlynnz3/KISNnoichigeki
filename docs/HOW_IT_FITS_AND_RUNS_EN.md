@@ -3,7 +3,7 @@
 [🇯🇵 日本語 (Japanese)](HOW_IT_FITS_AND_RUNS_JA.md) · ← [English Home](../README.md) · 📊 [Benchmarks & Methodology](BENCHMARKS_AND_METHODOLOGY_EN.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README.md)
 
 The most common question about **KISNnoichigeki** is simple:
-> *Official 4-bit `DeepSeek-V4.1-Flash` (552B) is ~300+ GiB, and official 4-bit `Kimi-K3.1-Pro` (2.78T) is **1.56 TB**. How can they possibly fit and run at `16–67 tok/s` (DS41) and `8+ tok/s` (Kimi) on a single `128 GB` DGX Spark or one used `6× V100 + 2× RTX 3090` PC (`144 GiB` VRAM, zero InfiniBand)?*
+> *Official 4-bit `DeepSeek-V4.1-Flash` (552B) is ~300+ GiB, and official 4-bit `Kimi-K3.1-Pro` (2.78T) is **1.56 TB**. How can they possibly fit and run at `16–67 tok/s` (DS41) and **`11+ tok/s`** (Kimi) on a single `128 GB` DGX Spark or an around `$4,000` used-parts PC (`6× V100 16GB` via **OCuLink** + `2× RTX 3090 24GB` = `144 GiB` VRAM)?*
 
 The answer is **not one trick**, but **four orthogonal mechanisms** working together:
 1. **Neuron-level compression & non-uniform bit allocation** (`KTR3` & `V8MB`)
@@ -100,14 +100,14 @@ On **`DeepSeek-V4.1-Flash` (552B)** running on a single **`1× DGX Spark` (`Swap
 
 ## 5. Pillar 4 — Workload-Matched Heterogeneous Parallelism (Zero InfiniBand)
 
-Why can a mixed desktop rig (**`6× Tesla V100 16GB` (`sm_70`, HBM2 `900 GB/s`) + `2× RTX 3090 24GB` (`sm_86`, GDDR6X `936 GB/s`, NVLink `NV4`) = `144 GiB` VRAM, `7.27 TB/s` aggregate**) beat multi-million-yen clusters?
+Why can an around `$4,000` mixed desktop rig (**`6× Tesla V100 16GB` connected via OCuLink** [`sm_70`, HBM2 `900 GB/s`] + **`2× RTX 3090 24GB`** [`sm_86`, GDDR6X `936 GB/s`, NVLink `NV4`] = **`144 GiB` VRAM, `7.27 TB/s` aggregate**) run 2.78T models interactively?
 
 Because **Dense Spine** and **Sparse MoE** have completely different parallelism laws:
 
 ![Pillar 4: Heterogeneous Parallelism (Spine x MoE EP), 3-Tier Memory & 10GbE Blueprint](kisnnoichigeki_memory_and_cluster_en.jpg)
 
 1. **MoE → Expert Parallel (`EP`)**: Distributing experts across all GPUs weighted by free VRAM (`24GB` 3090s hold more slots than `16GB` V100s) requires **zero inter-GPU weight copies**. On Kimi `T=1, K=16`, all 92 MoE layers finish in **`~22 ms`** (`45 tok/s` MoE-only equivalent!). On DS41, all `106.97 GiB` of `KTR3` sits 100% Zero-SSD in VRAM for **`30–67.4 tok/s`**!
-2. **Dense Spine → Pipeline + `Fast-GEMV` (or `TP`)**: Profiling revealed that at `T=1`, the `41.66 GiB` Spine consumed **`77.7%`** of step time (`91.67 / 118.02 ms`). Replacing non-coalesced `T=1` kernels with `KIMI_V7_SPINE_FAST_GEMV=1` (2-row/warp `float4` activation sharing + 128B coalesced NVFP4 + 256B coalesced MXFP8 + deterministic Split-K, `34/34` Gate-1 PASS `cos=1.00000000`, `bit_diffs=0`) accelerated Spine kernels by **`1.44–1.70×`** on both `RTX 3090` and `V100`, pushing live `Full k=16` chat to **`8.15–8.85 tok/s`**.
+2. **Dense Spine → Pipeline / `SPINE-TP4` + `T=1` `Fast-GEMV`**: Profiling revealed that at `T=1`, the `41.66 GiB` Spine consumed **`77.7%`** of step time (`91.67 / 118.02 ms`). Replacing non-coalesced `T=1` kernels with `KIMI_V7_SPINE_FAST_GEMV=1` (2-row/warp `float4` activation sharing + 128B coalesced NVFP4 + 256B coalesced MXFP8 + deterministic Split-K, `34/34` Gate-1 PASS `cos=1.00000000`, `bit_diffs=0`) pushed `pipeline_3gpu` to **`8.15–8.85 tok/s`**, and combining `T=1` `Fast-GEMV` + exact `FP32` AllReduce with **`SPINE-TP4`** (`4× V100` PHB 12/12 P2P Tensor Parallel) × **`8-GPU MoE EP`** broke the `10 tok/s` barrier at **`11.0–11.2 tok/s`** (`Full k=16`, `min 88.6 ms/tok`; **`13.1 tok/s`** at `k=8`)!
 3. **Future Blueprint (`10GbE` Loosely-Coupled Cluster — Untested On-Site)**: The exact same Near-Memory MoE principle extends to leftover office PCs over ordinary `10GbE` LAN: pin expert shards in each PC's local VRAM/DRAM and ship only **`10–14 KiB`/tok FP16 activation vectors** (`~1,000×` smaller than `9–18 MiB` weights; `~33.8 ms/round` single-hop wire baseline for Kimi `92L × T=16`, scaling with per-layer worker fanout).
 
 ---

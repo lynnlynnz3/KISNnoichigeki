@@ -26,7 +26,7 @@
 - **決定論的グリーディ生成（`T = 0.0`）**：すべての比較ベンチマークで `temperature = 0.0` を固定し、サンプリング揺らぎではなく推論エンジン自体の差を計測しています。
 - **検証機 A — 単体 `1× NVIDIA DGX Spark`（`GB10`, `sm_121a`, `128 GB` LPDDR5x UMA, 内蔵 NVMe）**：
   - **なぜ Pure AR（`KTR4` `16.4〜17.5 tok/s` / `KTR3` `19.95 tok/s`）と All-in-One（日本語 `11.5〜14.0 tok/s`）で差が出るのか**：`128 GB` UMA で Pure AR を使うと `97.44 GiB` の `KTR3`（全 `384/384` 体）が 100% Zero-SSD 常駐します。一方、`7.43 GiB` の `DSpark Q8_0` ＋ `0.91 GiB` の `BF16 Vision` を同時常駐させる All-in-One では MoE 常駐枠が `88.5 GiB` に削られるため、日本語自由文で約 `9 GiB` のコールド層 NVMe 読込が発生します（コード・数列・Vision では逆に `25.8〜38.0 tok/s` へ高速化）。
-- **検証機 B — 単独マルチ GPU PC（`6× Tesla V100 16GB` [`sm_70`] ＋ `2× RTX 3090 24GB` [`sm_86`, NVLink `NV4`] = 合計 `144 GiB` VRAM, `128 GB` DRAM, ローカル NVMe RAID, 100GbE なし）**：
+- **検証機 B — 約 4,000 ドル級 単独マルチ GPU PC（**OCuLink 接続**の `6× Tesla V100 16GB` [`sm_70`] ＋ `2× RTX 3090 24GB` [`sm_86`, NVLink `NV4`] = 合計 `144 GiB` VRAM, `128 GB` DRAM, ローカル NVMe RAID）**：
   - `CUDA_DEVICE_ORDER=PCI_BUS_ID` で厳密に固定。DS41 は `106.97 GiB` ＋ `DSpark` ＋ Vision 全部入りでも `100% Zero-SSD`（`29.7〜67.4 tok/s`）、Kimi 2.78T は `93/93` 層 Spine ＋ `9,631` VRAM MoE スロット（`6,624` `V8MB`）を 1 台内で完結させています。
 
 ---
@@ -97,7 +97,7 @@
 
 ## 4. 実測結果 — `Kimi-K3.1-Pro`（2.78T）
 
-### 4-1. 単独 PC 実測動作点（`6× V100 16GB + 2× RTX 3090`, `144 GiB` VRAM, 100GbE 不要）
+### 4-1. 単独 PC 実測動作点（約 4,000 ドル級 `6× V100 16GB [OCuLink 接続] + 2× RTX 3090`, `144 GiB` VRAM）
 
 | 動作モード (`T = 0.0`) | デコード速度 (`tok/s`) | E2E / 応答時間 | 検証遅延 | 実測品質（正直な 33 問監査） | 生ログ |
 |---|---:|---:|---:|---|---|

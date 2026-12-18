@@ -2,13 +2,17 @@
 
 [🇬🇧 English](README.md) · ← [日本語トップガイド](../README_JA.md) · 📘 [なぜ動くか・ECC精度回復 図解](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · 📊 [速度・精度の測定法と結果](../docs/BENCHMARKS_AND_METHODOLOGY_JA.md) · 🖥️ [V100+3090 PC 導入ガイド](../docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md)
 
-**`Kimi-K3.1-Pro`**（総パラメータ `2.78T`、93 層・92 MoE 層 × 896 体）を **約 4,000 ドル級の中古パーツ構成・単独 `V100×N + RTX 3090×N` PC（`144〜176 GiB` VRAM・ローカル NVMe RAID・100GbE 不要）** または **`2× 4TB DGX Spark` (`200GbE`)** 上で動かすための MIT オープンソース CUDA エンジン・`< 10 µs` C++ 直積オートマトン・`KISNV8MB` 4-bit Top-1,024 混載オーバーレイ・導入ランチャー群です。
+**`Kimi-K3.1-Pro`**（総パラメータ `2.78T`、93 層・92 MoE 層 × 896 体）を **約 4,000 ドル級の中古パーツ構成・単独 `V100×N (OCuLink 接続) + RTX 3090×N` PC（`144〜176 GiB` VRAM・ローカル NVMe RAID）** または **`2× 4TB DGX Spark` (`200GbE`)** 上で動かすための MIT オープンソース CUDA エンジン・`< 10 µs` C++ 直積オートマトン・`KISNV8MB` 4-bit Top-1,024 混載オーバーレイ・導入ランチャー群です。
 
 > **誠実な前提**：本エンジンは **適応的混合精度（Adaptive Mixed-Precision）近似推論**（量子化 Spine ＋ `V8MB` / 2-bit SQ2 ファストパス ＋ 選択的 4-bit Full-SQ4 HARQ 再検証）であり、公式 `NVFP4`/`BF16` とのビット完全一致（Lossless）ではありません。モデル重みは一切再配布しません。
 
 ---
 
-## 1. ひと目でわかる実測動作点（`6× V100 16GB + 2× RTX 3090`, `144 GiB` VRAM, 100GbE 不要）
+## 1. ひと目でわかる実測動作点（約 4,000 ドル級 `6× V100 16GB [OCuLink 接続] + 2× RTX 3090`, `144 GiB` VRAM）
+
+<p align="center">
+  <img src="../docs/orchestra_oculink_4k_rig.jpg" alt="約4,000ドル級の実機写真：OCuLink 接続の 6x Tesla V100 16GB + 2x RTX 3090 24GB" width="520" />
+</p>
 
 3 モードとも `93/93` 層 `balanced` Spine（`41.66 GiB`）を C++ `c_loop` で 3 GPU に完全常駐し、`9,631` VRAM MoE スロット（`83.38 GiB`）を 7 GPU の Expert Parallel (`EP`) ＋ Host DRAM 第 2 階層 ＋ ローカル NVMe RAID で運用します。
 
@@ -49,7 +53,7 @@
 
 ## 4. かんたん導入・起動手順
 
-### 1. 単独 `V100×N + RTX 3090×N` PC（`sm_70;sm_86`, 100GbE 不要）
+### 1. 単独 `V100×N + RTX 3090×N` PC（`sm_70;sm_86`）
 ```bash
 cd kimi-k31-pro-gb10
 
