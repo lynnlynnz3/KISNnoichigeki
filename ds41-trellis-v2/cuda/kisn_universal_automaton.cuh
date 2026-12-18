@@ -392,12 +392,17 @@ public:
     // `d_ctrl_` を更新する (ロジット D2H = 0 B、ホスト同期 0 回)。
     cudaError_t eval_logits_margin_gpu(const float* d_logits, int32_t vocab_size, cudaStream_t st) {
         if (!gpu_initialized_) return cudaErrorInvalidResourceHandle;
+        // 語彙サイズが LUT と一致しないモデル (例: DS41=129280 vs LingSante=157184) では
+        // 誤インデックスによる誤分類を防ぐため LUT 参照を無効化しマージン判定のみ使用する。
+        const bool lut_matches_vocab = (d_vocab_lut_ != nullptr && vocab_lut_len_ == vocab_size);
+        const uint8_t* active_lut = lut_matches_vocab ? d_vocab_lut_ : nullptr;
+        const int32_t active_lut_len = lut_matches_vocab ? vocab_lut_len_ : 0;
         kernel_auto_margin_stage1<<<kDefaultMarginScanBlocks, kDefaultMarginScanThreads, 0, st>>>(
             d_logits, vocab_size, d_part_);
         kernel_auto_margin_stage2<<<1, kDefaultMarginScanBlocks, 0, st>>>(
             d_part_, kDefaultMarginScanBlocks, d_ctrl_,
             static_cast<uint32_t>(base_state_), kimi_prose_neurons_,
-            d_vocab_lut_, vocab_lut_len_);
+            active_lut, active_lut_len);
         return cudaGetLastError();
     }
 
@@ -416,12 +421,18 @@ public:
         return cudaStreamSynchronize(st);
     }
 
-    // 指定層 `il` (総層数 `n_layers`) がスパース許可対象かを判定する
-    // 最初 4 層 (L00..L03) と最後 6 層 (L34..L39 等) は高感度のため常に Dense 保護する。
-    static bool is_layer_sparse_eligible(int il, int n_layers) {
+    // 指定層 `il` (開始 MoE 層 `first_moe_layer`, MoE 層数 `n_moe_layers`) がスパース許可対象かを判定する
+    // 最初 4 MoE 層 (DS41: L00..L03, LingSante: L04..L07) と最後 6 MoE 層
+    // (DS41: L34..L39, LingSante: L66..L71) は高感度のため常に Dense 保護する。
+    static bool is_layer_sparse_eligible(int il, int first_moe_layer, int n_moe_layers) {
         constexpr int kProtectFirstLayers = 4;
         constexpr int kProtectLastLayers = 6;
-        return (il >= kProtectFirstLayers) && (il < n_layers - kProtectLastLayers);
+        const int rel_il = il - first_moe_layer;
+        return (rel_il >= kProtectFirstLayers) && (rel_il < n_moe_layers - kProtectLastLayers);
+    }
+
+    static bool is_layer_sparse_eligible(int il, int n_layers) {
+        return is_layer_sparse_eligible(il, 0, n_layers);
     }
 
     bool has_vocab_lut() const { return d_vocab_lut_ != nullptr && vocab_lut_len_ > 0; }

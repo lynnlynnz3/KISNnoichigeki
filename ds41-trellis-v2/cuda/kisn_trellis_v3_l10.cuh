@@ -638,7 +638,9 @@ __global__ void kernel_swiglu_clamp_f32(
     const size_t d = idx % static_cast<size_t>(ffn_dim);
     float g = gate_up_interleaved[(pair_id * 2 + 0) * static_cast<size_t>(ffn_dim) + d];
     float u = gate_up_interleaved[(pair_id * 2 + 1) * static_cast<size_t>(ffn_dim) + d];
-    if (swiglu_limit > 0.0f) {
+    // LingSante-3.1-flash (bailingmoe3) は無クランプ層 (L04..L64) で +INF または 0.0f を渡し、
+    // クランプ層 (L65..L71) で 10.0f を渡す。fast-math 下の未定義動作を避けるため isfinite も検査する。
+    if (swiglu_limit > 0.0f && isfinite(swiglu_limit)) {
         g = fminf(g, swiglu_limit);
         u = fminf(fmaxf(u, -swiglu_limit), swiglu_limit);
     }
@@ -1116,7 +1118,7 @@ __global__ void kernel_ktr3_gate_energy_mask(
             continue;
         }
         float g = g_ptr[b * kBlockNeurons + tid];
-        if (swiglu_limit > 0.0f) g = fminf(g, swiglu_limit);
+        if (swiglu_limit > 0.0f && isfinite(swiglu_limit)) g = fminf(g, swiglu_limit);
         const float sg = g / (1.0f + expf(-g));
         s_red[tid] = sg * sg;
         __syncthreads();

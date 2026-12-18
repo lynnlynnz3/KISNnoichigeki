@@ -81,6 +81,7 @@ ROLE=backing ./run_kimi_ktr4_dual_dgx_spark.sh
 # Spark #1 (compute):
 ROLE=compute ./run_kimi_ktr4_dual_dgx_spark.sh
 ```
+> **Note on `TP2 × EP2` for Dual-Spark Owners**: The turnkey script above uses 1-node compute + 1-node `200GbE` RoCEv2 backing (since we only have 1 Spark on-site). Physically, splitting Dense Spine `TP2` and MoE `EP2` over `200GbE` RoCEv2 (`546 GB/s` aggregate, `~170–180 GiB` / `~19,000` local experts, `< 3 ms/tok` AllReduce) should roughly double single-user speed (`~9.5–10.5 tok/s` raw / `~5.5–7.5 tok/s` `ECC-KTR4`). If you have a second DGX Spark, we would love to see someone try and contribute `TP2 × EP2`!
 
 ### 3. Convert Official Safetensors → `v7-store` & Optional WFSA / DFlash2 Self-Distillation
 ```bash

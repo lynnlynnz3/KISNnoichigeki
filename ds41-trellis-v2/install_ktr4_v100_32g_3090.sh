@@ -32,18 +32,20 @@ GATE1_DEVS="${GATE1_DEVS:-0}"
 LLAMA_SRC=""
 JOBS="$(nproc 2>/dev/null || echo 8)"
 SKIP_VENV=0
+SKIP_GPU_GATE1=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --llama-src)  LLAMA_SRC="$2"; shift 2 ;;
-    --arch)       CUDA_ARCH="$2"; shift 2 ;;
-    --gate1-devs) GATE1_DEVS="$2"; shift 2 ;;
-    --venv)       VENV_DIR="$2"; shift 2 ;;
-    --build-dir)  BUILD_DIR="$2"; shift 2 ;;
-    --skip-venv)  SKIP_VENV=1; shift ;;
-    -j)           JOBS="$2"; shift 2 ;;
+    --llama-src)      LLAMA_SRC="$2"; shift 2 ;;
+    --arch)           CUDA_ARCH="$2"; shift 2 ;;
+    --gate1-devs)     GATE1_DEVS="$2"; shift 2 ;;
+    --venv)           VENV_DIR="$2"; shift 2 ;;
+    --build-dir)      BUILD_DIR="$2"; shift 2 ;;
+    --skip-venv)      SKIP_VENV=1; shift ;;
+    --skip-gpu-gate1) SKIP_GPU_GATE1=1; shift ;;
+    -j)               JOBS="$2"; shift 2 ;;
     -h|--help)
-      echo "Usage: $0 [--llama-src /path/to/llama-src] [--arch \"70;86\"] [--gate1-devs 0|\"0,2\"] [--venv DIR] [--build-dir DIR] [--skip-venv] [-j N]"
+      echo "Usage: $0 [--llama-src /path/to/llama-src] [--arch \"70;86\"] [--gate1-devs 0|\"0,2\"] [--venv DIR] [--build-dir DIR] [--skip-venv] [--skip-gpu-gate1] [-j N]"
       exit 0 ;;
     *) echo "[ERROR] Unknown argument: $1" >&2; exit 1 ;;
   esac
@@ -59,6 +61,17 @@ NVCC_BIN="$(command -v nvcc || true)"
 if [[ -z "${NVCC_BIN}" ]]; then
   echo "[ERROR] nvcc not found. Install CUDA Toolkit 12.x (supports sm_70 and sm_86)." >&2
   exit 1
+fi
+NVCC_HOST_CXX="${NVCC_HOST_CXX:-}"
+if [[ -z "${NVCC_HOST_CXX}" ]] && command -v g++ >/dev/null 2>&1 && command -v g++-13 >/dev/null 2>&1; then
+  GCC_MAJOR="$(g++ -dumpversion | cut -d. -f1)"
+  if [[ "${GCC_MAJOR}" =~ ^[0-9]+$ ]] && [[ "${GCC_MAJOR}" -ge 15 ]]; then
+    NVCC_HOST_CXX="g++-13"
+  fi
+fi
+NVCC_CCBIN_FLAGS=()
+if [[ -n "${NVCC_HOST_CXX}" ]]; then
+  NVCC_CCBIN_FLAGS=(-ccbin "${NVCC_HOST_CXX}")
 fi
 echo "[CHECK] nvcc: ${NVCC_BIN} ($("${NVCC_BIN}" --version | tail -n 1))"
 
@@ -116,7 +129,7 @@ if [[ -f "${PKG_ROOT}/runtime/test_kisn_dspark_autobypass.cpp" ]]; then
 fi
 
 echo "[BUILD] Compiling KTR3 + Automaton Gate-1 GPU test (${GENCODE_FLAGS[*]})..."
-"${NVCC_BIN}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --use_fast_math \
+"${NVCC_BIN}" "${NVCC_CCBIN_FLAGS[@]}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --use_fast_math \
   -Xcompiler "-Wall -Wextra -Werror" \
   -I"${PKG_ROOT}" \
   "${PKG_ROOT}/cuda/test_ktr3_gate1.cu" \
@@ -124,7 +137,7 @@ echo "[BUILD] Compiling KTR3 + Automaton Gate-1 GPU test (${GENCODE_FLAGS[*]})..
 
 if [[ -f "${PKG_ROOT}/cuda/test_ktr3_grouped_gate1.cu" ]]; then
   echo "[BUILD] Compiling Grouped-Expert KTR3 Gate-1 GPU test (${GENCODE_FLAGS[*]})..."
-  "${NVCC_BIN}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --use_fast_math \
+  "${NVCC_BIN}" "${NVCC_CCBIN_FLAGS[@]}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --use_fast_math \
     -Xcompiler "-Wall -Wextra -Werror -pthread" \
     -I"${PKG_ROOT}" \
     "${PKG_ROOT}/cuda/test_ktr3_grouped_gate1.cu" \
@@ -133,24 +146,28 @@ fi
 
 if [[ -f "${PKG_ROOT}/cuda/test_bus_prio_gate1.cu" ]]; then
   echo "[BUILD] Compiling Hardware Bus-Priority Gate-1 GPU test (${GENCODE_FLAGS[*]})..."
-  "${NVCC_BIN}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --use_fast_math \
+  "${NVCC_BIN}" "${NVCC_CCBIN_FLAGS[@]}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --use_fast_math \
     -Xcompiler "-Wall -Wextra -Werror -pthread" \
     -I"${PKG_ROOT}" \
     "${PKG_ROOT}/cuda/test_bus_prio_gate1.cu" \
     -o "${BUILD_DIR}/test_bus_prio_gate1"
 fi
 
-IFS=',' read -ra DEV_LIST <<< "${GATE1_DEVS}"
-for dev_id in "${DEV_LIST[@]}"; do
-  echo "[GATE-1] Running GPU verifiers on PCI GPU ${dev_id}..."
-  CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${dev_id}" "${BUILD_DIR}/test_ktr3_gate1"
-  if [[ -x "${BUILD_DIR}/test_ktr3_grouped_gate1" ]]; then
-    CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${dev_id}" "${BUILD_DIR}/test_ktr3_grouped_gate1"
-  fi
-  if [[ -x "${BUILD_DIR}/test_bus_prio_gate1" ]]; then
-    CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${dev_id}" "${BUILD_DIR}/test_bus_prio_gate1"
-  fi
-done
+if [[ "${SKIP_GPU_GATE1}" -eq 0 ]]; then
+  IFS=',' read -ra DEV_LIST <<< "${GATE1_DEVS}"
+  for dev_id in "${DEV_LIST[@]}"; do
+    echo "[GATE-1] Running GPU verifiers on PCI GPU ${dev_id}..."
+    CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${dev_id}" "${BUILD_DIR}/test_ktr3_gate1"
+    if [[ -x "${BUILD_DIR}/test_ktr3_grouped_gate1" ]]; then
+      CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${dev_id}" "${BUILD_DIR}/test_ktr3_grouped_gate1"
+    fi
+    if [[ -x "${BUILD_DIR}/test_bus_prio_gate1" ]]; then
+      CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${dev_id}" "${BUILD_DIR}/test_bus_prio_gate1"
+    fi
+  done
+else
+  echo "[GATE-1] Skipped live GPU Gate-1 execution (--skip-gpu-gate1); all GPU Gate-1 binaries compiled cleanly."
+fi
 
 # 3. 任意: sm_70;sm_86 KTR4 llama-server ビルド (ポータブル自動パッチ)
 if [[ -n "${LLAMA_SRC}" ]]; then

@@ -5,10 +5,11 @@
 //
 // このファイルの責務 (Responsibility):
 //   1. 低ビット Zero-SSD (`KTR3`) 推論の各ステップで、出力ロジットの
-//      `Top-1 vs Top-2 Margin` (`m = z1 - z2`) と全 40 層累積の低ビット被曝度
-//      `E_low(t)` および n-gram 誤差記憶テーブルを組み合わせ、
+//      `Top-1 vs Top-2 Margin` (`m = z1 - z2`) と全 MoE 層累積の低ビット被曝度
+//      `E_low(t)`（DeepSeek-V4.1: 40 層 / LingSante-3.1-flash `bailingmoe3`: 68 MoE 層）
+//      および n-gram 誤差記憶テーブルを組み合わせ、
 //      「Top-1 が反転しうる危険トークン（全体の数%）」だけを精密選別する。
-//   2. 危険トークンと判定された場合のみ 1 トークン KV ロールバック +
+//   2. 危険トークンと判定された場合のみ 1 トークン KV / リカレント状態ロールバック +
 //      Exact 4-bit MXFP4 オーバーレイ動的検証を発火し、実際の Top-1 修正
 //      (`tok_exact != tok_ktr3`) を観測したら `(prev2_tok, prev1_tok)` を
 //      n-gram 昇格表へ自動登録して次回から警戒・先読みを強化する。
@@ -59,6 +60,8 @@ constexpr uint32_t kDefaultNgramPromoteFlips     = 1u;      // 昇格警戒を�
 constexpr uint32_t kDefaultNgramMinFlipRatioDen  = 4u;      // 2-gram 昇格維持に必要な最小反転率の分母 (flips*4 >= checks すなわち >= 25%、誤昇格の自動減衰) [ratio_den]
 constexpr uint64_t kDefaultStatsLogEveryTokens   = 16u;     // 統計ログ定期出力間隔 [tokens]
 constexpr int      kMaxSpecBatchTokens           = 8;       // DSpark 投機検証バッチで同時に被曝追跡する最大トークン数 [tokens]
+constexpr uint32_t kDefaultRsSeqSnapshots        = static_cast<uint32_t>(kMaxSpecBatchTokens); // リカレント状態スナップショット面数 (LingSante KDA: 252 MiB/面) [planes]
+constexpr size_t   kMxfp4UnitRecordBytes         = 8192u;   // Exact-MXFP4 1 ニューロン行レコードサイズ (gate/up/down 3 行 + 整列パディング) [bytes]
 constexpr int32_t  kInvalidTokenId               = -1;
 
 // 静的量子化誤差係数 (Gate-1 L00/L20 実測の Full-SwiGLU rel_l2 に基づく)
@@ -75,6 +78,71 @@ inline float avg_bits_to_static_sigma(float avg_bits) {
     if (avg_bits < 2.25f) return kSigma2p00Bit;
     if (avg_bits < 2.75f) return kSigma2p50Bit;
     return kSigma3p00Bit;
+}
+
+// SwiGLU クランプ上限の正規化: +INF / NaN / <= 0 は無クランプ (0.0f) とみなす。
+// (DeepSeek-V4.1: 全層 7.0f、LingSante-3.1-flash: L04..L64 無クランプ 0/+INF、L65..L71 10.0f)
+inline float normalize_swiglu_clamp_limit(float limit) {
+    return (std::isfinite(limit) && limit > 0.0f) ? limit : 0.0f;
+}
+
+// ggml_cuda_op_swiglu_clamp_single とビット仕様一致する参照 SwiGLU 計算 (CPU Gate-1 検証用)
+inline float apply_swiglu_clamp_ref(float gate, float up, float limit) {
+    const float lim = normalize_swiglu_clamp_limit(limit);
+    float g = gate;
+    float u = up;
+    if (lim > 0.0f) {
+        g = std::fmin(g, lim);
+        u = std::fmax(std::fmin(u, lim), -lim);
+    }
+    const float silu_g = g / (1.0f + std::exp(-g));
+    return silu_g * u;
+}
+
+// Exact-MXFP4 1 エキスパート当たりのバイトサイズ [bytes]
+// (DS41 M=2048 -> 16 MiB, LingSante M=1280 -> 10 MiB)
+inline size_t mxfp4_expert_bytes(int ffn_dim) {
+    return (ffn_dim > 0) ? (static_cast<size_t>(ffn_dim) * kMxfp4UnitRecordBytes) : 0u;
+}
+
+// GPU 被曝累積カーネル (kernel_ktr4_accum_exposure) と同一式の CPU 参照関数。
+// 任意モデル (DS41 top_k=6/E=384, LingSante top_k=8/E=512 等) で単層被曝度を算出する。
+inline float compute_weighted_layer_exposure(
+    const int32_t* ids,
+    const float* weights,
+    int top_k,
+    const float* sigma_table,
+    int n_experts) {
+    if (ids == nullptr || sigma_table == nullptr || top_k <= 0 || n_experts <= 0) {
+        return 0.0f;
+    }
+    float w_sum = 0.0f;
+    float s_sum = 0.0f;
+    for (int k = 0; k < top_k; ++k) {
+        const int32_t e = ids[k];
+        const float s = (e >= 0 && e < n_experts) ? sigma_table[e] : kSigma1p50Bit;
+        const float w = (weights != nullptr) ? std::fabs(weights[k]) : 1.0f;
+        w_sum += w;
+        s_sum += w * s;
+    }
+    if (w_sum > 1e-6f) {
+        return s_sum / w_sum;
+    }
+    float avg_s = 0.0f;
+    for (int k = 0; k < top_k; ++k) {
+        const int32_t e = ids[k];
+        avg_s += (e >= 0 && e < n_experts) ? sigma_table[e] : kSigma1p50Bit;
+    }
+    return avg_s / static_cast<float>(top_k);
+}
+
+// UniversalAutomaton::is_layer_sparse_eligible の CPU 参照ミラー
+// 最初 4 MoE 層および最後 6 MoE 層を Dense 保護する。
+inline bool is_moe_layer_sparse_eligible(int il, int first_moe_layer, int n_moe_layers) {
+    constexpr int kProtectFirstLayers = 4;
+    constexpr int kProtectLastLayers = 6;
+    const int rel_il = il - first_moe_layer;
+    return (rel_il >= kProtectFirstLayers) && (rel_il < n_moe_layers - kProtectLastLayers);
 }
 
 enum class VerifyReason : uint8_t {
@@ -107,8 +175,9 @@ struct Ktr4EccConfig {
     float    dspark_disagree_gap  = kDefaultDsparkDisagreeGap;
     bool     exact_mode_full      = true;   // true: 全 active 6 体 Exact 4-bit / false: lowbit のみ外科昇格
     bool     overlay_hot_use    = false;  // true: 通常パスでも昇格済み Exact 4-bit を再利用
-    int      exact_prefill_mode = 0;      // 0: OFF / 1(lowbit): < exact_max_bits のみ Exact Prefill / 2(full): 全 6 体 Exact Prefill
+    int      exact_prefill_mode = 0;      // 0: OFF / 1(lowbit): < exact_max_bits のみ Exact Prefill / 2(full): 全 Top-K Exact Prefill
     uint32_t exact_prefill_cap  = kDefaultExactPrefillFullCap;
+    uint32_t rs_seq_snapshots   = kDefaultRsSeqSnapshots;  // リカレント状態ロールバック面数 (LLAMA_KTR4_RS_SEQ, 0..8)
     uint64_t log_every_tokens   = kDefaultStatsLogEveryTokens;
 
     static Ktr4EccConfig from_env() {
@@ -157,10 +226,20 @@ struct Ktr4EccConfig {
         if (const char* v = std::getenv("LLAMA_KTR4_EXACT_PREFILL_CAP")) {
             c.exact_prefill_cap = static_cast<uint32_t>(std::max(1, std::atoi(v)));
         }
+        if (const char* v = std::getenv("LLAMA_KTR4_RS_SEQ")) {
+            c.rs_seq_snapshots = parse_rs_seq_snapshots(v);
+        }
         if (const char* v = std::getenv("LLAMA_KTR4_LOG_EVERY")) {
             c.log_every_tokens = static_cast<uint64_t>(std::max(1, std::atoi(v)));
         }
         return c;
+    }
+
+    static uint32_t parse_rs_seq_snapshots(const char* v) {
+        if (v == nullptr || v[0] == '\0') return kDefaultRsSeqSnapshots;
+        const int n = std::atoi(v);
+        if (n <= 0) return 0u;
+        return static_cast<uint32_t>(std::min(n, kMaxSpecBatchTokens));
     }
 
     static int parse_exact_prefill_mode(const char* v) {

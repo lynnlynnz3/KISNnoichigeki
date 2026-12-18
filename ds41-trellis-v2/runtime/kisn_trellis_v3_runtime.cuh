@@ -28,6 +28,7 @@
 
 #include "../cuda/kisn_trellis_v3_l10.cuh"
 #include "../cuda/kisn_universal_automaton.cuh"
+#include "kisn_ktr4_ecc.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -523,6 +524,11 @@ struct LayerRuntime {
     cudaEvent_t p0_layer_done_ev = nullptr;
     bool p0_layer_event_recorded = false;
     std::vector<ColdTransEntry> cold_trans;
+    // KTR4 ECC: 層ロード時に KTR3/KTR2 ヘッダから算出する静的量子化誤差テーブル
+    // (DS41 40L×384E で ~60 KiB, LingSante 68L×512E で ~136 KiB 合計)
+    std::vector<float> h_ktr4_avg_bits;
+    std::vector<float> h_ktr4_sigma;
+    float* d_ktr4_sigma = nullptr;
 };
 
 struct EpPendingState {
@@ -546,6 +552,20 @@ struct RuntimeState {
     std::string dir_path;
     double total_cache_gb = kDefaultCacheGb;
     int expected_layers = kDefaultExpectedLayers;
+    // 開始/最終 MoE 層インデックス (DS41: 0..39, LingSante bailingmoe3: 4..71)
+    // 未指定 (-1) 時は trellis-LXX.bin ディレクトリ走査および層ロード時に自動検出する。
+    int first_moe_layer = -1;
+    int last_moe_layer = -1;
+
+    int effective_first_moe_layer() const {
+        return (first_moe_layer >= 0) ? first_moe_layer : 0;
+    }
+
+    int effective_last_moe_layer() const {
+        const int first = effective_first_moe_layer();
+        const int span_last = first + std::max(1, expected_layers) - 1;
+        return (last_moe_layer >= first) ? std::max(last_moe_layer, span_last) : span_last;
+    }
 
     // オプトイン: 汎用 GPU オートマトン連携
     //   0 = OFF (100% 静的ブロック)
@@ -656,9 +676,40 @@ inline bool is_enabled() {
             if (const char* env_gb = std::getenv("LLAMA_TRELLIS_CACHE_GB")) {
                 st.total_cache_gb = std::atof(env_gb);
             }
+            bool env_nl_set = false;
             if (const char* env_nl = std::getenv("LLAMA_TRELLIS_NUM_LAYERS")) {
                 const int nl = std::atoi(env_nl);
-                if (nl > 0 && nl <= kMaxLayers) st.expected_layers = nl;
+                if (nl > 0 && nl <= kMaxLayers) {
+                    st.expected_layers = nl;
+                    env_nl_set = true;
+                }
+            }
+            bool env_first_set = false;
+            if (const char* env_fl = std::getenv("LLAMA_TRELLIS_FIRST_MOE_LAYER")) {
+                const int fl = std::atoi(env_fl);
+                if (fl >= 0 && fl < kMaxLayers) {
+                    st.first_moe_layer = fl;
+                    env_first_set = true;
+                }
+            }
+            // ディレクトリ内の trellis-LXX.bin を軽量走査し、DS41 (L00..L39) と LingSante (L04..L71) の
+            // MoE 層範囲・層数を自動検出する（明示環境変数があればそちらを優先する）。
+            int scanned_first = -1;
+            int scanned_last = -1;
+            int scanned_count = 0;
+            for (int ly = 0; ly < kMaxLayers; ++ly) {
+                char probe_path[1024];
+                std::snprintf(probe_path, sizeof(probe_path), "%s/trellis-L%02d.bin", st.dir_path.c_str(), ly);
+                if (::access(probe_path, R_OK) == 0) {
+                    if (scanned_first < 0) scanned_first = ly;
+                    scanned_last = ly;
+                    ++scanned_count;
+                }
+            }
+            if (scanned_count > 0) {
+                if (!env_nl_set) st.expected_layers = scanned_count;
+                if (!env_first_set) st.first_moe_layer = scanned_first;
+                st.last_moe_layer = scanned_last;
             }
             if (const char* env_log = std::getenv("LLAMA_TRELLIS_LOG_STATS")) {
                 st.log_stats = (std::atoi(env_log) != 0);
@@ -702,8 +753,10 @@ inline bool is_enabled() {
                 st.auto_max_skip_blocks,
                 kisn_auto::kDefaultKimiProseActiveNeurons);
             std::fprintf(stderr,
-                         "[KISN_TRELLIS_V3] Enabled KTR2/KTR3 unified runtime | dir=%s | cache_gb=%.2f | ep=%d | automaton=%d | bus_prio=%d (p1_min_hits=%d) | grouped_batch=%d%s%s\n",
-                         st.dir_path.c_str(), st.total_cache_gb, st.ep_enabled ? 1 : 0, st.automaton_mode,
+                         "[KISN_TRELLIS_V3] Enabled KTR2/KTR3 unified runtime | dir=%s | layers=%d (L%02d..L%02d) | cache_gb=%.2f | ep=%d | automaton=%d | bus_prio=%d (p1_min_hits=%d) | grouped_batch=%d%s%s\n",
+                         st.dir_path.c_str(), st.expected_layers,
+                         st.effective_first_moe_layer(), st.effective_last_moe_layer(),
+                         st.total_cache_gb, st.ep_enabled ? 1 : 0, st.automaton_mode,
                          st.bus_prio_enabled ? 1 : 0, st.bus_p1_min_hits,
                          st.grouped_batch_enabled ? 1 : 0,
                          st.routing_dump_path.empty() ? "" : " | dump_routing=",
@@ -1059,6 +1112,21 @@ inline void ensure_layer_loaded_locked(int dev_id, int il) {
             }
             lr.h_compiled_prose_mask[static_cast<size_t>(e)] = cmask;
         }
+        lr.h_ktr4_avg_bits.assign(static_cast<size_t>(hdr3.n_experts), 2.0f);
+        lr.h_ktr4_sigma.assign(static_cast<size_t>(hdr3.n_experts), kisn_ktr4::kSigma2p00Bit);
+        for (int e = 0; e < hdr3.n_experts; ++e) {
+            float sum_b = 0.0f;
+            for (int b = 0; b < hdr3.n_blocks; ++b) {
+                const uint8_t bm = hdr3.block_modes[e][b];
+                if (bm != kisn_trellis::kModePruned0Bit) {
+                    sum_b += static_cast<float>(kisn_trellis::mode_to_rate_bits(bm));
+                }
+            }
+            const float avg_b = (hdr3.n_blocks > 0)
+                ? (sum_b / static_cast<float>(hdr3.n_blocks)) : 2.0f;
+            lr.h_ktr4_avg_bits[static_cast<size_t>(e)] = avg_b;
+            lr.h_ktr4_sigma[static_cast<size_t>(e)] = kisn_ktr4::avg_bits_to_static_sigma(avg_b);
+        }
     } else if (magic_ver[0] == kTrellisFileMagicV2 && magic_ver[1] == kTrellisFileVersionV2) {
         TrellisLayerFileHeaderV2 hdr2{};
         pread_exact(fd, &hdr2, sizeof(hdr2), 0);
@@ -1075,6 +1143,13 @@ inline void ensure_layer_loaded_locked(int dev_id, int il) {
         lr.modes.assign(hdr2.expert_modes, hdr2.expert_modes + hdr2.n_experts);
         lr.pin_priority.assign(hdr2.expert_pin_flag, hdr2.expert_pin_flag + hdr2.n_experts);
         lr.file_offsets.assign(hdr2.expert_offsets, hdr2.expert_offsets + hdr2.n_experts + 1);
+        lr.h_ktr4_avg_bits.assign(static_cast<size_t>(hdr2.n_experts), 2.0f);
+        lr.h_ktr4_sigma.assign(static_cast<size_t>(hdr2.n_experts), kisn_ktr4::kSigma2p00Bit);
+        for (int e = 0; e < hdr2.n_experts; ++e) {
+            const float avg_b = static_cast<float>(kisn_trellis::mode_to_rate_bits(hdr2.expert_modes[e]));
+            lr.h_ktr4_avg_bits[static_cast<size_t>(e)] = avg_b;
+            lr.h_ktr4_sigma[static_cast<size_t>(e)] = kisn_ktr4::avg_bits_to_static_sigma(avg_b);
+        }
     } else {
         std::fprintf(stderr, "[KISN_TRELLIS_V3] Unknown magic=0x%x ver=%u in %s\n", magic_ver[0], magic_ver[1], path_buf);
         std::abort();
@@ -1083,6 +1158,17 @@ inline void ensure_layer_loaded_locked(int dev_id, int il) {
     ensure_device_scratch_locked(dev_id, lr.hidden_dim, lr.ffn_dim);
     KTR_CUDA_CHECK(cudaSetDevice(dev_id));
     lr.device_id = dev_id;
+    if (st.first_moe_layer < 0 || il < st.first_moe_layer) {
+        st.first_moe_layer = il;
+    }
+    if (il > st.last_moe_layer) {
+        st.last_moe_layer = il;
+    }
+    if (lr.d_ktr4_sigma == nullptr && !lr.h_ktr4_sigma.empty()) {
+        KTR_CUDA_CHECK(cudaMalloc(&lr.d_ktr4_sigma, lr.h_ktr4_sigma.size() * sizeof(float)));
+        KTR_CUDA_CHECK(cudaMemcpy(lr.d_ktr4_sigma, lr.h_ktr4_sigma.data(),
+                                  lr.h_ktr4_sigma.size() * sizeof(float), cudaMemcpyHostToDevice));
+    }
     lr.fd = fd;
     lr.exp_sizes.resize(lr.n_experts);
     lr.d_pinned_ptrs.assign(lr.n_experts, nullptr);
@@ -1500,10 +1586,12 @@ inline void ensure_automaton_gpu_ready(int dev_id) {
     KTR_CUDA_CHECK(gst.automaton.init_gpu(dev_id));
     if (!gst.auto_vocab_lut_attempted) {
         gst.auto_vocab_lut_attempted = true;
+        // DS41 専用フォールバックパスは DS41 (L00..L39) のみ許可し、他モデル (LingSante 等) の誤読込を防ぐ。
+        const bool is_ds41_layout = (gst.effective_first_moe_layer() == 0 && gst.expected_layers == kDefaultExpectedLayers);
         const std::string candidates[3] = {
             gst.auto_vocab_lut_path,
             gst.dir_path + "/vocab_auto_lut.bin",
-            "/tmp/ktr3_universal/ds41_vocab_auto_lut.bin",
+            is_ds41_layout ? std::string("/tmp/ktr3_universal/ds41_vocab_auto_lut.bin") : std::string(),
         };
         for (const std::string& p : candidates) {
             if (!p.empty() && gst.automaton.load_vocab_lut_file(p.c_str())) {
@@ -2146,7 +2234,7 @@ inline void launch_layer(
             unsigned long long* layer_ptr = gst.d_routing_counts + static_cast<size_t>(il) * static_cast<size_t>(kKtr3MaxExperts);
             kernel_accumulate_routing_counts<<<(n_pairs_rc + kRoutingDumpBlockThreads - 1) / kRoutingDumpBlockThreads, kRoutingDumpBlockThreads, 0, st>>>(
                 d_ids, n_pairs_rc, lr.n_experts, layer_ptr);
-            if (il == gst.expected_layers - 1) {
+            if (il == gst.effective_last_moe_layer()) {
                 gst.routing_dump_tokens += static_cast<uint64_t>(n_tokens);
                 const bool should_flush =
                     (n_tokens >= kRoutingDumpPrefillFlushMinTokens) ||
@@ -2192,7 +2280,8 @@ inline void launch_layer(
     }
     const bool use_auto_gate =
         lr.is_ktr3 && (gst.automaton_mode > 0) && (n_tokens == 1) &&
-        kisn_auto::UniversalAutomaton::is_layer_sparse_eligible(il, gst.expected_layers);
+        kisn_auto::UniversalAutomaton::is_layer_sparse_eligible(
+            il, gst.effective_first_moe_layer(), gst.expected_layers);
     const bool auto_map_linked = (gst.automaton_mode >= 2);
     const bool auto_pure_compiled_lut = (gst.automaton_mode >= 3);
     // AUTOMATON=3: 2 段プローブを完全廃止し事前コンパイル O(1) LUT マップのみで全ステップ 1 段融合実行。
@@ -2384,7 +2473,7 @@ inline void launch_layer(
     const bool bus_prio = gst.bus_prio_enabled;
     uint64_t cur_step_gen = gst.bus_active_step_gen.load(std::memory_order_acquire);
     if (bus_prio) {
-        if (il == 0 && n_tokens == 1) {
+        if (il == gst.effective_first_moe_layer() && n_tokens == 1) {
             cur_step_gen = gst.bus_active_step_gen.fetch_add(1, std::memory_order_acq_rel) + 1u;
         }
         gst.bus_current_exec_layer.store(il, std::memory_order_release);
@@ -2542,7 +2631,8 @@ inline void launch_layer(
         gst.prev_layer_count = k_obs;
         for (int p = 0; p < k_obs; ++p) gst.prev_layer_experts[p] = ds.h_ids_pinned[p];
 
-        if (gst.bus_p1_max_hints > 0 && (il + 1) < gst.expected_layers && !lr.cold_trans.empty()) {
+        if (gst.bus_p1_max_hints > 0 && (il + 1) <= gst.effective_last_moe_layer() &&
+            (il + 1) < kMaxLayers && !lr.cold_trans.empty()) {
             LayerRuntime& lr_next = gst.layers[il + 1];
             if (lr_next.loaded.load(std::memory_order_acquire) && !lr_next.full_resident) {
                 int best_e[kMaxTopK] = {};
@@ -2594,7 +2684,7 @@ inline void launch_layer(
             }
         }
 
-        if (gst.log_stats && il == (gst.expected_layers - 1) && cur_step_gen > 0u &&
+        if (gst.log_stats && il == gst.effective_last_moe_layer() && cur_step_gen > 0u &&
             (cur_step_gen % kBusStatsLogIntervalSteps) == 0u) {
             std::fprintf(
                 stderr,
@@ -2611,6 +2701,80 @@ inline void launch_layer(
                 static_cast<double>(gst.stat_p1_bytes.load(std::memory_order_relaxed)) / (1024.0 * 1024.0));
         }
     }
+}
+
+// KTR4 ECC およびマルチモデル汎用アクセサ (層ロード完了後に読み取り専用参照を返す)
+inline const float* get_layer_ktr4_avg_bits_host(int il) {
+    if (il < 0 || il >= kMaxLayers) return nullptr;
+    const LayerRuntime& lr = state().layers[il];
+    return lr.h_ktr4_avg_bits.empty() ? nullptr : lr.h_ktr4_avg_bits.data();
+}
+inline const float* get_layer_ktr4_sigma_dev(int il) {
+    if (il < 0 || il >= kMaxLayers) return nullptr;
+    return state().layers[il].d_ktr4_sigma;
+}
+inline int get_layer_n_experts(int il) {
+    if (il < 0 || il >= kMaxLayers) return 0;
+    return state().layers[il].n_experts;
+}
+inline bool is_layer_loaded(int il) {
+    if (il < 0 || il >= kMaxLayers) return false;
+    return state().layers[il].loaded.load(std::memory_order_acquire);
+}
+inline void get_moe_layer_range(int& out_first, int& out_last, int& out_expected) {
+    const auto& gst = state();
+    out_first = gst.effective_first_moe_layer();
+    out_last = gst.effective_last_moe_layer();
+    out_expected = gst.expected_layers;
+}
+inline bool get_any_loaded_layer_dims(int& out_n_experts, int& out_hidden_dim, int& out_ffn_dim) {
+    const auto& gst = state();
+    for (int il = 0; il < kMaxLayers; ++il) {
+        if (gst.layers[il].loaded.load(std::memory_order_acquire) &&
+            gst.layers[il].n_experts > 0 && gst.layers[il].hidden_dim > 0 && gst.layers[il].ffn_dim > 0) {
+            out_n_experts = gst.layers[il].n_experts;
+            out_hidden_dim = gst.layers[il].hidden_dim;
+            out_ffn_dim = gst.layers[il].ffn_dim;
+            return true;
+        }
+    }
+    return false;
+}
+// 未ロード時（例: 初回 EXACT_PREFILL=2）でも trellis-LXX.bin 先頭 24B からモデル次元を軽量取得する
+inline bool probe_any_layer_dims(int& out_n_experts, int& out_hidden_dim, int& out_ffn_dim) {
+    if (get_any_loaded_layer_dims(out_n_experts, out_hidden_dim, out_ffn_dim)) {
+        return true;
+    }
+    const auto& gst = state();
+    if (gst.dir_path.empty()) return false;
+    const int first_il = gst.effective_first_moe_layer();
+    const int last_il = std::min(kMaxLayers - 1, gst.effective_last_moe_layer());
+    for (int il = first_il; il <= last_il; ++il) {
+        char path_buf[1024];
+        std::snprintf(path_buf, sizeof(path_buf), "%s/trellis-L%02d.bin", gst.dir_path.c_str(), il);
+        const int fd = ::open(path_buf, O_RDONLY);
+        if (fd < 0) continue;
+        struct PrefixHdr {
+            uint32_t magic;
+            uint32_t version;
+            int32_t layer_idx;
+            int32_t n_experts;
+            int32_t hidden_dim;
+            int32_t ffn_dim;
+        } hdr{};
+        const ssize_t r = ::pread(fd, &hdr, sizeof(hdr), 0);
+        ::close(fd);
+        if (r == static_cast<ssize_t>(sizeof(hdr)) &&
+            ((hdr.magic == kTrellisFileMagicV3 && hdr.version == kTrellisFileVersionV3) ||
+             (hdr.magic == kTrellisFileMagicV2 && hdr.version == kTrellisFileVersionV2)) &&
+            hdr.n_experts > 0 && hdr.hidden_dim > 0 && hdr.ffn_dim > 0) {
+            out_n_experts = hdr.n_experts;
+            out_hidden_dim = hdr.hidden_dim;
+            out_ffn_dim = hdr.ffn_dim;
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace kisn_trellis_rt

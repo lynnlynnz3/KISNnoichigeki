@@ -28,7 +28,17 @@ SKIP_VENV="${SKIP_VENV:-0}"
 
 NVCC="${NVCC:-}"
 if [[ -z "${NVCC}" ]]; then
-  for cand in /usr/local/cuda-13.2/bin/nvcc /usr/local/cuda-13.1/bin/nvcc /usr/local/cuda-13.0/bin/nvcc "$(command -v nvcc || true)"; do
+  DRV_CUDA=""
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    DRV_CUDA="$(nvidia-smi 2>/dev/null | sed -n 's/.*CUDA Version: *\([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
+  fi
+  for cand in \
+    ${DRV_CUDA:+"/usr/local/cuda-${DRV_CUDA}/bin/nvcc"} \
+    /usr/local/cuda/bin/nvcc \
+    "$(command -v nvcc || true)" \
+    /usr/local/cuda-13.0/bin/nvcc \
+    /usr/local/cuda-13.1/bin/nvcc \
+    /usr/local/cuda-13.2/bin/nvcc; do
     if [[ -n "${cand}" && -x "${cand}" ]]; then
       NVCC="${cand}"
       break

@@ -38,21 +38,51 @@ if [[ -z "${SRC_DIR}" || -z "${BUILD_DIR}" ]]; then
   exit 1
 fi
 
-NVCC_BIN="$(command -v nvcc || true)"
-if [[ "${CUDA_ARCH}" == *"121a"* ]]; then
-  for cand in /usr/local/cuda-13.2/bin/nvcc /usr/local/cuda-13.1/bin/nvcc /usr/local/cuda-13.0/bin/nvcc; do
-    if [[ -x "${cand}" ]]; then
-      NVCC_BIN="${cand}"
-      break
+NVCC_BIN="${NVCC_BIN:-}"
+if [[ -z "${NVCC_BIN}" ]]; then
+  if [[ "${CUDA_ARCH}" == *"121a"* ]]; then
+    DRV_CUDA=""
+    if command -v nvidia-smi >/dev/null 2>&1; then
+      DRV_CUDA="$(nvidia-smi 2>/dev/null | sed -n 's/.*CUDA Version: *\([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
     fi
-  done
+    for cand in \
+      ${DRV_CUDA:+"/usr/local/cuda-${DRV_CUDA}/bin/nvcc"} \
+      /usr/local/cuda/bin/nvcc \
+      "$(command -v nvcc || true)" \
+      /usr/local/cuda-13.0/bin/nvcc \
+      /usr/local/cuda-13.1/bin/nvcc \
+      /usr/local/cuda-13.2/bin/nvcc; do
+      if [[ -n "${cand}" && -x "${cand}" ]]; then
+        NVCC_BIN="${cand}"
+        break
+      fi
+    done
+  else
+    NVCC_BIN="$(command -v nvcc || true)"
+  fi
 fi
 if [[ -z "${NVCC_BIN}" ]]; then
   echo "[ERROR] nvcc not found." >&2
   exit 1
 fi
+CMAKE_HOST_CXX_ARGS=()
+NVCC_HOST_CXX="${NVCC_HOST_CXX:-}"
+if [[ -z "${NVCC_HOST_CXX}" ]] && command -v g++ >/dev/null 2>&1 && command -v g++-13 >/dev/null 2>&1; then
+  GCC_MAJOR="$(g++ -dumpversion | cut -d. -f1)"
+  if [[ "${GCC_MAJOR}" =~ ^[0-9]+$ ]] && [[ "${GCC_MAJOR}" -ge 15 ]]; then
+    NVCC_HOST_CXX="g++-13"
+  fi
+fi
+if [[ -n "${NVCC_HOST_CXX}" ]]; then
+  CMAKE_HOST_CXX_ARGS+=("-DCMAKE_CUDA_HOST_COMPILER=${NVCC_HOST_CXX}")
+fi
 
-echo "[BUILD] PKG_ROOT=${PKG_ROOT} | ARCH=${CUDA_ARCH} | NVCC=${NVCC_BIN} | JOBS=${JOBS}"
+CUDA_ROOT_DIR="$(cd "$(dirname "${NVCC_BIN}")/.." && pwd)"
+CUDATKT_ARGS=()
+if [[ -d "${CUDA_ROOT_DIR}/include" ]]; then
+  CUDATKT_ARGS+=("-DCUDAToolkit_ROOT=${CUDA_ROOT_DIR}")
+fi
+echo "[BUILD] PKG_ROOT=${PKG_ROOT} | ARCH=${CUDA_ARCH} | NVCC=${NVCC_BIN} | CUDA_ROOT=${CUDA_ROOT_DIR} | JOBS=${JOBS}"
 mkdir -p "${BUILD_DIR}"
 
 # 1. unit-gpu-r822.cu へ KTR3 統一ランタイムフックを冪等適用
@@ -93,6 +123,7 @@ if "kisn_trellis_rt::is_enabled()" not in u_txt:
         const int il = ggml_get_op_params_i32(dst, 0);
         float limit = 0.0f;
         std::memcpy(&limit, reinterpret_cast<const int32_t*>(dst->op_params) + 1, sizeof(float));
+        limit = kisn_ktr4::normalize_swiglu_clamp_limit(limit);
         const int phase = ggml_get_op_params_i32(dst, 2);
         cudaStream_t st = ctx.stream();
         if (phase == kisn_v6::kPhaseEnd) {
@@ -116,9 +147,14 @@ if "kisn_trellis_rt::is_enabled()" not in u_txt:
         return;
     }
 """
-    anc = "void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {\n"
-    assert u_txt.count(anc) == 1, f"Hook anchor not unique in {unit_p}"
-    u_txt = u_txt.replace(anc, anc + hook, 1)
+    anc_v1 = "void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {\n"
+    anc_v2 = "void ggml_cuda_unit_moe(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {\n"
+    if u_txt.count(anc_v1) == 1:
+        u_txt = u_txt.replace(anc_v1, anc_v1 + hook, 1)
+    elif u_txt.count(anc_v2) == 1:
+        u_txt = u_txt.replace(anc_v2, anc_v2 + hook, 1)
+    else:
+        raise AssertionError(f"Hook anchor not unique in {unit_p}")
     print("[PATCH] Inserted opt-in KTR3 kisn_trellis_rt hook into", unit_p)
 else:
     print("[PATCH] KTR3 hook already present in", unit_p)
@@ -146,9 +182,12 @@ else:
     print("[PATCH] GPU logit hook already present in", cuda_p)
 PY
 
-# 2. liburing-dev 非導入環境用の安全 pread フォールバックスタブ
+# 2. liburing-dev 検出（導入時は -luring 自動リンク、非導入環境は安全 pread フォールバックスタブ）
 STUB_INC=""
-if [[ ! -f /usr/include/liburing.h ]]; then
+URING_LINK=""
+if [[ -f /usr/include/liburing.h ]]; then
+  URING_LINK="-luring"
+else
   STUB_DIR="${BUILD_DIR}/compat_inc"
   mkdir -p "${STUB_DIR}"
   cat > "${STUB_DIR}/liburing.h" <<'EOF'
@@ -177,8 +216,12 @@ cmake -S "${SRC_DIR}" -B "${BUILD_DIR}" \
   -DGGML_CUDA=ON \
   "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCH}" \
   "-DCMAKE_CUDA_COMPILER=${NVCC_BIN}" \
+  "${CUDATKT_ARGS[@]}" \
+  "${CMAKE_HOST_CXX_ARGS[@]}" \
   "-DCMAKE_CUDA_FLAGS=-I${SRC_DIR}/ggml/src/ggml-cuda -I${PKG_ROOT} -DKISN_TRELLIS_DEFINE_C_HOOKS ${STUB_INC}" \
   "-DCMAKE_CXX_FLAGS=${STUB_INC}" \
+  "-DCMAKE_CXX_STANDARD_LIBRARIES=${URING_LINK} -ldl" \
+  "-DCMAKE_CUDA_STANDARD_LIBRARIES=${URING_LINK} -ldl" \
   -DGGML_CUDA_FA=ON \
   -DGGML_CUDA_FA_ALL_QUANTS=OFF \
   "-DCMAKE_CUDA_FA_QUANTS=q4_0-q4_0;q8_0-q8_0;f16-f16;bf16-bf16" \
@@ -193,14 +236,22 @@ cmake -S "${SRC_DIR}" -B "${BUILD_DIR}" \
 
 cmake --build "${BUILD_DIR}" --target llama-server -j "${JOBS}"
 
-# 3. ビルド後のエクスポートシンボル検査 (実行時 Undefined Symbol 防止)
+# 3. ビルド後のエクスポートシンボル検査 (実行時 Undefined Symbol 防止; pipefail 下の SIGPIPE 回避)
 CUDA_SO="$(find "${BUILD_DIR}/bin" -maxdepth 1 -name 'libggml-cuda.so*' -type f | head -n 1 || true)"
 if [[ -n "${CUDA_SO}" ]]; then
-  if ! nm -D "${CUDA_SO}" | grep -q " T kisn_trellis_observe_gpu_logits_c"; then
+  NM_OUT="$(nm -D "${CUDA_SO}")"
+  if ! grep -Fq " T kisn_trellis_observe_gpu_logits_c" <<< "${NM_OUT}"; then
     echo "[ERROR] Missing exported symbol kisn_trellis_observe_gpu_logits_c in ${CUDA_SO}" >&2
     exit 1
   fi
   echo "[CHECK] Verified exported symbol kisn_trellis_observe_gpu_logits_c in ${CUDA_SO}"
+  if grep -Fq "kisn_ktr4_begin_step_c" "${UNIT_CU}"; then
+    if ! grep -Fq " T kisn_ktr4_begin_step_c" <<< "${NM_OUT}"; then
+      echo "[ERROR] Missing exported KTR4 symbol kisn_ktr4_begin_step_c in ${CUDA_SO}" >&2
+      exit 1
+    fi
+    echo "[CHECK] Verified exported KTR4 symbol kisn_ktr4_begin_step_c in ${CUDA_SO}"
+  fi
 fi
 
 echo "[DONE] Built KTR3 llama-server at ${BUILD_DIR}/bin/llama-server"

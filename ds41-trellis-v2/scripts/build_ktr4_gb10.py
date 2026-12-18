@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""KISN KTR4 (ECC-KTR4) — Isolated Builder for 1x DGX Spark (GB10 sm_121a).
+"""KISN KTR4 (ECC-KTR4) — Isolated Builder & Portable Patcher (DeepSeek-V4.1 + LingSante-3.1-flash).
 
 責務 (Responsibility):
   1. まず Gate-1 CPU 単体自己検証 (`test_kisn_ktr4_ecc.cpp`, -Wall -Wextra -Werror) を
-     実行し、全 8 不変条件の PASS を確認してからビルドへ進む。
+     実行し、全 16 不変条件（DS41 + LingSante `bailingmoe3`）の PASS を確認してからビルドへ進む。
   2. 封印済みビルド (`build-r869-h64vq`)、無劣化ビルド (`ds41_v66_lossless`)、
      および現行 KTR3 ライブ (`/tmp/ds41_ktr3_live`, `/tmp/ktr3_universal`) を一切変更せず、
      隔離ディレクトリ（既定 `/tmp/ds41_ktr4_live/`）へ KTR4 対応の
      `libggml-cuda.so.0` と `libllama.so.0.4.1` を構築する。
+     また `--patch-llama-src` ポータブルモードでは任意の KISN `llama.cpp` ツリーへ
+     DS41 + LingSante (`bailingmoe3` スパイン GGUF & KDA リカレントロールバック) を冪等適用する。
   3. 実装する通信理論的 HARQ / Margin-Locked ECC-KTR4 機能（すべて `LLAMA_KTR4_ECC=0` 既定 OFF）:
        - `kisn_trellis_v3_runtime.cuh`: 層ロード時に KTR3/KTR2 ヘッダから各エキスパートの
          平均ビット数 `h_ktr4_avg_bits` と静的量子化誤差 `d_ktr4_sigma` (60 KiB) を算出・常駐。
@@ -105,7 +107,9 @@ def run_gate1_cpu_selftest(work_dir: Path, out_dir: Path) -> None:
 
 
 def patch_trellis_v3_runtime(src: str) -> str:
-    """Add per-expert KTR4 avg_bits + static sigma table (60 KiB) on layer load."""
+    """Add per-expert KTR4 avg_bits + static sigma table on layer load (idempotent)."""
+    if "get_layer_ktr4_avg_bits_host" in src:
+        return src
     # 1. Include kisn_ktr4_ecc.h right after kisn_universal_automaton.cuh
     src = replace_once(
         src,
@@ -205,6 +209,25 @@ def patch_trellis_v3_runtime(src: str) -> str:
         "inline int get_layer_n_experts(int il) {\n"
         "    if (il < 0 || il >= kMaxLayers) return 0;\n"
         "    return state().layers[il].n_experts;\n"
+        "}\n"
+        "inline void get_moe_layer_range(int& out_first, int& out_last, int& out_expected) {\n"
+        "    const auto& gst = state();\n"
+        "    out_first = 0;\n"
+        "    out_expected = gst.expected_layers;\n"
+        "    out_last = std::max(0, gst.expected_layers - 1);\n"
+        "}\n"
+        "inline bool probe_any_layer_dims(int& out_n_experts, int& out_hidden_dim, int& out_ffn_dim) {\n"
+        "    const auto& gst = state();\n"
+        "    for (int il = 0; il < kMaxLayers; ++il) {\n"
+        "        if (gst.layers[il].loaded.load(std::memory_order_acquire) &&\n"
+        "            gst.layers[il].n_experts > 0 && gst.layers[il].hidden_dim > 0 && gst.layers[il].ffn_dim > 0) {\n"
+        "            out_n_experts = gst.layers[il].n_experts;\n"
+        "            out_hidden_dim = gst.layers[il].hidden_dim;\n"
+        "            out_ffn_dim = gst.layers[il].ffn_dim;\n"
+        "            return true;\n"
+        "        }\n"
+        "    }\n"
+        "    return false;\n"
         "}\n\n"
         "}  // namespace kisn_trellis_rt",
         "trellis_v3_runtime KTR4 accessors",
@@ -224,6 +247,26 @@ def patch_unit_gpu_ktr4(src: str) -> str:
         '#include <chrono>\n'
         '#include <memory>\n',
         "unit-gpu include kisn_ktr4_ecc.h and rdma client",
+    )
+
+    # 1b. Guard kernel_mxfp4_residual_add against unclamped layers (clamp_limit <= 0 or +INF, e.g. LingSante L04..L64)
+    src = replace_once(
+        src,
+        "            float gg = fminf(gt, clamp_limit), uu = fmaxf(-clamp_limit, fminf(ut, clamp_limit));\n",
+        "            const bool do_clamp = (clamp_limit > 0.0f && isfinite(clamp_limit));\n"
+        "            const float gg = do_clamp ? fminf(gt, clamp_limit) : gt;\n"
+        "            const float uu = do_clamp ? fmaxf(-clamp_limit, fminf(ut, clamp_limit)) : ut;\n",
+        "unit-gpu kernel_mxfp4_residual_add unclamped SwiGLU guard",
+    )
+
+    # 1c. Null-safe s.h_slot_of / s.d_slot_of indexing in launch_layer_moe (standalone Exact-MXFP4 mode without H64-VQ pools)
+    src = replace_once(
+        src,
+        "    int32_t* h_layer_slots = s.h_slot_of + static_cast<size_t>(il) * static_cast<size_t>(s.n_experts);\n"
+        "    const int32_t* d_layer_slots = s.d_slot_of + static_cast<size_t>(il) * static_cast<size_t>(s.n_experts);",
+        "    int32_t* h_layer_slots = (s.h_slot_of != nullptr) ? (s.h_slot_of + static_cast<size_t>(il) * static_cast<size_t>(s.n_experts)) : nullptr;\n"
+        "    const int32_t* d_layer_slots = (s.d_slot_of != nullptr) ? (s.d_slot_of + static_cast<size_t>(il) * static_cast<size_t>(s.n_experts)) : nullptr;",
+        "unit-gpu launch_layer_moe null-safe h_slot_of",
     )
 
     # 2. Track per-layer ExactExpertPool residency counts on eviction
@@ -349,8 +392,11 @@ def patch_unit_gpu_ktr4(src: str) -> str:
         "static void execute_exact_read_ops(EngineState& s, int fd, const std::vector<ExactReadOp>& ops) {\n"
         "    if (ops.empty()) return;\n"
         "    if (s.exact_use_rdma && s.exact_rdma_cli && s.exact_rdma_cli->is_connected()) {\n"
-        "        constexpr uint32_t kDs41ExactKind = 5u;\n"
-        "        const uint32_t fid = kimi_v7::rdma::make_rdma_file_id(static_cast<uint32_t>(fd), kDs41ExactKind);\n"
+        "        static const uint32_t kExactRdmaKind = []() {\n"
+        "            const char* ke = std::getenv(\"LLAMA_UNIT_GPU_EXACT_RDMA_KIND\");\n"
+        "            return (ke && ke[0]) ? static_cast<uint32_t>(std::atoi(ke)) : 5u;\n"
+        "        }();\n"
+        "        const uint32_t fid = kimi_v7::rdma::make_rdma_file_id(static_cast<uint32_t>(fd), kExactRdmaKind);\n"
         "        const size_t cap = s.exact_rdma_cli->staging_bytes();\n"
         "        uint8_t* stg = s.exact_rdma_cli->staging_ptr();\n"
         "        size_t i = 0;\n"
@@ -539,8 +585,9 @@ def patch_unit_gpu_ktr4(src: str) -> str:
         "        if (b == 0) {\n"
         "            float gt = 0.0f, ut = 0.0f;\n"
         "            for (int w = 0; w < n_warps; ++w) { gt += s_wg[w]; ut += s_wu[w]; }\n"
-        "            const float gg = fminf(gt, clamp_limit);\n"
-        "            const float uu = fmaxf(-clamp_limit, fminf(ut, clamp_limit));\n"
+        "            const bool do_clamp = (clamp_limit > 0.0f && isfinite(clamp_limit));\n"
+        "            const float gg = do_clamp ? fminf(gt, clamp_limit) : gt;\n"
+        "            const float uu = do_clamp ? fmaxf(-clamp_limit, fminf(ut, clamp_limit)) : ut;\n"
         "            s_act = (gg / (1.0f + __expf(-gg))) * uu;\n"
         "        }\n"
         "        __syncthreads();\n"
@@ -682,12 +729,86 @@ inline void ensure_accum_ready() {
 inline void ensure_exact_engine_ready() {
     auto& gs = gstate();
     std::call_once(gs.exact_init_once, [&]() {
-        // KTR4 検証用: H64-VQ プールを 0.0 GiB に抑え、Exact-MXFP4 パックと UMA キャッシュのみを確保する。
-        ::setenv("LLAMA_UNIT_GPU_H64_BG_WARMUP", "0", 1);
-        ::setenv("LLAMA_UNIT_GPU_RESIDUAL_M", "-1", 1);
-        kisn_v6::ensure_initialized(0, kisn_v6::kMaxLayersSupported, 0.0);
+        // H64-VQ ディレクトリ/ホスト指定時（既存 DS41 構成）は従来互換で ensure_initialized を使用。
+        // 未指定時（LingSante-3.1-flash 等の純 KTR3+Exact-MXFP4 構成）は H64-VQ スタブ不要で
+        // KTR3 ヘッダ次元 + Exact-MXFP4 パック (`hot-%02d.bin` / RDMA) のみから直接起動する。
+        const char* env_h64_host = std::getenv("LLAMA_UNIT_GPU_H64_VQ_HOST");
+        const char* env_h64_dir = std::getenv("LLAMA_UNIT_GPU_H64_VQ_DIR");
+        const bool have_h64_source =
+            (env_h64_host != nullptr && env_h64_host[0] != '\0') ||
+            (env_h64_dir != nullptr && env_h64_dir[0] != '\0');
+        if (have_h64_source) {
+            ::setenv("LLAMA_UNIT_GPU_H64_BG_WARMUP", "0", 1);
+            ::setenv("LLAMA_UNIT_GPU_RESIDUAL_M", "-1", 1);
+            kisn_v6::ensure_initialized(0, kisn_v6::kMaxLayersSupported, 0.0);
+            auto& s = kisn_v6::engine_state();
+            s.residual_m.store(s.n_ff, std::memory_order_relaxed);
+            kisn_v6::ensure_residual_pack_ready(s);
+            gs.exact_ready.store(true, std::memory_order_release);
+            return;
+        }
+
         auto& s = kisn_v6::engine_state();
-        s.residual_m.store(s.n_ff, std::memory_order_relaxed);
+        if (!s.initialized) {
+            int n_exp = 0, n_embd = 0, n_ff = 0;
+            if (!kisn_trellis_rt::probe_any_layer_dims(n_exp, n_embd, n_ff)) {
+                std::fprintf(stderr,
+                             "[KTR4_GPU] FATAL: could not determine model dims from KTR3 dir for standalone Exact-MXFP4 init!\n");
+                std::abort();
+            }
+            s.discrete_gpu = (std::getenv("LLAMA_UNIT_GPU_DISCRETE") && std::atoi(std::getenv("LLAMA_UNIT_GPU_DISCRETE")) != 0);
+            s.n_experts = n_exp;
+            s.n_embd = n_embd;
+            s.n_ff = n_ff;
+            s.first_moe_layer = -1;
+            s.n_layers_span = 0;
+            s.n_moe_layers = 0;
+
+            const char* rdma_host = std::getenv("LLAMA_UNIT_GPU_EXACT_RDMA_HOST");
+            const char* pack_dir = std::getenv("LLAMA_UNIT_GPU_PACK");
+            if (rdma_host != nullptr && rdma_host[0] != '\0') {
+                int first_il = 0, last_il = 0, expected_nl = 0;
+                kisn_trellis_rt::get_moe_layer_range(first_il, last_il, expected_nl);
+                for (int il = first_il; il <= std::min(last_il, kisn_v6::kMaxLayersSupported - 1); ++il) {
+                    s.layers[il].valid = true;
+                    if (s.first_moe_layer < 0) s.first_moe_layer = il;
+                    s.n_layers_span = std::max(s.n_layers_span, il + 1);
+                    ++s.n_moe_layers;
+                }
+            } else if (pack_dir != nullptr && pack_dir[0] != '\0') {
+                for (int il = 0; il < kisn_v6::kMaxLayersSupported; ++il) {
+                    char path[1024];
+                    std::snprintf(path, sizeof(path), "%s/hot-%02d.bin", pack_dir, il);
+                    if (::access(path, R_OK) == 0) {
+                        s.layers[il].valid = true;
+                        if (s.first_moe_layer < 0) s.first_moe_layer = il;
+                        s.n_layers_span = std::max(s.n_layers_span, il + 1);
+                        ++s.n_moe_layers;
+                    }
+                }
+            }
+            if (s.n_moe_layers <= 0) {
+                std::fprintf(stderr,
+                             "[KTR4_GPU] FATAL: no Exact-MXFP4 hot-XX.bin layers found (set LLAMA_UNIT_GPU_PACK or LLAMA_UNIT_GPU_EXACT_RDMA_HOST)!\n");
+                std::abort();
+            }
+
+            V6_CUDA_CHECK(cudaMallocManaged(&s.m_exp_start, static_cast<size_t>(s.n_experts) * sizeof(int32_t)));
+            V6_CUDA_CHECK(cudaMallocManaged(&s.m_exp_count, static_cast<size_t>(s.n_experts) * sizeof(int32_t)));
+            V6_CUDA_CHECK(cudaMallocManaged(&s.m_sorted_pairs, kisn_v6::kMaxPairs * sizeof(int32_t)));
+            V6_CUDA_CHECK(cudaMallocManaged(&s.m_active_exps, static_cast<size_t>(s.n_experts) * sizeof(int32_t)));
+            V6_CUDA_CHECK(cudaMallocManaged(&s.m_n_active, sizeof(int32_t)));
+            V6_CUDA_CHECK(cudaMallocManaged(&s.m_gu_chunks, static_cast<size_t>(kisn_v6::kMaxPairs + s.n_experts) * sizeof(kisn_v6::ExpertChunk)));
+            V6_CUDA_CHECK(cudaMallocManaged(&s.m_n_gu_chunks, sizeof(int32_t)));
+            V6_CUDA_CHECK(cudaMallocManaged(&s.m_dn_chunks, static_cast<size_t>(kisn_v6::kMaxPairs + s.n_experts) * sizeof(kisn_v6::ExpertChunk)));
+            V6_CUDA_CHECK(cudaMallocManaged(&s.m_n_dn_chunks, sizeof(int32_t)));
+            s.residual_m.store(s.n_ff, std::memory_order_relaxed);
+            s.initialized = true;
+            std::fprintf(stderr,
+                         "[KTR4_GPU] Standalone Exact-MXFP4 init (no H64-VQ stub) | MoE=%d layers (L%02d..L%02d) E=%d FF=%d D=%d | discrete=%d\n",
+                         s.n_moe_layers, s.first_moe_layer, s.n_layers_span - 1, s.n_experts, s.n_ff, s.n_embd,
+                         s.discrete_gpu ? 1 : 0);
+        }
         kisn_v6::ensure_residual_pack_ready(s);
         gs.exact_ready.store(true, std::memory_order_release);
     });
@@ -783,9 +904,11 @@ static uint64_t launch_layer_moe_selective(
     }
 
     // T > kMaxBatchTokens (256 超の巨大 Prefill) のみ KTR3 を先に一括投入してからチャンク単位で外科上書きする
+    // 注意: 外科上書きを行う層では phase=0 (単段完了) で KTR3 を完了させてから Exact-4bit を書き込む
+    //       (EP + OVERLAP_SHEXP=1 時に kPhaseEnd が別 GPU の古い KTR3 出力で上書きする競合を防止)。
     const bool single_chunk_overlap = launch_trellis_overlapped && (T <= kisn_v6::kMaxBatchTokens);
     if (launch_trellis_overlapped && !single_chunk_overlap) {
-        kisn_trellis_rt::launch_layer(dev_id, il, d_x, d_ids, d_out, T, top_k, limit, st, phase);
+        kisn_trellis_rt::launch_layer(dev_id, il, d_x, d_ids, d_out, T, top_k, limit, st, 0);
     }
 
     const bool use_exact_cache = (s.exact_pool.n_slots > 0);
@@ -871,8 +994,8 @@ static uint64_t launch_layer_moe_selective(
 
         const bool all_pairs_upgraded = single_chunk_overlap && (sel_pair_count == n_pairs);
         if (single_chunk_overlap && !all_pairs_upgraded) {
-            // 混在層: 今すぐ GPU で KTR3 を起動し、裏で CPU が NVMe 読込を並列実行する！
-            kisn_trellis_rt::launch_layer(dev_id, il, d_x, d_ids, d_out, T, top_k, limit, st, phase);
+            // 混在層: 今すぐ GPU で KTR3 を完了 (phase=0) させ、裏で CPU が NVMe/RDMA 読込を並列実行する！
+            kisn_trellis_rt::launch_layer(dev_id, il, d_x, d_ids, d_out, T, top_k, limit, st, 0);
         }
 
         // ホストローカルの sorted_pairs を構築し、対象出力スライスのみ非同期ゼロクリアする
@@ -1112,12 +1235,13 @@ extern "C" __attribute__((visibility("default"))) void kisn_ktr4_profile_c(
 }
 """
 
-    old_entry = """#ifndef KISN_H64VQ_V6_STANDALONE_TEST
+    old_entry_norm = """#ifndef KISN_H64VQ_V6_STANDALONE_TEST
 void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
     if (kisn_trellis_rt::is_enabled()) {
         const int il = ggml_get_op_params_i32(dst, 0);
         float limit = 0.0f;
         std::memcpy(&limit, reinterpret_cast<const int32_t*>(dst->op_params) + 1, sizeof(float));
+        limit = kisn_ktr4::normalize_swiglu_clamp_limit(limit);
         const int phase = ggml_get_op_params_i32(dst, 2);
         cudaStream_t st = ctx.stream();
         if (phase == kisn_v6::kPhaseEnd) {
@@ -1140,6 +1264,9 @@ void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
             limit, st, phase);
         return;
     }"""
+    old_entry_legacy = old_entry_norm.replace(
+        "        limit = kisn_ktr4::normalize_swiglu_clamp_limit(limit);\n", ""
+    )
 
     new_entry = ktr4_gpu_block + """
 #ifndef KISN_H64VQ_V6_STANDALONE_TEST
@@ -1148,6 +1275,7 @@ void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
         const int il = ggml_get_op_params_i32(dst, 0);
         float limit = 0.0f;
         std::memcpy(&limit, reinterpret_cast<const int32_t*>(dst->op_params) + 1, sizeof(float));
+        limit = kisn_ktr4::normalize_swiglu_clamp_limit(limit);
         const int phase = ggml_get_op_params_i32(dst, 2);
         cudaStream_t st = ctx.stream();
 
@@ -1202,7 +1330,13 @@ void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
         }
 
         // 通常 Zero-SSD 高速パス
-        kisn_trellis_rt::launch_layer(ctx.device, il, x_ptr, ids_ptr, out_ptr, T, top_k, limit, st, phase);
+        // OVERLAY_HOT_USE=1 で Exact-4bit スライス上書きが発生しうる T=1 では phase=0 で完了させて競合を防ぐ
+        const bool ktr4_overlay_now =
+            ktr4_cfg.enabled && ktr4_cfg.overlay_hot_use && T == 1 &&
+            ktr4_gs.exact_ready.load(std::memory_order_acquire);
+        kisn_trellis_rt::launch_layer(
+            ctx.device, il, x_ptr, ids_ptr, out_ptr, T, top_k, limit, st,
+            ktr4_overlay_now ? 0 : phase);
 
         if (ktr4_cfg.enabled) {
             kisn_ktr4_gpu::ensure_accum_ready();
@@ -1231,6 +1365,7 @@ void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
         return;
     }"""
 
+    old_entry = old_entry_norm if old_entry_norm in src else old_entry_legacy
     src = replace_once(src, old_entry, new_entry, "unit-gpu ggml_cuda_unit_moe KTR4 dispatch")
     return src
 
@@ -1364,19 +1499,45 @@ extern "C" __attribute__((visibility("default"))) void llama_ktr4_update_policy_
 """
     src = replace_once(src, anchor_inc, ktr4_bridge, "llama-context include & KTR4 bridge")
 
-    # 2. Ensure cparams.n_rs_seq >= 8 when LLAMA_KTR4_ECC=1 on target MoE architectures that support rollback
-    old_rs = """    cparams.n_rs_seq = params.n_rs_seq;
-    if (cparams.n_rs_seq > 0 && !llm_arch_supports_rs_rollback(model.arch)) {"""
-    new_rs = """    cparams.n_rs_seq = params.n_rs_seq;
-    if (ktr4_controller().config().enabled &&
+    # 2. Ensure cparams.n_rs_seq >= rs_seq_snapshots when LLAMA_KTR4_ECC=1 on target MoE architectures that support rollback
+    #    Supports both src-r869-h64vq and newer upstream/llama-r853 (with !hparams.causal_attn check).
+    rs_insert = """    if (ktr4_controller().config().enabled &&
+        ktr4_controller().config().rs_seq_snapshots > 0u &&
         model.arch != LLM_ARCH_DFLASH &&
         cparams.ctx_type != LLAMA_CONTEXT_TYPE_MTP &&
         llm_arch_supports_rs_rollback(model.arch)) {
-        cparams.n_rs_seq = std::max<uint32_t>(cparams.n_rs_seq, static_cast<uint32_t>(kisn_ktr4::kMaxSpecBatchTokens));
+        cparams.n_rs_seq = std::max<uint32_t>(cparams.n_rs_seq, ktr4_controller().config().rs_seq_snapshots);
         LLAMA_LOG_INFO("%s: [KTR4_ECC] Enabled recurrent/KV rollback snapshots n_rs_seq=%u\\n", __func__, cparams.n_rs_seq);
     }
-    if (cparams.n_rs_seq > 0 && !llm_arch_supports_rs_rollback(model.arch)) {"""
-    src = replace_once(src, old_rs, new_rs, "llama-context enable n_rs_seq for KTR4")
+"""
+    old_rs_v1 = (
+        "    cparams.n_rs_seq = params.n_rs_seq;\n"
+        "    if (cparams.n_rs_seq > 0 && !llm_arch_supports_rs_rollback(model.arch)) {"
+    )
+    old_rs_v2 = (
+        "    cparams.n_rs_seq = params.n_rs_seq;\n"
+        "    if (cparams.n_rs_seq > 0 && (!llm_arch_supports_rs_rollback(model.arch) || !hparams.causal_attn)) {"
+    )
+    if old_rs_v1 in src:
+        src = replace_once(
+            src,
+            old_rs_v1,
+            "    cparams.n_rs_seq = params.n_rs_seq;\n"
+            + rs_insert
+            + "    if (cparams.n_rs_seq > 0 && !llm_arch_supports_rs_rollback(model.arch)) {",
+            "llama-context enable n_rs_seq for KTR4 (r869)",
+        )
+    elif old_rs_v2 in src:
+        src = replace_once(
+            src,
+            old_rs_v2,
+            "    cparams.n_rs_seq = params.n_rs_seq;\n"
+            + rs_insert
+            + "    if (cparams.n_rs_seq > 0 && (!llm_arch_supports_rs_rollback(model.arch) || !hparams.causal_attn)) {",
+            "llama-context enable n_rs_seq for KTR4 (r853/upstream)",
+        )
+    else:
+        raise RuntimeError("Patch anchor 'llama-context enable n_rs_seq for KTR4' not found")
 
     # 3. Force host logits in set_sampler() when KTR4 ECC is enabled on target model
     old_ss = """    if (sampler && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR) {"""
@@ -1747,26 +1908,75 @@ def patch_llama_src_portable(llama_src: Path, pkg_root: Path) -> int:
                 "Apply the base KISN unit-gpu-r822 patch (see KISNnoichigeki/patches/gb10/) first."
             )
 
-    # 1. Stage KTR4 headers + KTR4-patched Trellis v3 runtime inside llama-src
+    # 1. Stage KTR4 headers + CUDA Trellis headers + KTR4-patched Trellis v3 runtime inside llama-src
     (cuda_dir / "runtime").mkdir(parents=True, exist_ok=True)
+    (cuda_dir / "cuda").mkdir(parents=True, exist_ok=True)
     shutil.copy2(pkg_root / "runtime/kisn_ktr4_ecc.h", src_dir / "kisn_ktr4_ecc.h")
     shutil.copy2(pkg_root / "runtime/kisn_ktr4_ecc.h", cuda_dir / "kisn_ktr4_ecc.h")
     for hdr in ("kimi_v7_rdma_proto.h", "kimi_v7_rdma_client.h"):
         hp = pkg_root / "runtime" / hdr
         if hp.is_file():
             shutil.copy2(hp, cuda_dir / hdr)
+    for chdr in ("kisn_trellis_v3_l10.cuh", "kisn_universal_automaton.cuh"):
+        cp = pkg_root / "cuda" / chdr
+        if cp.is_file():
+            shutil.copy2(cp, cuda_dir / "cuda" / chdr)
 
     rt_src = (pkg_root / "runtime/kisn_trellis_v3_runtime.cuh").read_text(encoding="utf-8")
     rt_patched = rt_src if "ktr4_avg_bits" in rt_src else patch_trellis_v3_runtime(rt_src)
     (cuda_dir / "runtime/kisn_trellis_v3_runtime.cuh").write_text(rt_patched, encoding="utf-8")
 
-    # 2. Ensure base KTR3 include is present before applying KTR4 unit-gpu-r822.cu hooks
+    # 2. Ensure base KTR3 include & dispatch hook are present before applying KTR4 unit-gpu-r822.cu hooks
     u_txt = unit_p.read_text(encoding="utf-8")
     if "kisn_ktr4_begin_step_c" in u_txt:
         print(f"[PATCH] KTR4 hooks already present in {unit_p}")
     else:
-        if '#include "runtime/kisn_trellis_v3_runtime.cuh"' not in u_txt:
+        if '#include "runtime/kisn_trellis_v2_runtime.cuh"' in u_txt:
+            u_txt = u_txt.replace(
+                '#include "runtime/kisn_trellis_v2_runtime.cuh"',
+                '#define KISN_TRELLIS_DEFINE_C_HOOKS\n#include "runtime/kisn_trellis_v3_runtime.cuh"',
+                1,
+            )
+        elif '#include "runtime/kisn_trellis_v3_runtime.cuh"' not in u_txt:
             u_txt = '#define KISN_TRELLIS_DEFINE_C_HOOKS\n#include "runtime/kisn_trellis_v3_runtime.cuh"\n' + u_txt
+        if "kisn_trellis_rt::is_enabled()" not in u_txt:
+            ktr3_base_hook = """    if (kisn_trellis_rt::is_enabled()) {
+        const int il = ggml_get_op_params_i32(dst, 0);
+        float limit = 0.0f;
+        std::memcpy(&limit, reinterpret_cast<const int32_t*>(dst->op_params) + 1, sizeof(float));
+        limit = kisn_ktr4::normalize_swiglu_clamp_limit(limit);
+        const int phase = ggml_get_op_params_i32(dst, 2);
+        cudaStream_t st = ctx.stream();
+        if (phase == kisn_v6::kPhaseEnd) {
+            const ggml_tensor* begin_out = dst->src[0];
+            kisn_trellis_rt::finish_layer_end(
+                ctx.device, il,
+                begin_out != nullptr ? begin_out->data : nullptr,
+                dst->data, ggml_nbytes(dst), st);
+            return;
+        }
+        const ggml_tensor* x = dst->src[0];
+        const ggml_tensor* ids = dst->src[1];
+        kisn_trellis_rt::launch_layer(
+            ctx.device, il,
+            static_cast<const float*>(x->data),
+            static_cast<const int32_t*>(ids->data),
+            static_cast<float*>(dst->data),
+            static_cast<int>(ids->ne[1]),
+            static_cast<int>(ids->ne[0]),
+            limit, st, phase);
+        return;
+    }
+"""
+            anc_fn_v1 = "void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {\n"
+            anc_fn_v2 = "void ggml_cuda_unit_moe(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {\n"
+            if anc_fn_v1 in u_txt:
+                u_txt = replace_once(u_txt, anc_fn_v1, anc_fn_v1 + ktr3_base_hook, "unit-gpu base KTR3 dispatch insert")
+            elif anc_fn_v2 in u_txt:
+                # Normalize signature spacing so patch_unit_gpu_ktr4 matches uniformly
+                u_txt = replace_once(u_txt, anc_fn_v2, anc_fn_v1 + ktr3_base_hook, "unit-gpu base KTR3 dispatch insert (spaced)")
+            else:
+                raise RuntimeError(f"Patch anchor 'ggml_cuda_unit_moe' not found in {unit_p}")
         u_txt = patch_unit_gpu_ktr4(u_txt)
         unit_p.write_text(u_txt, encoding="utf-8")
         print(f"[PATCH] Applied KTR4 CUDA hooks to {unit_p}")
@@ -1800,6 +2010,199 @@ def patch_llama_src_portable(llama_src: Path, pkg_root: Path) -> int:
             )
             dsv4_p.write_text(d_txt, encoding="utf-8")
             print(f"[PATCH] Applied V6.6.1 Bug #5 DSV4 rollback plane shift fix to {dsv4_p}")
+
+    # 5. Skip full-file mmap prefetch when LLAMA_UNIT_GPU=1 (fast ~4s boot instead of 65s+ GGUF read)
+    model_p = src_dir / "llama-model.cpp"
+    if model_p.is_file():
+        m_txt = model_p.read_text(encoding="utf-8")
+        old_mmap = "    ml.init_mappings(true, use_mlock ? &pimpl->mlock_mmaps : nullptr);"
+        if "kisn_mmap_prefetch" not in m_txt and old_mmap in m_txt:
+            new_mmap = (
+                "    const char * kisn_unit_gpu_env = std::getenv(\"LLAMA_UNIT_GPU\");\n"
+                "    const bool kisn_mmap_prefetch = !(kisn_unit_gpu_env != nullptr && std::atoi(kisn_unit_gpu_env) != 0);\n"
+                "    ml.init_mappings(kisn_mmap_prefetch, use_mlock ? &pimpl->mlock_mmaps : nullptr);"
+            )
+            model_p.write_text(m_txt.replace(old_mmap, new_mmap, 1), encoding="utf-8")
+            print(f"[PATCH] Applied LLAMA_UNIT_GPU fast-boot mmap skip to {model_p}")
+
+    # 6. Guard llama_unit_stream_ffn against DFlash drafter models + enable spine-only GGUF (LingSante bailingmoe3)
+    graph_p = src_dir / "llama-graph.cpp"
+    if graph_p.is_file():
+        g_txt = graph_p.read_text(encoding="utf-8")
+        g_changed = False
+        old_prefill = 'static const bool gpu_prefill = getenv("LLAMA_UNIT_GPU_PREFILL") != nullptr;'
+        new_prefill = (
+            'static const bool gpu_prefill = (getenv("LLAMA_UNIT_GPU_PREFILL") != nullptr) || '
+            '(getenv("LLAMA_UNIT_GPU_TRELLIS_DIR") != nullptr);'
+        )
+        if old_prefill in g_txt:
+            g_txt = g_txt.replace(old_prefill, new_prefill, 1)
+            g_changed = True
+            print(f"[PATCH] Auto-enabled GPU prefill under LLAMA_UNIT_GPU_TRELLIS_DIR in {graph_p}")
+
+        old_g = (
+            "    ggml_tensor * r801_out = llama_unit_stream_ffn(ctx0, gf, cur, selected_experts, weights, current_shexp_overlap, il,\n"
+            "                                                    il >= 0 ? hparams.swiglu_clamp_exp[il] : 0.0f);   // R801 / R842 / R845"
+        )
+        if "allow_unit_stream_for_arch" not in g_txt and old_g in g_txt:
+            new_g = (
+                "    const bool allow_unit_stream_for_arch = (arch != LLM_ARCH_DFLASH);\n"
+                "    ggml_tensor * r801_out = allow_unit_stream_for_arch\n"
+                "        ? llama_unit_stream_ffn(ctx0, gf, cur, selected_experts, weights, current_shexp_overlap, il,\n"
+                "                                il >= 0 ? hparams.swiglu_clamp_exp[il] : 0.0f)   // R801 / R842 / R845\n"
+                "        : nullptr;"
+            )
+            g_txt = g_txt.replace(old_g, new_g, 1)
+            g_changed = True
+            print(f"[PATCH] Applied LLM_ARCH_DFLASH guard to {graph_p}")
+
+        # Spine-only GGUF safety: skip building up_exps/gate_exps/down_exps when r801_out is already produced
+        old_spine_head = (
+            "    ggml_tensor * up = nullptr;\n"
+            "    ggml_tensor * experts = nullptr;\n\n"
+            "    if (gate_up_exps) {"
+        )
+        old_spine_tail = (
+            "    experts = r801_out ? r801_out   // R801: unit streaming during generation\n"
+            "                       : build_lora_mm_id(down_exps, cur, selected_experts, down_exps_s); // [n_embd, n_expert_used, n_tokens]"
+        )
+        if "KTR4 spine-only GGUF guard" not in g_txt and old_spine_head in g_txt and old_spine_tail in g_txt:
+            g_txt = replace_once(
+                g_txt,
+                old_spine_head,
+                "    ggml_tensor * up = nullptr;\n"
+                "    ggml_tensor * experts = nullptr;\n\n"
+                "    // KTR4 spine-only GGUF guard: avoid dereferencing null up/gate/down_exps when r801_out is active\n"
+                "    if (r801_out != nullptr) {\n"
+                "        experts = r801_out;\n"
+                "    } else {\n"
+                "    if (gate_up_exps) {",
+                "llama-graph spine-only guard head",
+            )
+            g_txt = replace_once(
+                g_txt,
+                old_spine_tail,
+                "    experts = build_lora_mm_id(down_exps, cur, selected_experts, down_exps_s); // [n_embd, n_expert_used, n_tokens]\n"
+                "    }",
+                "llama-graph spine-only guard tail",
+            )
+            g_changed = True
+            print(f"[PATCH] Applied spine-only GGUF null-expert guard to {graph_p}")
+
+        if g_changed:
+            graph_p.write_text(g_txt, encoding="utf-8")
+
+    # 7. LingSante-3.1-flash (bailingmoe3): spine-only GGUF optional MoE tensors + T=1/k_first=0 causal conv1d rollback snapshot
+    bailing_p = src_dir / "models/bailingmoe3.cpp"
+    if bailing_p.is_file():
+        b_txt = bailing_p.read_text(encoding="utf-8")
+        b_changed = False
+        if "#include <cstdlib>" not in b_txt and "#include <algorithm>\n" in b_txt:
+            b_txt = b_txt.replace("#include <algorithm>\n", "#include <algorithm>\n#include <cstdlib>\n", 1)
+            b_changed = True
+
+        old_b_exps = (
+            '            layer.ffn_gate_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_EXPS, "weight", il), { n_embd, hparams.n_ff_exp(), n_expert }, trunk_flags);\n'
+            '            layer.ffn_up_exps = create_tensor(tn(LLM_TENSOR_FFN_UP_EXPS, "weight", il), { n_embd, hparams.n_ff_exp(), n_expert }, trunk_flags);\n'
+            '            layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { hparams.n_ff_exp(), n_embd, n_expert }, trunk_flags);'
+        )
+        if "ktr4_moe_exp_flags" not in b_txt and old_b_exps in b_txt:
+            new_b_exps = (
+                '            const char * ktr4_ug_env = std::getenv("LLAMA_UNIT_GPU");\n'
+                '            const int ktr4_moe_exp_flags = (ktr4_ug_env != nullptr && std::atoi(ktr4_ug_env) != 0)\n'
+                '                ? (trunk_flags | TENSOR_NOT_REQUIRED) : trunk_flags;\n'
+                '            layer.ffn_gate_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_EXPS, "weight", il), { n_embd, hparams.n_ff_exp(), n_expert }, ktr4_moe_exp_flags);\n'
+                '            layer.ffn_up_exps = create_tensor(tn(LLM_TENSOR_FFN_UP_EXPS, "weight", il), { n_embd, hparams.n_ff_exp(), n_expert }, ktr4_moe_exp_flags);\n'
+                '            layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { hparams.n_ff_exp(), n_embd, n_expert }, ktr4_moe_exp_flags);'
+            )
+            b_txt = b_txt.replace(old_b_exps, new_b_exps, 1)
+            b_changed = True
+            print(f"[PATCH] Enabled spine-only GGUF optional MoE tensors in {bailing_p}")
+
+        old_b_conv = (
+            "    const int64_t K = (int64_t) n_rs_seq + 1;\n"
+            "    const int64_t n_written = std::min<int64_t>(n_seq_tokens, K);"
+        )
+        if old_b_conv in b_txt:
+            new_b_conv = (
+                "    const int64_t K = (int64_t) n_rs_seq + 1;\n"
+                "    // KTR4: write pre-ubatch conv_state into slot n_seq_tokens so T=1 and k_first=0 rollbacks are exact\n"
+                "    const int64_t n_written = std::min<int64_t>(n_seq_tokens + 1, K);"
+            )
+            b_txt = b_txt.replace(old_b_conv, new_b_conv, 1)
+            b_changed = True
+            print(f"[PATCH] Fixed bailingmoe3_causal_conv1d pre-ubatch snapshot in {bailing_p}")
+
+        if b_changed:
+            bailing_p.write_text(b_txt, encoding="utf-8")
+
+    # 8. KDA / Delta-Net recurrent rollback T=1 & k_first=0 fix (supports both r869 snapshot-plane & r853 rs_replay)
+    dnet_p = src_dir / "models/delta-net-base.cpp"
+    if dnet_p.is_file():
+        dn_txt = dnet_p.read_text(encoding="utf-8")
+        dn_changed = False
+        # (A) r869 snapshot-plane mode: preserve pre-ubatch KDA state `s` in plane `n_seq_tokens` when n_seq_tokens < K
+        old_dn_snap = (
+            "    ggml_build_forward_expand(gf, ggml_cpy(ctx0, src, dst));\n\n"
+            "    return output;\n"
+            "}"
+        )
+        if "KTR4 pre-ubatch KDA state" not in dn_txt and old_dn_snap in dn_txt and "const int64_t n_written = std::min<int64_t>(n_seq_tokens, K);" in dn_txt:
+            new_dn_snap = (
+                "    ggml_build_forward_expand(gf, ggml_cpy(ctx0, src, dst));\n\n"
+                "    if (n_seq_tokens < K) {\n"
+                "        // KTR4 pre-ubatch KDA state snapshot in plane n_seq_tokens for exact T=1 / k_first=0 seq_rm rollback\n"
+                "        ggml_tensor * pre_src = ggml_reshape_2d(ctx0, s, D, n_seqs);\n"
+                "        ggml_tensor * pre_dst = ggml_view_2d(ctx0, ssm_states_all,\n"
+                "            D, n_seqs,\n"
+                "            ssm_states_all->nb[1],\n"
+                "            ((size_t) n_seq_tokens * (size_t) mem_size + (size_t) kv_head) * row_size);\n"
+                "        ggml_build_forward_expand(gf, ggml_cpy(ctx0, pre_src, pre_dst));\n"
+                "    }\n\n"
+                "    return output;\n"
+                "}"
+            )
+            dn_txt = replace_once(dn_txt, old_dn_snap, new_dn_snap, "delta-net-base r869 pre-ubatch snapshot")
+            dn_changed = True
+            print(f"[PATCH] Fixed delta-net-base pre-ubatch KDA state snapshot in {dnet_p}")
+
+        # (B) r853 rs_replay mode: allow T=1 single-token rollback (n_seq_tokens >= 1)
+        old_dn_rep = (
+            "static bool rs_replay_keep(const llama_cparams & cparams, int64_t n_seq_tokens) {\n"
+            "    return n_seq_tokens >= 2 && n_seq_tokens <= (int64_t) cparams.n_rs_seq + 1;\n"
+            "}"
+        )
+        if old_dn_rep in dn_txt:
+            new_dn_rep = (
+                "static bool rs_replay_keep(const llama_cparams & cparams, int64_t n_seq_tokens) {\n"
+                "    // KTR4: allow T=1 rollback in rs_replay mode when n_rs_seq > 0\n"
+                "    return cparams.n_rs_seq > 0 && n_seq_tokens >= 1 && n_seq_tokens <= (int64_t) cparams.n_rs_seq + 1;\n"
+                "}"
+            )
+            dn_txt = replace_once(dn_txt, old_dn_rep, new_dn_rep, "delta-net-base r853 rs_replay T=1 keep")
+            dn_changed = True
+            print(f"[PATCH] Enabled T=1 rs_replay rollback in {dnet_p}")
+
+        if dn_changed:
+            dnet_p.write_text(dn_txt, encoding="utf-8")
+
+    # 9. llama-memory-recurrent.cpp (r853 rs_replay mode): allow cell.rs_max = n_seq_tokens for T=1..n_rs_seq+1 rollback
+    recr_p = src_dir / "llama-memory-recurrent.cpp"
+    if recr_p.is_file():
+        r_txt = recr_p.read_text(encoding="utf-8")
+        old_recr = (
+            "        cell.rs_max = n_seq_tokens <= n_rs_seq + 1 ? n_seq_tokens - 1 : 0;\n"
+            "        if (rs_replay) {"
+        )
+        if old_recr in r_txt:
+            new_recr = (
+                "        cell.rs_max = (rs_replay && n_rs_seq > 0 && n_seq_tokens >= 1 && n_seq_tokens <= n_rs_seq + 1)\n"
+                "            ? n_seq_tokens\n"
+                "            : (n_seq_tokens <= n_rs_seq + 1 ? n_seq_tokens - 1 : 0);\n"
+                "        if (rs_replay) {"
+            )
+            recr_p.write_text(replace_once(r_txt, old_recr, new_recr, "llama-memory-recurrent r853 rs_max T=1"), encoding="utf-8")
+            print(f"[PATCH] Enabled T=1 rs_replay cell.rs_max in {recr_p}")
 
     print(f"[OK] Portable KTR4 source patch complete in {llama_src}")
     return 0

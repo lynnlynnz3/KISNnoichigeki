@@ -81,6 +81,7 @@ ROLE=backing ./run_kimi_ktr4_dual_dgx_spark.sh
 # Spark #1（計算側）:
 ROLE=compute ./run_kimi_ktr4_dual_dgx_spark.sh
 ```
+> **2 台目の DGX Spark をお持ちの方へ（`TP2 × EP2` 拡張）**：上記スクリプトは手元に 1 台しかないため確実な「1 台計算＋1 台 `200GbE` RoCEv2 バッキング」構成としています。物理的には `200GbE` RoCEv2 越しの **`TP2 × EP2`**（総帯域 `546 GB/s`・両機合計 `~170〜180 GiB` / 約 19,000 体ローカル常駐・AllReduce `< 3 ms/tok`）で単一ユーザー速度も約 2 倍（Kimi 素 `~9.5〜10.5 tok/s` / `ECC-KTR4` `~5.5〜7.5 tok/s`）が狙えます。2 台目をお持ちの方は、ぜひ `TP2 × EP2` 実装・検証にも挑戦していただけると嬉しいです！
 
 > **オリジナル NVIDIA DGX（`DGX-1 V100 16GB/32GB`・`DGX-2`・`DGX A100` — ※見込み・実機未検証）**：約 5,000 ドル級検証機が OCuLink（`~3.2 GB/s`）接続の `sm_70` V100 で動作しているため、NVLink（`300 GB/s/GPU`）と `512 GB` RAM を備える `DGX-1` では同等〜それ以上の速度が見込めます（`DGX-2` / `DGX A100` はほぼ全 `V8MB`＋Spine の VRAM 常駐が可能）。詳細は [`HOW_IT_FITS_AND_RUNS_JA.md`](../docs/HOW_IT_FITS_AND_RUNS_JA.md#5-1-オリジナル-dgx-dgx-1--dgx-2--dgx-a100-での性能見込み) を参照してください。
 

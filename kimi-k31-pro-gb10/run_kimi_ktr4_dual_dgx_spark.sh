@@ -14,6 +14,15 @@
 #       2 台合計 ~160 GiB (~18,200 体) を Zero-SSD RAM に保持し、
 #       KTR4 再検証時のコールド昇格のみ 200GbE RoCEv2 直結で高速取得する。
 #
+# ※将来の拡張メモ (2台目の DGX Spark をお持ちの方へ — TP2 × EP2 / PP2):
+#   現在のスクリプトは手元に Spark が 1 台しかないため確実に動く
+#   「1 台計算 (compute) ＋ 1 台 200GbE RoCEv2 メモリ/NVMe バッキング (backing)」構成です。
+#   物理的には 200GbE RoCEv2 (ConnectX-7, ~5-15 us RTT) 越しに Spine を TP2・MoE を EP2
+#   (または PP2) 分散することで、単一ユーザーでも 2 倍帯域 (546 GB/s) ＋ 両機合計 ~170-180 GiB
+#   (~19,000 体) ローカル UMA 常駐 (Kimi ~9.5-10.5 tok/s 素 / ~5.5-7.5 tok/s ECC-KTR4、
+#   DS41 552B ~28-35 tok/s 級) が狙えます。2 台目の DGX Spark をお持ちの方は、ぜひこの
+#   TP2 × EP2 (NCCL / RoCEv2) 化にも挑戦・検証していただけると嬉しいです！
+#
 # 使い方 (Usage):
 #   # Spark #2 (Backing 側):
 #   ROLE=backing STORE_ROOT=$HOME/kimi-k31-v7-store RDMA_DEV=rocep1s0f1 ./run_kimi_ktr4_dual_dgx_spark.sh

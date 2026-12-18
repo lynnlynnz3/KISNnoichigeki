@@ -177,7 +177,69 @@ curl -s http://127.0.0.1:18430/health
 
 ---
 
-## 5. どのモードを選べばいい？（4つの使い分け）
+## 5. 【新方式】ECC-KTR4（Zero-SSD ＋ Exact 4-bit 選択検証）で 560B 単独高速動作させる
+
+従来の H64-VQ / NVMe ストリーミングに加えて、**`ECC-KTR4`（KTR3 Zero-SSD 常駐 ＋ 危険トークンのみ Exact 4-bit MXFP4 自動再検証）** に対応しました。
+通常の安全なトークンはメモリ常駐の KTR3 で SSD 読み込み 0 バイトのまま高速生成し、出力ロジットの自信度（Top-1 vs Top-2 マージン）が低い危険トークンだけ 1 トークン戻して元 4-bit MXFP4 重みで厳密再計算します。
+
+### LingSante-3.1-flash (560B, `bailingmoe3`) の構成仕様
+- **層構成**: 全 72 層（L00..L03 Dense ＋ **L04..L71 MoE 68 層**、63 KDA ＋ 9 Gated MLA）
+- **MoE 形状**: `E=512`, `top_k=8`, `hidden_dim=4096`, `ffn_dim=1280` (`5 × 256` ブロック、パディングゼロ), `vocab=157,184`
+- **SwiGLU クランプ**: L04..L64 は無クランプ、L65..L71 は `10.0`（ランタイム・エンコーダ双方で自動切替）
+- **H64-VQ スタブ不要**: `ds41-trellis-v2` の統一バイナリ 1 本で DeepSeek-V4.1 と LingSante-3.1-flash の両方を起動可能
+
+### ステップ 1：KTR4 パッチ適用＆ビルド（DGX Spark / V100+3090 共通）
+```bash
+cd ds41-trellis-v2
+python3 scripts/build_ktr4_gb10.py --patch-llama-src /path/to/llama-src
+# DGX Spark (sm_121a) の場合:
+./scripts/build_llama_ktr3.sh --src /path/to/llama-src --build ./build-ktr4-gb10 --arch 121a
+# 4x V100 32GB + 2x RTX 3090 (sm_70;sm_86) の場合:
+./scripts/build_llama_ktr3.sh --src /path/to/llama-src --build ./build-ktr4-v100-3090 --arch "70;86"
+```
+
+### ステップ 2：LingSante 68 層 KTR3 パックのエンコード（GPU 1 基で 1 回のみ）
+- **1× DGX Spark 128 GB UMA 向け (`dgx_spark_82g_ktr4_zerossd`, 80.10 GiB)**:
+  ```bash
+  python3 encoder/encode_lingsante_ktr3.py \
+    --preset dgx_spark_82g_ktr4_zerossd \
+    --source-mode hf \
+    --source-dir /path/to/lingsante-31-flash/hf \
+    --out-dir /path/to/lingsante_ktr3_82g
+  ```
+- **4× V100 32GB ＋ 2× RTX 3090 24GB 向け (`orchestra_106g_ep`, 100.22 GiB)**:
+  ```bash
+  python3 encoder/encode_lingsante_ktr3.py \
+    --preset orchestra_106g_ep \
+    --source-mode hf \
+    --source-dir /path/to/lingsante-31-flash/hf \
+    --out-dir /path/to/lingsante_ktr3_106g
+  ```
+  *(※ 実運用ログから `DUMP_ROUTING_COUNTS=/tmp/lingsante_counts.txt` を収集すると、`--routing-counts /tmp/lingsante_counts.txt --reuse-dir <旧ディレクトリ>` でホット帯をさらに高精度化できます)*
+
+### ステップ 3：ターンキーランチャで起動
+- **1× DGX Spark (128 GB UMA, Swap=0 B)**:
+  ```bash
+  SERVER_BIN=./build-ktr4-gb10/bin/llama-server \
+  MODEL_GGUF=/path/to/LingSante-3.1-flash-spine-q8_0.gguf \
+  TRELLIS_DIR=/path/to/lingsante_ktr3_82g \
+  EXACT_PACK_DIR=/path/to/lingsante-pack \
+  ./scripts/run_server_ktr4_lingsante_dgx_spark.sh
+  ```
+- **マルチ GPU (4× V100 32GB ＋ 2× RTX 3090 24GB)**:
+  ```bash
+  CUDA_VISIBLE_DEVICES=6,7,0,1,2,3 \
+  SERVER_BIN=./build-ktr4-v100-3090/bin/llama-server \
+  MODEL_GGUF=/path/to/LingSante-3.1-flash-spine-q8_0.gguf \
+  TRELLIS_DIR=/path/to/lingsante_ktr3_106g \
+  EXACT_PACK_DIR=/path/to/lingsante-pack \
+  ./scripts/run_server_ktr4_lingsante_v100_3090.sh
+  ```
+  *(※ 先頭 GPU に RTX 3090 24GB を置くことで MLA / KDA / Dense Spine が高速化されます。24 GB VRAM 保護のため `LLAMA_KTR4_RS_SEQ=2` [756 MiB] が既定になっています)*
+
+---
+
+## 6. どのモードを選べばいい？（4つの使い分け）
 
 フル構成（`:18430`）では、チャット画面のモデル選択から 4 つのモードをいつでも切り替えられます。
 
@@ -190,7 +252,7 @@ curl -s http://127.0.0.1:18430/health
 
 ---
 
-## 6. うまくいかないときの Q&A
+## 7. うまくいかないときの Q&A
 
 - **Q1. ダウンロードが途中で止まってしまいました。最初からやり直しですか？**
   - いいえ！同じ `huggingface-cli download ...` のコマンドをもう一度そのまま実行すれば、**途中から自動で再開**します。

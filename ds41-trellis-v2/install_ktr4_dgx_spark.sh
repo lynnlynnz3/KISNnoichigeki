@@ -24,16 +24,18 @@ BUILD_DIR="${BUILD_DIR:-${PKG_ROOT}/build-ktr4-gb10}"
 LLAMA_SRC=""
 JOBS="$(nproc 2>/dev/null || echo 8)"
 SKIP_VENV=0
+SKIP_GPU_GATE1=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --llama-src) LLAMA_SRC="$2"; shift 2 ;;
-    --venv)      VENV_DIR="$2"; shift 2 ;;
-    --build-dir) BUILD_DIR="$2"; shift 2 ;;
-    --skip-venv) SKIP_VENV=1; shift ;;
-    -j)          JOBS="$2"; shift 2 ;;
+    --llama-src)      LLAMA_SRC="$2"; shift 2 ;;
+    --venv)           VENV_DIR="$2"; shift 2 ;;
+    --build-dir)      BUILD_DIR="$2"; shift 2 ;;
+    --skip-venv)      SKIP_VENV=1; shift ;;
+    --skip-gpu-gate1) SKIP_GPU_GATE1=1; shift ;;
+    -j)               JOBS="$2"; shift 2 ;;
     -h|--help)
-      echo "Usage: $0 [--llama-src /path/to/llama-src] [--venv DIR] [--build-dir DIR] [--skip-venv] [-j N]"
+      echo "Usage: $0 [--llama-src /path/to/llama-src] [--venv DIR] [--build-dir DIR] [--skip-venv] [--skip-gpu-gate1] [-j N]"
       exit 0 ;;
     *) echo "[ERROR] Unknown argument: $1" >&2; exit 1 ;;
   esac
@@ -44,13 +46,25 @@ echo " KISN KTR4 (ECC-KTR4) Installer — DeepSeek-V4.1-Flash-1214 (552B)"
 echo " Target: 1x NVIDIA DGX Spark (128 GB UMA, GB10 sm_121a, Local NVMe)"
 echo "============================================================================"
 
-NVCC_BIN=""
-for cand in /usr/local/cuda-13.2/bin/nvcc /usr/local/cuda-13.1/bin/nvcc /usr/local/cuda-13.0/bin/nvcc "$(command -v nvcc || true)"; do
-  if [[ -n "${cand}" && -x "${cand}" ]]; then
-    NVCC_BIN="${cand}"
-    break
+NVCC_BIN="${NVCC_BIN:-}"
+if [[ -z "${NVCC_BIN}" ]]; then
+  DRV_CUDA=""
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    DRV_CUDA="$(nvidia-smi 2>/dev/null | sed -n 's/.*CUDA Version: *\([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
   fi
-done
+  for cand in \
+    ${DRV_CUDA:+"/usr/local/cuda-${DRV_CUDA}/bin/nvcc"} \
+    /usr/local/cuda/bin/nvcc \
+    "$(command -v nvcc || true)" \
+    /usr/local/cuda-13.0/bin/nvcc \
+    /usr/local/cuda-13.1/bin/nvcc \
+    /usr/local/cuda-13.2/bin/nvcc; do
+    if [[ -n "${cand}" && -x "${cand}" ]]; then
+      NVCC_BIN="${cand}"
+      break
+    fi
+  done
+fi
 if [[ -z "${NVCC_BIN}" ]]; then
   echo "[ERROR] nvcc not found. Install CUDA Toolkit 13.x for sm_121a." >&2
   exit 1
@@ -105,10 +119,14 @@ echo "[BUILD] Compiling Bus-Priority Gate-1 GPU test (-arch=sm_121a)..."
   "${PKG_ROOT}/cuda/test_bus_prio_gate1.cu" \
   -o "${BUILD_DIR}/test_bus_prio_gate1"
 
-echo "[GATE-1] Running GB10 GPU verifiers..."
-"${BUILD_DIR}/test_ktr3_gate1"
-"${BUILD_DIR}/test_ktr3_grouped_gate1"
-"${BUILD_DIR}/test_bus_prio_gate1"
+if [[ "${SKIP_GPU_GATE1}" -eq 0 ]]; then
+  echo "[GATE-1] Running GB10 GPU verifiers..."
+  "${BUILD_DIR}/test_ktr3_gate1"
+  "${BUILD_DIR}/test_ktr3_grouped_gate1"
+  "${BUILD_DIR}/test_bus_prio_gate1"
+else
+  echo "[GATE-1] Skipped live GPU Gate-1 execution (--skip-gpu-gate1); all GPU Gate-1 binaries compiled cleanly."
+fi
 
 if [[ -n "${LLAMA_SRC}" ]]; then
   echo "[PATCH] Applying portable KTR4 hooks to ${LLAMA_SRC}..."
