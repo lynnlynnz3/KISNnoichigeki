@@ -16,12 +16,22 @@
 2. **Dual `2× 4TB DGX Spark` (`256 GB` UMA, `200GbE` QSFP, Whisper-Quiet `~90W`)**:
    - Install (both Sparks): [`./install_kimi_ktr4_dgx_spark.sh`](install_kimi_ktr4_dgx_spark.sh) (builds all 5 native libs + `kimi_v7_rdma_server` + generates `kimi_ktr4_server.py` + `10/10` KTR4 & `12/12` Automaton Gate-1).
    - Launch: [`./run_kimi_ktr4_dual_dgx_spark.sh`](run_kimi_ktr4_dual_dgx_spark.sh) (`ROLE=backing` on Spark #2 + `ROLE=compute` on Spark #1).
-3. **`V100×N + RTX 3090×N` Standalone Multi-GPU PC (`176 GiB` VRAM + Host DRAM + Local NVMe RAID — Zero `100GbE` Required)**:
+3. **`V100×N + RTX 3090×N` Standalone Multi-GPU PC (`144–176 GiB` VRAM + Host DRAM + Local NVMe RAID — Zero `100GbE` Required)**:
    - Install (verified on real CUDA 12.4 `sm_70;sm_86` silicon — all 5 libs + `10/10` KTR4 + `12/12` Automaton PASS): [`./install_kimi_ktr4_4xv100_32g_2x3090.sh`](install_kimi_ktr4_4xv100_32g_2x3090.sh)
-   - Launch **`8× V100 16GB + 2× RTX 3090 24GB`** (`7.2 TB/s` HBM2 + `1.87 TB/s` GDDR6X): [`./run_kimi_ktr4_8xv100_16g_2x3090.sh`](run_kimi_ktr4_8xv100_16g_2x3090.sh) (`2× 3090` Spine + `8× V100 16GB` `~13,000` SQ2 LRU + `128 GB` DRAM Tier-2 + local NVMe RAID).
+   - Launch **`6× V100 16GB + 2× RTX 3090 24GB` (`144 GiB` VRAM — Verified Live on Real Silicon)**: [`./run_kimi_ktr4_6xv100_16g_2x3090.sh`](run_kimi_ktr4_6xv100_16g_2x3090.sh) (`93/93` `balanced` Spine across `2×3090 + 1×V100`, `9,636` VRAM + `6,000` DRAM = `15,636` SQ2 experts, `PREFILL_MAX_COLD=0`, `KTR4_VERIFY_MAX_COLD=0`).
+   - Launch **`8× V100 16GB + 2× RTX 3090 24GB`** (`7.2 TB/s` HBM2 + `1.87 TB/s` GDDR6X): [`./run_kimi_ktr4_8xv100_16g_2x3090.sh`](run_kimi_ktr4_8xv100_16g_2x3090.sh) (`~13,000` SQ2 LRU + `128 GB` DRAM Tier-2 + local NVMe RAID).
    - Launch **`4× V100 32GB + 2× RTX 3090 24GB`**: [`./run_kimi_ktr4_4xv100_32g_2x3090.sh`](run_kimi_ktr4_4xv100_32g_2x3090.sh) (`MOE_DRAM_SQ2_SLOTS=20000/48000/70000` scales up to 100% Zero-SSD SQ2 on 768 GB–1 TB DRAM servers).
 
-> *Status Note*: Turnkey install & launch scripts for the standalone multi-GPU PC and `2× 4TB DGX Spark` targets are provided and syntax-verified (`bash -n`), and [`src/kimi_ktr4_automaton_ecc.py`](src/kimi_ktr4_automaton_ecc.py) passes **10/10** Gate-1 CPU invariants (including strict `rounds_with_top1_change` vs `token_top1_disagreements` separation). End-to-end Kimi `KTR4` (`k16` and `k16 + SQ4 Fine`) benchmarks on the standalone multi-GPU PC and Dual Spark configurations are scheduled next; earlier `1× GB10 + RDMA` experimental smoke JSONs remain preserved untouched in `results/` for auditability.
+#### Verified Live Standalone Multi-GPU `KTR4` Measurement (`6× V100 16GB + 2× RTX 3090`, `144 GiB` VRAM, Local NVMe RAID, Zero `100GbE`)
+
+Measured live in a multi-node Japanese conversation pairing **`Kimi-K3.1-Pro (2.78T)` `KTR4` on Orchestra (`6× V100 16GB + 2× RTX 3090`)** with **`DeepSeek-V4.1-Flash (552B)` `KTR4 v3.2` on `1× DGX Spark`** via [`../scripts/kimi_ds41_oyako_chat.py`](../scripts/kimi_ds41_oyako_chat.py):
+
+| Configuration (`6× V100 16GB + 2× 3090`, Zero `100GbE`) | Spine Residency | SQ2 Residency & Hit | Prefill (Cold / Prefix-Cached) | Decode / E2E (`90 tok` Multi-Turn) | `KTR4` Verify Latency & Counters | Raw Auditable Logs |
+|---|---|---|---:|---:|---|---|
+| Before tuning (`option_a` 4-GPU Spine, `PREFILL_MAX_COLD=24`, `T=0.7`) | `93/93` (`option_a`, 4 GPUs) | `6,084` VRAM + `6,000` DRAM (`75.5%` cum, `54,731` SSD misses) | `139.8s` / `~300s` (prefix miss) | `1.82 tok/s` decode / `0.48 tok/s` E2E (`189.3s`) | `0` (skipped at `T=0.7`) | — |
+| **Tuned `KTR4` (`balanced` 3-GPU Spine, `PREFILL_MAX_COLD=0`, `VERIFY_MAX_COLD=0`, `T=0.0`)** | **`93/93`** (`balanced`, `69/69` KDA + `24/24` DSA + `92/92` MoE-Spine fused) | **`9,636` VRAM + `6,000` DRAM = `15,636` (`100.0%` hit, 0 SSD reads)** | **`19.2s`** (`400 tok`) / **`6.79s`** (`469/601` reused — **`20×+` faster**) | **`2.15 tok/s` decode / `1.85 tok/s` E2E** (`48.6s`, Turn 3 original Japanese) | **`340.3 ms/verify`** (**`6.2×` faster** than GB10 `2,121 ms`), `8/46 (17.4%)` rounds (`7/8 = 87.5%` rounds changed, `9/28 = 32.1%` token disagreements) | [`orchestra_8gpu_kimi_ktr4_live_chat.json`](results/orchestra_8gpu_kimi_ktr4_live_chat.json) · [`orchestra_8gpu_kimi_ktr4_health.json`](results/orchestra_8gpu_kimi_ktr4_health.json) |
+
+> *Honest Disclosure*: In Turn 1 of `orchestra_8gpu_kimi_ktr4_live_chat.json`, `prompt_lookup` echoed the conversational prompt template (`10.54 tok/s`, `tau=9.71`, `25.7s` wall); we report Turn 3 (`2.15 tok/s` decode / `1.85 tok/s` E2E, `6.79s` prefill, `48.6s` wall) as the honest original-generation multi-turn metric and fixed the Turn 1 prompt wording in `scripts/kimi_ds41_oyako_chat.py` to prevent prompt-echo. Full `k16 + SQ4 Fine` quality benchmarks on standalone multi-GPU and Dual Spark configurations remain next; earlier `1× GB10 + RDMA` experimental smoke JSONs remain preserved untouched in `results/` for auditability.
 
 ---
 

@@ -38,12 +38,15 @@ export PYTHONPATH="${BUILD_DIR}:${SRC_DIR}:${PYTHONPATH:-}"
 HOST="${HOST:-127.0.0.1}"
 PORT="${PORT:-18450}"
 SPINE_GPU_INDICES="${SPINE_GPU_INDICES:-0,1}"
+MOE_GPU_IDX="${MOE_GPU_IDX:-2}"
 MOE_GPU_INDICES="${MOE_GPU_INDICES:-2,3,4,5}"
 MOE_GPU_WEIGHTS="${MOE_GPU_WEIGHTS:-1,1,1,1}"
 DSPARK_GPU_IDX="${DSPARK_GPU_IDX:-0}"
-SPINE_QUANT_PROFILE="${SPINE_QUANT_PROFILE:-option_a}"     # sm_70/sm_86 安全既定: INT8-g128 中心 (Blackwell 専用命令不使用)
-SPINE_MIN_FREE_MIB="${SPINE_MIN_FREE_MIB:-1536}"
-MOE_MIN_FREE_MIB="${MOE_MIN_FREE_MIB:-2048}"
+# balanced (41.66 GiB, pure sm_70/sm_86 WMMA+LUT) pins 93/93 layers cleanly;
+# set option_a (~62 GiB, full 8-bit MXFP8/INT8) when allocating >= 4 Spine GPUs.
+SPINE_QUANT_PROFILE="${SPINE_QUANT_PROFILE:-balanced}"
+SPINE_MIN_FREE_MIB="${SPINE_MIN_FREE_MIB:-512}"
+MOE_MIN_FREE_MIB="${MOE_MIN_FREE_MIB:-768}"
 # Host DRAM SQ2 第2キャッシュ (0=OFF / 256GB DRAM: 20000 / 512GB DRAM: 48000 / 768GB-1TB DRAM: 70000 で全 2.78T SQ2 Zero-SSD!)
 MOE_DRAM_SQ2_SLOTS="${MOE_DRAM_SQ2_SLOTS:-0}"
 # 4x V100 32GB (128 GiB HBM2) の大容量を活かして 1 層あたり 128 体 (~11,776 体) をプリウォーム可能
@@ -54,13 +57,14 @@ ENABLE_HIPPOCAMPUS="${ENABLE_HIPPOCAMPUS:-0}"
 
 # ---- KTR4 オートマトン埋め込み HARQ パラメータ (環境変数＋実行中 update_policy() で可変) ----
 ENABLE_KTR4="${ENABLE_KTR4:-1}"
-KTR4_MARGIN_HARD_PROSE="${KTR4_MARGIN_HARD_PROSE:-0.35}"
-KTR4_MARGIN_HARD_STRICT="${KTR4_MARGIN_HARD_STRICT:-0.70}"
-KTR4_MARGIN_SOFT="${KTR4_MARGIN_SOFT:-0.75}"
-KTR4_EXPOSURE_THRESH="${KTR4_EXPOSURE_THRESH:-0.42}"
+KTR4_MARGIN_HARD_PROSE="${KTR4_MARGIN_HARD_PROSE:-0.15}"
+KTR4_MARGIN_HARD_STRICT="${KTR4_MARGIN_HARD_STRICT:-0.60}"
+KTR4_MARGIN_SOFT="${KTR4_MARGIN_SOFT:-0.45}"
+KTR4_EXPOSURE_THRESH="${KTR4_EXPOSURE_THRESH:-0.48}"
 KTR4_VERIFY_ACTIVE_K="${KTR4_VERIFY_ACTIVE_K:-16}"
 KTR4_VERIFY_FINE_M="${KTR4_VERIFY_FINE_M:-0}"       # 256/512 にすると SQ4 Fine 残差検証まで有効化
-KTR4_VERIFY_MAX_COLD="${KTR4_VERIFY_MAX_COLD:-4}"
+# 0 = VRAM/DRAM 常駐エキスパートのみで Zero-SSD 高速再検証 (~340 ms/回); 4 にすると SSD コールド読込も許可
+KTR4_VERIFY_MAX_COLD="${KTR4_VERIFY_MAX_COLD:-0}"
 MOE_LRU_FINE_NEURONS="${MOE_LRU_FINE_NEURONS:-0}"   # KTR4_VERIFY_FINE_M > 0 時は 262144 等を指定
 
 if [[ ! -f "${SERVER_PY}" ]]; then
@@ -111,7 +115,7 @@ exec python3 -u "${SERVER_PY}" \
   --tp8-c-loop-lib "${BUILD_DIR}/libkimi_v7_tp8_loop.so" \
   --spine-gpu-idx 0 \
   --spine-gpu-indices "${SPINE_GPU_INDICES}" \
-  --moe-gpu-idx 2 \
+  --moe-gpu-idx "${MOE_GPU_IDX}" \
   --moe-gpu-indices "${MOE_GPU_INDICES}" \
   --moe-gpu-weights "${MOE_GPU_WEIGHTS}" \
   --dspark-gpu-idx "${DSPARK_GPU_IDX}" \
@@ -131,7 +135,7 @@ exec python3 -u "${SERVER_PY}" \
   --nozo-cold-anchor-only \
   --nozo-cold-score-margin "${NOZO_COLD_MARGIN:-0.65}" \
   --prefill-cold-cap \
-  --prefill-max-cold-experts "${PREFILL_MAX_COLD:-24}" \
+  --prefill-max-cold-experts "${PREFILL_MAX_COLD:-0}" \
   --topic-decay-shift "${TOPIC_DECAY_SHIFT:-0}" \
   --repetition-penalty "${REPETITION_PENALTY:-1.0}" \
   --adaptive-tree \
