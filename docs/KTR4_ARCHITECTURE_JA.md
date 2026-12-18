@@ -36,6 +36,8 @@
 
 ![KISNnoichigeki KTR4 全体図](kisnnoichigeki_ktr4_overview_ja.jpg)
 
+![KISNnoichigeki C++ 直積オートマトン内部構造図](kisnnoichigeki_product_automaton_ja.jpg)
+
 ### 3-1. トークン単位の判定と外科的再検証フロー
 
 ```mermaid
@@ -208,7 +210,7 @@ flowchart LR
 | [`src/kimi_v7_fast_engine.cu`](../kimi-k31-pro-gb10/src/kimi_v7_fast_engine.cu) | 93 層 Spine CUDA エンジン（NVFP4 / INT8 / MXFP8 / BF16 / FP32、KDA/DSA 状態、GPU GQA、`KIMI_V7_SPINE_FAST_GEMV=1`） | `python3 src/test_kimi_v7_spine_fast_gemv_gate1.py --so build-ktr4-v100-3090/libkimi_v7_fast_engine.so --gpu 0`（**34/34 PASS**, `cos=1.00000000`, `det=0`） |
 | [`src/kimi_v7_moe_runtime.cu`](../kimi-k31-pro-gb10/src/kimi_v7_moe_runtime.cu) | 異種マルチ GPU EP MoE ランタイム（SQ2 / `V8MB` 4-bit 混載 / 選択的 Full-SQ4 / DeepSeek 式 `lowbit` フィルタ / Host DRAM キャッシュ） | `python3 src/test_kimi_v7_ktr4_full_sq4_overlay_gate1.py --moe-lib build-ktr4-v100-3090/libkimi_v7_moe.so --gpus 0,1,3,4,5,6,7` |
 | [`src/kimi_v7_automaton_drafter.cpp`](../kimi-k31-pro-gb10/src/kimi_v7_automaton_drafter.cpp) | `< 10 µs` C++ 直積オートマトン（UTF-8 DFA・Anti-Echo 12-tok + UTF-8 途中保護・Cycle-Breaker・Syntax-PDA） | `KIMI_AUTOMATON_LIB=build-ktr4-v100-3090/libkimi_v7_automaton_drafter.so python3 src/test_kimi_v7_automaton_drafter_cpu.py`（**13/13 PASS**） |
-| [`src/kimi_ktr4_automaton_ecc.py`](../kimi-k31-pro-gb10/src/kimi_ktr4_automaton_ecc.py) | Kimi 用 KTR4 Margin-Lock 制御（ラウンド/トークン分離集計・2-gram 記憶・`strict_token_ids` 数字保護） | `python3 src/test_kimi_ktr4_automaton_ecc.py`（**11/11 PASS**） |
+| [`src/kimi_ktr4_automaton_ecc.py`](../kimi-k31-pro-gb10/src/kimi_ktr4_automaton_ecc.py) | Kimi 用 KTR4 Margin-Lock 制御（ラウンド/トークン分離集計・2-gram 記憶・`strict_token_ids` 数字保護） | `python3 src/test_kimi_ktr4_automaton_ecc.py`（**12/12 PASS**） |
 | [`src/patch_kimi_ktr4_server.py`](../kimi-k31-pro-gb10/src/patch_kimi_ktr4_server.py) | 隔離 KTR4 サーバ生成器（`T=1` 外科的 Full-SQ4 検証・動的 Direct-AR・`/health` テレメトリ組込み） | `python3 src/patch_kimi_ktr4_server.py --src src/kimi_v7_server.py --dst build-ktr4-v100-3090/kimi_ktr4_server.py` |
 
 ---
