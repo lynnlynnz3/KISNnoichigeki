@@ -299,13 +299,13 @@ def _start_wait_spinner(
 
 
 def _stop_wait_spinner(stop_event: threading.Event, thread: threading.Thread | None) -> None:
-    """スピナーを停止し、現在行をきれいに消去して本文ストリーミングへ引き継ぐ。"""
-    if not stop_event.is_set():
-        stop_event.set()
-    if thread is not None:
-        thread.join(timeout=1.0)
-        sys.stdout.write("\r\033[K")
-        sys.stdout.flush()
+    """スピナーを 1 回だけ停止し、現在行をきれいに消去して本文ストリーミングへ引き継ぐ（冪等）。"""
+    if thread is None or stop_event.is_set():
+        return
+    stop_event.set()
+    thread.join(timeout=1.0)
+    sys.stdout.write("\r\033[K")
+    sys.stdout.flush()
 
 
 def call_speaker_streaming(
@@ -392,6 +392,7 @@ def call_speaker_streaming(
                 reasoning_parts.append(r_delta)
                 if show_thinking:
                     _stop_wait_spinner(spinner_stop, spinner_th)
+                    spinner_th = None
                     if not printed_think_header:
                         sys.stdout.write(_colorize("  [思考] ", kAnsiDim, use_color))
                         printed_think_header = True
@@ -401,6 +402,7 @@ def call_speaker_streaming(
             c_delta = str(delta.get("content") or "")
             if c_delta:
                 _stop_wait_spinner(spinner_stop, spinner_th)
+                spinner_th = None
                 content_parts.append(c_delta)
                 if show_thinking and printed_think_header and not printed_content_started:
                     sys.stdout.write("\n  ")
