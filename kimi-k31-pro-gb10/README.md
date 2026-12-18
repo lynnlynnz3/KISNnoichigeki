@@ -1,6 +1,6 @@
 # kimi-k31-pro-gb10 (`KTR4` / `V8MB` / `V7`) — Kimi-K3.1-Pro (2.78T)
 
-← [Repository Home](../README.md) · 🇯🇵 [日本語ガイド](../README_JA.md) · [V100+3090 PC 導入ガイド](../docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) · [仕組み＆図解 (`KTR4_ARCHITECTURE_JA.md`)](../docs/KTR4_ARCHITECTURE_JA.md) · [圧縮スライド (`.pptx`)](../docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md)
+← [Repository Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive (EN)](../docs/HOW_IT_FITS_AND_RUNS_EN.md) · 🇯🇵 [日本語ガイド](../README_JA.md) · [仕組み完全図解 (JA)](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · [V100+3090 PC 導入ガイド](../docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md)
 
 MIT-licensed CUDA engines, C++ `< 10 µs` Product Automaton, `KISNV8MB` 4-bit Top-1,024 hybrid expert overlay, and turnkey multi-GPU / Dual-Spark launchers for running **`Kimi-K3.1-Pro` (2.78T parameters, `93` layers · `92` MoE layers × `896` experts)** on a **standalone `V100×N + RTX 3090×N` PC (`144–176 GiB` VRAM, local NVMe RAID, zero `100GbE`)** or **Dual `2× 4TB DGX Spark` (`200GbE`)**.
 
@@ -22,9 +22,9 @@ All 3 operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident acro
 
 ## 2. Core Engineering Building Blocks (All Gate-1 Verified)
 
-![KISNnoichigeki C++ Product Automaton Architecture](../docs/kisnnoichigeki_product_automaton_ja.jpg)
+![How KISNnoichigeki Fits & Runs 2.78T & 552B in 128-144 GiB](../docs/kisnnoichigeki_how_it_fits_en.jpg)
 
-![ECC-KTR4 Type-II HARQ Dynamic Error Correction](../docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
+![ECC-KTR4 Type-II HARQ Dynamic Error Correction](../docs/kisnnoichigeki_ecc_ktr4_harq_en.jpg)
 
 1. **`KISNV8MB` Candidate-D Hybrid Expert Format (`0 B` extra VRAM)**: Replaces uniform 2-bit SQ2 inside the exact same `8.865 MiB` slot (`9,293,056 <= 9,295,872 B`) with **1,024 4-bit Nested Lloyd-Max + 1,136 2-bit + 912 0-bit pruned** neurons calibrated by activation importance (`6,624` hot experts across 92 layers).
 2. **Spine `T=1` `Fast-GEMV` (`KIMI_V7_SPINE_FAST_GEMV=1`)**: Eliminates the `77.7%` Spine bottleneck (`91.67 / 118.02 ms` at `T=1, K=16`) via 2-row/warp coalesced `float4` activation sharing + 128B coalesced NVFP4 (`1.44–1.48×`), 256B coalesced MXFP8 (`1.59–1.70×`), and deterministic Split-K (`34/34` Gate-1 PASS on `RTX 3090` + `V100`, `cos = 1.00000000`, `bit_diffs = 0`).

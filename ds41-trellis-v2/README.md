@@ -1,6 +1,6 @@
 # ds41-trellis-v2 (`KTR4` / `KTR3`) — DeepSeek-V4.1-Flash (552B)
 
-← [Repository Home](../README.md) · 🇯🇵 [日本語ガイド](../README_JA.md) · [仕組み＆図解 (`KTR4_ARCHITECTURE_JA.md`)](../docs/KTR4_ARCHITECTURE_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README.md)
+← [Repository Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive (EN)](../docs/HOW_IT_FITS_AND_RUNS_EN.md) · 🇯🇵 [日本語ガイド](../README_JA.md) · [仕組み完全図解 (JA)](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README.md)
 
 MIT-licensed CUDA kernels, `llama.cpp` runtime integrations, deterministic encoders, turnkey installers, and auditable benchmark logs for **`DeepSeek-V4.1-Flash-1214`** (`552B` total, `40` MoE layers × `384` routed experts, `top_k = 6` + `1` shared expert) running at ~1.5–2.2 effective bits with zero SSD reads on the fast path — plus opt-in **`KTR4` (`ECC-KTR4`: Selective Exact 4-Bit MXFP4 Re-Verification)** via Type-II HARQ Margin-Lock.
 
@@ -23,7 +23,7 @@ MIT-licensed CUDA kernels, `llama.cpp` runtime integrations, deterministic encod
 
 ## 2. How `KTR4` (`ECC-KTR4`) & `KTR3` Work
 
-![ECC-KTR4 Type-II HARQ Dynamic Error Correction](../docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
+![ECC-KTR4 Type-II HARQ Dynamic Error Correction](../docs/kisnnoichigeki_ecc_ktr4_harq_en.jpg)
 
 1. **`KTR3` Fast Path (`97.44 GiB` UMA / `106.97 GiB` EP, `0.000 GB` MoE SSD)**: Stores all `384/384` routed experts and `9/9` neuron blocks per expert (zero neuron pruning) in unified `v=2` Bitshift Trellis (`L=10`, `G=256`, Warp-SOA) with mixed per-block bit widths from `1.00b` to `3.00b`.
 2. **Type-II HARQ Margin-Lock (`< 1%` non-I/O overhead, `LLAMA_KTR4_ECC=1`)**: A `< 0.5 µs` 1-warp GPU kernel tracks scale-invariant router-weighted low-bit exposure `E_low(t)`. Only uncertain tokens (low `Top-1 vs Top-2` logit margin, 2-gram flip memory with empirical self-demotion, or independent `dspark_high_conf_disagree`) trigger a 1-token KV rollback and surgical **Official 4-bit MXFP4** re-verification (`4.5 MiB` `O_DIRECT + io_uring` at `5.4–6.6 GB/s`, `T=1` `72×` reduced-atomic kernel).

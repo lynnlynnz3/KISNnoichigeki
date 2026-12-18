@@ -1,6 +1,6 @@
 # KISNnoichigeki
 
-🇯🇵 **[日本語ガイド (README_JA.md)](README_JA.md)** · **[Architecture & Code Deep-Dive (JA)](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 Standalone Kimi 2.78T Guide (JA)](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek-V4.1 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi-K3.1-Pro 2.78T)](kimi-k31-pro-gb10/README.md)
+📘 **[How 2.78T & 552B Fit & Run Fast + ECC Accuracy Guide (EN)](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 🇯🇵 **[日本語ガイド (README_JA.md)](README_JA.md)** · **[仕組み完全図解 (JA)](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **[Architecture & Code Deep-Dive (JA)](docs/KTR4_ARCHITECTURE_JA.md)** · [`ds41-trellis-v2` (DeepSeek-V4.1 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi-K3.1-Pro 2.78T)](kimi-k31-pro-gb10/README.md)
 
 Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `< 10 µs` Product-Automaton controllers, and turnkey kits for running frontier sparse MoE models (**`DeepSeek-V4.1-Flash-1214` 552B** & **`Kimi-K3.1-Pro` 2.78T**) on **single workstations (`1–2× DGX Spark`) or standalone multi-GPU PCs (`V100 + RTX 3090`, zero `100GbE`)** via **`KTR4` (`ECC-KTR4` — Adaptive Mixed-Precision MoE with Selective 4-Bit HARQ Re-Verification)**.
 
@@ -31,11 +31,13 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
 
 ---
 
-## 2. How `KTR4` Works (3 Pillars + Visual Diagrams)
+## 2. How 2.78T & 552B Fit in 128–144 GiB & Recover Accuracy (`ECC-KTR4`)
 
-![ECC-KTR4 Type-II HARQ Dynamic Error Correction](docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
+> **Full Visual Technical Deep-Dive**: Read **[How KISNnoichigeki Fits & Runs 552B–2.78T + ECC-KTR4 Accuracy Recovery (EN)](docs/HOW_IT_FITS_AND_RUNS_EN.md)** ([日本語版はこちら](docs/HOW_IT_FITS_AND_RUNS_JA.md)) for step-by-step memory math, Neuron Functions (`KTR3`/`V8MB`), the `< 10 µs` Product Automaton, `ECC-KTR4` Type-II HARQ, and Heterogeneous Parallelism (`EP × Spine`).
 
-![KISNnoichigeki C++ Product Automaton Architecture](docs/kisnnoichigeki_product_automaton_ja.jpg)
+![How KISNnoichigeki Fits & Runs 2.78T & 552B in 128-144 GiB](docs/kisnnoichigeki_how_it_fits_en.jpg)
+
+![ECC-KTR4 Type-II HARQ Dynamic Error Correction](docs/kisnnoichigeki_ecc_ktr4_harq_en.jpg)
 
 1. **Ultra-Low-Bit Resident Fast Path (`~92–95%` of tokens, zero extra I/O)**:
    - **DS41 (552B)**: `KTR3` (`97.44 GiB` UMA / `106.97 GiB` EP) keeps all `384/384` routed experts resident using mixed `1.0–3.0b` Warp-SOA Trellis (`0.000 GB` MoE SSD reads).
@@ -83,7 +85,8 @@ CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 ./run_kimi_ktr4_6xv100_16g_2x3090.sh
 
 - **[`ds41-trellis-v2/`](ds41-trellis-v2/README.md)** — `DeepSeek-V4.1-Flash-1214` (552B) `KTR4` / `KTR3` / `KTR2` kernels, runtime, encoders, installers, and raw benchmark logs *(standalone mirror: [`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2))*.
 - **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)** — `Kimi-K3.1-Pro` (2.78T) `KTR4` / `V8MB` / `V7` Spine & MoE CUDA engines, C++ Product Automaton, launchers, and audited 33Q/4T logs.
-- **[`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md)** & **[`docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx`](docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx)** — Japanese visual architecture guide & 12-slide PowerPoint deck.
+- **[`docs/HOW_IT_FITS_AND_RUNS_EN.md`](docs/HOW_IT_FITS_AND_RUNS_EN.md)** & **[`docs/HOW_IT_FITS_AND_RUNS_JA.md`](docs/HOW_IT_FITS_AND_RUNS_JA.md)** — Bilingual visual technical deep-dive: why 2.78T & 552B fit & run fast (Neuron Functions, `< 10 µs` Product Automaton, Heterogeneous EP × Spine Parallelism) and how `ECC-KTR4` HARQ recovers accuracy.
+- **[`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md)** & **[`docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx`](docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx)** — Japanese source-code walkthrough & 12-slide PowerPoint deck.
 - **[`scripts/kimi_ds41_oyako_chat.py`](scripts/kimi_ds41_oyako_chat.py)** — Multi-node live chat demo pairing `Kimi 2.78T` ↔ `DeepSeek 552B`.
 - **[`docs/V6_SERIES.md`](docs/V6_SERIES.md)** — Lossless Greedy `V6.6.1` certification (`22.86 tok/s`, `100/100`), Apple Silicon Mac Metal (`64 GB+`), and [`LingSante-3.1-flash` 560B clinical guide](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md).
 
