@@ -3178,6 +3178,23 @@ struct KimiV7FastEngine {
     int32_t single_resi_stack_len   = 0;
     int64_t single_loop_state_bytes = 0;
     int64_t single_loop_norm_bytes  = 0;
+
+    // オプトイン DFlash2 / DSpark ドラフタ GPU GQA Attention キャッシュ (遅延確保 -> 未使用時 VRAM 0 B)
+    // 所有権: KimiV7FastEngine が所有し kimi_v7_engine_destroy で全解放。
+    // 同期不変条件: すべての操作は `eng->compute_stream` 上で直列実行し、`kimi_fast_dspark_gqa_attn` 復帰前に
+    // `h_out` への D2H 完了を `cudaStreamSynchronize(eng->compute_stream)` で保証する。
+    float*  d_dspark_k         = nullptr; // [dspark_kv_layers, dspark_kv_cap, dspark_kv_heads, dspark_head_dim]
+    float*  d_dspark_v         = nullptr; // [dspark_kv_layers, dspark_kv_cap, dspark_kv_heads, dspark_head_dim]
+    float*  d_dspark_q         = nullptr; // [dspark_max_blk, dspark_max_q_heads, dspark_head_dim]
+    float*  d_dspark_k_blk     = nullptr; // [dspark_max_blk, dspark_kv_heads, dspark_head_dim]
+    float*  d_dspark_v_blk     = nullptr; // [dspark_max_blk, dspark_kv_heads, dspark_head_dim]
+    float*  d_dspark_out       = nullptr; // [dspark_max_blk, dspark_max_q_heads, dspark_head_dim]
+    int32_t dspark_kv_layers   = 0;
+    int32_t dspark_kv_cap      = 0;
+    int32_t dspark_kv_heads    = 0;
+    int32_t dspark_head_dim    = 0;
+    int32_t dspark_max_blk     = 0;
+    int32_t dspark_max_q_heads = 0;
 };
 
 static bool validate_tree_verify_plan(const KisnTreeVerifyPlan* plan, uint16_t out_masks[kKimiTreeMaxNodes]) {
@@ -4248,6 +4265,12 @@ void kimi_v7_engine_destroy(void* handle) {
     if (eng->ev_single_pre_done)      cudaEventDestroy(eng->ev_single_pre_done);
     if (eng->ev_single_h2d_done)      cudaEventDestroy(eng->ev_single_h2d_done);
     if (eng->single_copy_stream)      cudaStreamDestroy(eng->single_copy_stream);
+    if (eng->d_dspark_k)              cudaFree(eng->d_dspark_k);
+    if (eng->d_dspark_v)              cudaFree(eng->d_dspark_v);
+    if (eng->d_dspark_q)              cudaFree(eng->d_dspark_q);
+    if (eng->d_dspark_k_blk)          cudaFree(eng->d_dspark_k_blk);
+    if (eng->d_dspark_v_blk)          cudaFree(eng->d_dspark_v_blk);
+    if (eng->d_dspark_out)            cudaFree(eng->d_dspark_out);
     delete eng;
 }
 
@@ -8534,6 +8557,11 @@ static int32_t copy_cross_gpu_chunked_bytes(
         cudaDeviceCanAccessPeer(&can_peer, dst->gpu_idx, src->gpu_idx) == cudaSuccess &&
         can_peer != 0) {
         if (cudaSetDevice(dst->gpu_idx) != cudaSuccess) return -4;
+        // 初回のみ NVLink / PCIe P2P アクセスを有効化 (既有効エラーは無視してクリア)
+        const cudaError_t peer_err = cudaDeviceEnablePeerAccess(src->gpu_idx, 0);
+        if (peer_err == cudaErrorPeerAccessAlreadyEnabled) {
+            (void)cudaGetLastError();
+        }
         if (cudaMemcpyPeerAsync(d_dst, dst->gpu_idx, d_src, src->gpu_idx, total_bytes, dst->compute_stream) == cudaSuccess) {
             return 0;
         }
@@ -8680,6 +8708,374 @@ int32_t kimi_fast_single_sync_aux_to(void* src_handle, void* dst_handle) {
                 return -4;
             }
         }
+    }
+    return 0;
+}
+
+// ============================================================================
+// DFlash2 / DSpark ドラフタ専用 GPU オンライン Softmax GQA Attention (オプトイン)
+// 責務 (Responsibility):
+//   - Python/CPU 側 `np.matmul` + `np.exp` (ctx=720 で ~341 ms/round) を GPU 上の
+//     4-warp 協調オンライン Softmax カーネル (< 0.5 ms/round) へ完全置換する。
+// 前提条件:
+//   - `head_dim == kDsparkGqaHeadDim64` (64)、`n_q_heads % n_kv_heads == 0`。
+//   - 各スレッドが 2 次元 (`lane`, `lane + 32`) のみをレジスタ保持し、4 ワープでキー方向を並列走査する。
+// ============================================================================
+constexpr int32_t kDsparkGqaHeadDim64       = 64;
+constexpr int32_t kDsparkGqaWarpsPerBlock   = 4;
+constexpr int32_t kDsparkGqaThreadsPerBlock = kDsparkGqaWarpsPerBlock * 32; // 128
+constexpr int32_t kDsparkGqaMaxLayers       = 16;
+constexpr int32_t kDsparkGqaMaxBlockTokens  = 64;
+constexpr int32_t kDsparkGqaMaxQHeads       = 128;
+constexpr int32_t kDsparkGqaMaxKvHeads      = 64;
+constexpr float   kDsparkGqaNegInfSentinel  = -1.0e30f;
+
+__global__ void kimi_dspark_gqa_attn_f32_kernel(
+    const float* __restrict__ q_blk,       // [n_blk, n_q_heads, 64]
+    const float* __restrict__ k_cache_l,   // [kv_cap, n_kv_heads, 64]
+    const float* __restrict__ v_cache_l,   // [kv_cap, n_kv_heads, 64]
+    const float* __restrict__ k_blk,       // [n_blk, n_kv_heads, 64]
+    const float* __restrict__ v_blk,       // [n_blk, n_kv_heads, 64]
+    float* __restrict__ out_blk,           // [n_blk, n_q_heads, 64]
+    int32_t kv_start,
+    int32_t n_ctx,
+    int32_t n_blk,
+    int32_t n_q_heads,
+    int32_t n_kv_heads,
+    int32_t gqa_ratio,
+    float   kq_scale,
+    int32_t causal_in_block) {
+    const int32_t b = static_cast<int32_t>(blockIdx.x);
+    const int32_t qh = static_cast<int32_t>(blockIdx.y);
+    if (b >= n_blk || qh >= n_q_heads) return;
+
+    const int32_t kvh = qh / gqa_ratio;
+    const int32_t tid = static_cast<int32_t>(threadIdx.x);
+    const int32_t warp_id = tid >> 5;
+    const int32_t lane = tid & 31;
+
+    const float* q_ptr = q_blk + (static_cast<size_t>(b) * n_q_heads + qh) * kDsparkGqaHeadDim64;
+    const float q0 = q_ptr[lane];
+    const float q1 = q_ptr[lane + 32];
+
+    const int32_t seq_total = n_ctx + n_blk;
+    float m_w = kDsparkGqaNegInfSentinel;
+    float l_w = 0.0f;
+    float o0 = 0.0f;
+    float o1 = 0.0f;
+
+    for (int32_t s = warp_id; s < seq_total; s += kDsparkGqaWarpsPerBlock) {
+        const bool is_blk = (s >= n_ctx);
+        if (causal_in_block != 0 && is_blk && (s - n_ctx) > b) {
+            continue;
+        }
+        const float* k_ptr = nullptr;
+        const float* v_ptr = nullptr;
+        if (!is_blk) {
+            const size_t off = (static_cast<size_t>(kv_start + s) * n_kv_heads + kvh) * kDsparkGqaHeadDim64;
+            k_ptr = k_cache_l + off;
+            v_ptr = v_cache_l + off;
+        } else {
+            const size_t off = (static_cast<size_t>(s - n_ctx) * n_kv_heads + kvh) * kDsparkGqaHeadDim64;
+            k_ptr = k_blk + off;
+            v_ptr = v_blk + off;
+        }
+
+        float dot = fmaf(q0, k_ptr[lane], q1 * k_ptr[lane + 32]);
+        #pragma unroll
+        for (int offset = 16; offset > 0; offset >>= 1) {
+            dot += __shfl_xor_sync(0xFFFFFFFFu, dot, offset);
+        }
+        const float score = dot * kq_scale;
+
+        if (l_w <= 0.0f) {
+            m_w = score;
+            l_w = 1.0f;
+            o0 = v_ptr[lane];
+            o1 = v_ptr[lane + 32];
+        } else {
+            const float m_new = fmaxf(m_w, score);
+            const float alpha = expf(m_w - m_new);
+            const float p = expf(score - m_new);
+            o0 = fmaf(o0, alpha, p * v_ptr[lane]);
+            o1 = fmaf(o1, alpha, p * v_ptr[lane + 32]);
+            l_w = fmaf(l_w, alpha, p);
+            m_w = m_new;
+        }
+    }
+
+    __shared__ float s_m[kDsparkGqaWarpsPerBlock];
+    __shared__ float s_l[kDsparkGqaWarpsPerBlock];
+    __shared__ float s_o[kDsparkGqaWarpsPerBlock][kDsparkGqaHeadDim64];
+    if (lane == 0) {
+        s_m[warp_id] = m_w;
+        s_l[warp_id] = l_w;
+    }
+    s_o[warp_id][lane] = o0;
+    s_o[warp_id][lane + 32] = o1;
+    __syncthreads();
+
+    if (warp_id == 0) {
+        float m_all = kDsparkGqaNegInfSentinel;
+        #pragma unroll
+        for (int w = 0; w < kDsparkGqaWarpsPerBlock; ++w) {
+            if (s_l[w] > 0.0f) {
+                m_all = fmaxf(m_all, s_m[w]);
+            }
+        }
+        float l_all = 0.0f;
+        float acc0 = 0.0f;
+        float acc1 = 0.0f;
+        #pragma unroll
+        for (int w = 0; w < kDsparkGqaWarpsPerBlock; ++w) {
+            if (s_l[w] > 0.0f) {
+                const float scale = expf(s_m[w] - m_all);
+                l_all = fmaf(s_l[w], scale, l_all);
+                acc0 = fmaf(s_o[w][lane], scale, acc0);
+                acc1 = fmaf(s_o[w][lane + 32], scale, acc1);
+            }
+        }
+        const float inv_l = (l_all > 0.0f) ? (1.0f / l_all) : 0.0f;
+        float* o_ptr = out_blk + (static_cast<size_t>(b) * n_q_heads + qh) * kDsparkGqaHeadDim64;
+        o_ptr[lane] = acc0 * inv_l;
+        o_ptr[lane + 32] = acc1 * inv_l;
+    }
+}
+
+static int32_t ensure_dspark_kv_gpu_buffers(
+    KimiV7FastEngine* eng,
+    int32_t n_layers,
+    int32_t min_cap,
+    int32_t n_kv_heads,
+    int32_t head_dim) {
+    if (!eng || n_layers <= 0 || n_layers > kDsparkGqaMaxLayers ||
+        min_cap <= 0 || n_kv_heads <= 0 || n_kv_heads > kDsparkGqaMaxKvHeads ||
+        head_dim != kDsparkGqaHeadDim64) {
+        return -1;
+    }
+    if (cudaSetDevice(eng->gpu_idx) != cudaSuccess) return -4;
+
+    const bool shape_changed =
+        (eng->d_dspark_k == nullptr || eng->d_dspark_v == nullptr ||
+         eng->dspark_kv_layers != n_layers ||
+         eng->dspark_kv_heads != n_kv_heads ||
+         eng->dspark_head_dim != head_dim);
+    if (!shape_changed && min_cap <= eng->dspark_kv_cap) {
+        return 0;
+    }
+
+    int32_t new_cap = (eng->dspark_kv_cap > 0 && !shape_changed) ? eng->dspark_kv_cap : 1024;
+    while (new_cap < min_cap) {
+        new_cap *= 2;
+    }
+    const size_t layer_elems_new = static_cast<size_t>(new_cap) * static_cast<size_t>(n_kv_heads) * static_cast<size_t>(head_dim);
+    const size_t total_bytes_new = static_cast<size_t>(n_layers) * layer_elems_new * sizeof(float);
+
+    float* new_k = nullptr;
+    float* new_v = nullptr;
+    if (cudaMalloc(&new_k, total_bytes_new) != cudaSuccess ||
+        cudaMalloc(&new_v, total_bytes_new) != cudaSuccess) {
+        if (new_k) cudaFree(new_k);
+        if (new_v) cudaFree(new_v);
+        return -3;
+    }
+
+    if (!shape_changed && eng->d_dspark_k != nullptr && eng->d_dspark_v != nullptr && eng->dspark_kv_cap > 0) {
+        const size_t layer_elems_old =
+            static_cast<size_t>(eng->dspark_kv_cap) * static_cast<size_t>(n_kv_heads) * static_cast<size_t>(head_dim);
+        const size_t copy_bytes = layer_elems_old * sizeof(float);
+        for (int32_t l = 0; l < n_layers; ++l) {
+            if (cudaMemcpyAsync(new_k + static_cast<size_t>(l) * layer_elems_new,
+                                eng->d_dspark_k + static_cast<size_t>(l) * layer_elems_old,
+                                copy_bytes, cudaMemcpyDeviceToDevice, eng->compute_stream) != cudaSuccess ||
+                cudaMemcpyAsync(new_v + static_cast<size_t>(l) * layer_elems_new,
+                                eng->d_dspark_v + static_cast<size_t>(l) * layer_elems_old,
+                                copy_bytes, cudaMemcpyDeviceToDevice, eng->compute_stream) != cudaSuccess) {
+                cudaFree(new_k);
+                cudaFree(new_v);
+                return -4;
+            }
+        }
+        if (cudaStreamSynchronize(eng->compute_stream) != cudaSuccess) {
+            cudaFree(new_k);
+            cudaFree(new_v);
+            return -4;
+        }
+    }
+
+    if (eng->d_dspark_k) cudaFree(eng->d_dspark_k);
+    if (eng->d_dspark_v) cudaFree(eng->d_dspark_v);
+    eng->d_dspark_k = new_k;
+    eng->d_dspark_v = new_v;
+    eng->dspark_kv_layers = n_layers;
+    eng->dspark_kv_cap = new_cap;
+    eng->dspark_kv_heads = n_kv_heads;
+    eng->dspark_head_dim = head_dim;
+    return 0;
+}
+
+static int32_t ensure_dspark_scratch_gpu_buffers(
+    KimiV7FastEngine* eng,
+    int32_t n_blk,
+    int32_t n_q_heads,
+    int32_t n_kv_heads,
+    int32_t head_dim) {
+    if (n_blk <= 0 || n_blk > kDsparkGqaMaxBlockTokens ||
+        n_q_heads <= 0 || n_q_heads > kDsparkGqaMaxQHeads ||
+        n_kv_heads <= 0 || n_kv_heads > kDsparkGqaMaxKvHeads ||
+        head_dim != kDsparkGqaHeadDim64) {
+        return -1;
+    }
+    if (eng->d_dspark_q != nullptr &&
+        eng->d_dspark_k_blk != nullptr &&
+        eng->d_dspark_v_blk != nullptr &&
+        eng->d_dspark_out != nullptr &&
+        n_blk <= eng->dspark_max_blk &&
+        n_q_heads <= eng->dspark_max_q_heads &&
+        n_kv_heads <= eng->dspark_kv_heads) {
+        return 0;
+    }
+    if (cudaSetDevice(eng->gpu_idx) != cudaSuccess) return -4;
+
+    const int32_t alloc_blk = std::max(n_blk, std::max(eng->dspark_max_blk, 16));
+    const int32_t alloc_qh  = std::max(n_q_heads, eng->dspark_max_q_heads);
+    const size_t q_bytes  = static_cast<size_t>(alloc_blk) * static_cast<size_t>(alloc_qh) * head_dim * sizeof(float);
+    const size_t kv_bytes = static_cast<size_t>(alloc_blk) * static_cast<size_t>(n_kv_heads) * head_dim * sizeof(float);
+
+    float* nq = nullptr;
+    float* nk = nullptr;
+    float* nv = nullptr;
+    float* no = nullptr;
+    if (cudaMalloc(&nq, q_bytes) != cudaSuccess ||
+        cudaMalloc(&nk, kv_bytes) != cudaSuccess ||
+        cudaMalloc(&nv, kv_bytes) != cudaSuccess ||
+        cudaMalloc(&no, q_bytes) != cudaSuccess) {
+        if (nq) cudaFree(nq);
+        if (nk) cudaFree(nk);
+        if (nv) cudaFree(nv);
+        if (no) cudaFree(no);
+        return -3;
+    }
+    if (eng->d_dspark_q)     cudaFree(eng->d_dspark_q);
+    if (eng->d_dspark_k_blk) cudaFree(eng->d_dspark_k_blk);
+    if (eng->d_dspark_v_blk) cudaFree(eng->d_dspark_v_blk);
+    if (eng->d_dspark_out)   cudaFree(eng->d_dspark_out);
+    eng->d_dspark_q = nq;
+    eng->d_dspark_k_blk = nk;
+    eng->d_dspark_v_blk = nv;
+    eng->d_dspark_out = no;
+    eng->dspark_max_blk = alloc_blk;
+    eng->dspark_max_q_heads = alloc_qh;
+    return 0;
+}
+
+int32_t kimi_fast_dspark_kv_write(
+    void* handle,
+    int32_t layer_idx,
+    int32_t pos_slot_start,
+    int32_t n_tok,
+    int32_t n_layers,
+    int32_t min_ctx_cap,
+    int32_t n_kv_heads,
+    int32_t head_dim,
+    const float* h_k,
+    const float* h_v) {
+    if (!handle || !h_k || !h_v || layer_idx < 0 || layer_idx >= n_layers ||
+        pos_slot_start < 0 || n_tok <= 0) {
+        return -1;
+    }
+    auto* eng = static_cast<KimiV7FastEngine*>(handle);
+    const int32_t req_cap = std::max(min_ctx_cap, pos_slot_start + n_tok);
+    const int32_t rc = ensure_dspark_kv_gpu_buffers(eng, n_layers, req_cap, n_kv_heads, head_dim);
+    if (rc != 0) return rc;
+
+    if (cudaSetDevice(eng->gpu_idx) != cudaSuccess) return -4;
+    const size_t layer_stride =
+        static_cast<size_t>(eng->dspark_kv_cap) * static_cast<size_t>(n_kv_heads) * static_cast<size_t>(head_dim);
+    const size_t slot_off =
+        static_cast<size_t>(pos_slot_start) * static_cast<size_t>(n_kv_heads) * static_cast<size_t>(head_dim);
+    const size_t copy_bytes =
+        static_cast<size_t>(n_tok) * static_cast<size_t>(n_kv_heads) * static_cast<size_t>(head_dim) * sizeof(float);
+
+    const size_t dst_off = static_cast<size_t>(layer_idx) * layer_stride + slot_off;
+    if (cudaMemcpyAsync(eng->d_dspark_k + dst_off, h_k, copy_bytes, cudaMemcpyHostToDevice, eng->compute_stream) != cudaSuccess ||
+        cudaMemcpyAsync(eng->d_dspark_v + dst_off, h_v, copy_bytes, cudaMemcpyHostToDevice, eng->compute_stream) != cudaSuccess ||
+        cudaStreamSynchronize(eng->compute_stream) != cudaSuccess) {
+        return -4;
+    }
+    return 0;
+}
+
+int32_t kimi_fast_dspark_gqa_attn(
+    void* handle,
+    int32_t layer_idx,
+    const float* h_q,
+    const float* h_k_blk,
+    const float* h_v_blk,
+    int32_t kv_start,
+    int32_t n_ctx,
+    int32_t n_blk,
+    int32_t n_q_heads,
+    int32_t n_kv_heads,
+    int32_t head_dim,
+    float   kq_scale,
+    int32_t causal_in_block,
+    float* h_out) {
+    if (!handle || !h_q || !h_k_blk || !h_v_blk || !h_out ||
+        layer_idx < 0 || kv_start < 0 || n_ctx < 0 || n_blk <= 0 ||
+        n_q_heads <= 0 || n_kv_heads <= 0 || (n_q_heads % n_kv_heads) != 0 ||
+        head_dim != kDsparkGqaHeadDim64) {
+        return -1;
+    }
+    auto* eng = static_cast<KimiV7FastEngine*>(handle);
+    if (n_ctx > 0) {
+        if (!eng->d_dspark_k || !eng->d_dspark_v ||
+            layer_idx >= eng->dspark_kv_layers ||
+            kv_start + n_ctx > eng->dspark_kv_cap ||
+            n_kv_heads != eng->dspark_kv_heads) {
+            return -5;
+        }
+    }
+    const int32_t s_rc = ensure_dspark_scratch_gpu_buffers(eng, n_blk, n_q_heads, n_kv_heads, head_dim);
+    if (s_rc != 0) return s_rc;
+
+    if (cudaSetDevice(eng->gpu_idx) != cudaSuccess) return -4;
+    const size_t q_bytes  = static_cast<size_t>(n_blk) * static_cast<size_t>(n_q_heads) * head_dim * sizeof(float);
+    const size_t kv_bytes = static_cast<size_t>(n_blk) * static_cast<size_t>(n_kv_heads) * head_dim * sizeof(float);
+    if (cudaMemcpyAsync(eng->d_dspark_q, h_q, q_bytes, cudaMemcpyHostToDevice, eng->compute_stream) != cudaSuccess ||
+        cudaMemcpyAsync(eng->d_dspark_k_blk, h_k_blk, kv_bytes, cudaMemcpyHostToDevice, eng->compute_stream) != cudaSuccess ||
+        cudaMemcpyAsync(eng->d_dspark_v_blk, h_v_blk, kv_bytes, cudaMemcpyHostToDevice, eng->compute_stream) != cudaSuccess) {
+        return -4;
+    }
+
+    const size_t layer_stride =
+        (eng->d_dspark_k != nullptr)
+            ? (static_cast<size_t>(eng->dspark_kv_cap) * static_cast<size_t>(n_kv_heads) * head_dim)
+            : 0u;
+    const float* k_cache_l = (eng->d_dspark_k != nullptr) ? (eng->d_dspark_k + static_cast<size_t>(layer_idx) * layer_stride) : nullptr;
+    const float* v_cache_l = (eng->d_dspark_v != nullptr) ? (eng->d_dspark_v + static_cast<size_t>(layer_idx) * layer_stride) : nullptr;
+
+    kimi_dspark_gqa_attn_f32_kernel<<<
+        dim3(static_cast<unsigned int>(n_blk), static_cast<unsigned int>(n_q_heads)),
+        kDsparkGqaThreadsPerBlock, 0, eng->compute_stream>>>(
+        eng->d_dspark_q,
+        k_cache_l,
+        v_cache_l,
+        eng->d_dspark_k_blk,
+        eng->d_dspark_v_blk,
+        eng->d_dspark_out,
+        kv_start,
+        n_ctx,
+        n_blk,
+        n_q_heads,
+        n_kv_heads,
+        n_q_heads / n_kv_heads,
+        kq_scale,
+        causal_in_block);
+
+    if (cudaMemcpyAsync(h_out, eng->d_dspark_out, q_bytes, cudaMemcpyDeviceToHost, eng->compute_stream) != cudaSuccess ||
+        cudaStreamSynchronize(eng->compute_stream) != cudaSuccess) {
+        return -4;
     }
     return 0;
 }

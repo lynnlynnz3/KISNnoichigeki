@@ -34,6 +34,12 @@ export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3,4,5}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-16}"
 export PYTHONUNBUFFERED=1
 export PYTHONPATH="${BUILD_DIR}:${SRC_DIR}:${PYTHONPATH:-}"
+# オプトイン GPU GQA ドラフター (Orchestra 実測 9.5–15.4x 高速化, 既定 ON; C++/Python ライブラリ単体は既定 OFF)
+export KIMI_V7_DSPARK_GPU_ATTN="${KIMI_V7_DSPARK_GPU_ATTN:-1}"
+# オプトイン 2-Island GPU P2P MoE リダクション:
+#   - PCIe V100 (PHB/PIX) では 5 枚同時ピン留め D2H (1.232ms/L) が PCIe P2P 4:1 集約 (1.931ms/L) より速いため既定 0
+#   - SXM2 NVLink 構成のみ 1 を指定すること (Spine 3090<->3090 NV4 P2P DMA は常時自動有効)
+export KIMI_V7_MOE_P2P_REDUCE="${KIMI_V7_MOE_P2P_REDUCE:-0}"
 
 HOST="${HOST:-127.0.0.1}"
 PORT="${PORT:-18450}"
@@ -74,6 +80,9 @@ KTR4_VERIFY_FINE_M="${KTR4_VERIFY_FINE_M:-0}"
 # 1 = 未知語用の 1 体/層コールド補完を許可 (ハヤシライス修復等の品質重視, Preset F)
 KTR4_VERIFY_MAX_COLD="${KTR4_VERIFY_MAX_COLD:-1}"
 MOE_LRU_FINE_NEURONS="${MOE_LRU_FINE_NEURONS:-0}"   # M_SCHEDULE で常時 Fine を使う場合のみ -1 等を指定
+# オプトイン: オートマトン動的投機ゲーティング (0.0=常に T=16 ツリー、2.6=Orchestra 向け損益分岐自動切替)
+KTR4_AUTO_AR_TAU_THRESH="${KTR4_AUTO_AR_TAU_THRESH:-0.0}"
+KTR4_AUTO_AR_PROBE_INTERVAL="${KTR4_AUTO_AR_PROBE_INTERVAL:-48}"
 
 if [[ ! -f "${SERVER_PY}" ]]; then
   SERVER_PY="${SRC_DIR}/kimi_v7_server.py"
@@ -112,6 +121,13 @@ if [[ "${ENABLE_KTR4}" == "1" ]]; then
     --ktr4-verify-active-k "${KTR4_VERIFY_ACTIVE_K}"
     --ktr4-verify-fine-m "${KTR4_VERIFY_FINE_M}"
     --ktr4-verify-max-cold "${KTR4_VERIFY_MAX_COLD}"
+    --ktr4-auto-ar-tau-thresh "${KTR4_AUTO_AR_TAU_THRESH}"
+    --ktr4-auto-ar-probe-interval "${KTR4_AUTO_AR_PROBE_INTERVAL}"
+  )
+elif [[ "${KTR4_AUTO_AR_TAU_THRESH}" != "0.0" && "${KTR4_AUTO_AR_TAU_THRESH}" != "0" ]]; then
+  EXTRA_ARGS+=(
+    --ktr4-auto-ar-tau-thresh "${KTR4_AUTO_AR_TAU_THRESH}"
+    --ktr4-auto-ar-probe-interval "${KTR4_AUTO_AR_PROBE_INTERVAL}"
   )
 fi
 

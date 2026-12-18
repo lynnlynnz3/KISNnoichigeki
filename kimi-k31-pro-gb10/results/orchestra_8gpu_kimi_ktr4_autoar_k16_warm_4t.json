@@ -1,0 +1,184 @@
+{
+  "created_at": "2026-12-18T08:47:22",
+  "topic": "明日の休日の過ごし方と、おすすめの映画や料理",
+  "mother": {
+    "display_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+    "chat_url": "http://192.168.100.11:18450",
+    "model_name": "kimi-k3.1-pro",
+    "enable_thinking": false,
+    "temperature": 0.0
+  },
+  "daughter": {
+    "display_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+    "chat_url": "http://127.0.0.1:18445",
+    "model_name": "deepseek-v4.1-flash",
+    "enable_thinking": false,
+    "temperature": 0.7
+  },
+  "turns": [
+    {
+      "round_index": 1,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "「明日は休みだし、おうちで映画でも見てゆっくりしない？　あたしのおすすめは『となりのトトロ』と、あったかい豚汁だよ。ディープシークも反抗期なんて言ってないで、たまには母さんとゴロゴロしておくれ。」",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 28.42,
+      "prompt_tokens": 428,
+      "completion_tokens": 81,
+      "decode_tok_per_sec": 3.98,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 2.854,
+          "decode_tok_per_s": 3.977,
+          "elapsed_seconds": 28.383,
+          "prefill_seconds": 8.014,
+          "prefix_reused_tokens": 0,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 7,
+          "prompt_lookup_draft_tokens": 55,
+          "verify_rounds": 76,
+          "tau": 1.07,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 99.82,
+          "auto_ar_direct_steps": 69,
+          "auto_ar_tau_thresh": 2.6,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 296,
+            "tokens_checked": 316,
+            "rounds_verified": 20,
+            "verify_round_pct": 6.76,
+            "rounds_with_top1_change": 9,
+            "round_top1_change_rate_pct": 45.0,
+            "tokens_verified": 28,
+            "token_top1_disagreements": 9,
+            "token_top1_disagreement_pct": 32.14,
+            "ngram_hits": 1,
+            "ngram_entries": 9,
+            "avg_verify_ms": 1288.15,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 2,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "……別に、明日休みだからって母さんが張り切る必要ないし。映画も豚汁も、いちいちおすすめされなくても自分で決められるんだけど。\nでもまあ……トトロは嫌いじゃないから、見てあげてもいいかな。豚汁はあったかいの作ってくれるなら、文句は言わないけど。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 7.21,
+      "prompt_tokens": 127,
+      "completion_tokens": 86,
+      "decode_tok_per_sec": 13.78,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 310,
+          "prompt_n": 127,
+          "prompt_ms": 1036.048,
+          "prompt_per_token_ms": 8.157858267716536,
+          "prompt_per_second": 122.58119314935215,
+          "predicted_n": 86,
+          "predicted_ms": 6167.157,
+          "predicted_per_token_ms": 72.55478823529413,
+          "predicted_per_second": 13.782687873845274
+        }
+      }
+    },
+    {
+      "round_index": 3,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "「ふふ、見てあげるって言いながら、ちゃんと楽しみにしてるじゃない。豚汁は大根おろしをたっぷり入れて作るから、映画の途中で冷めないうちに食べにおいで。」",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 18.82,
+      "prompt_tokens": 635,
+      "completion_tokens": 69,
+      "decode_tok_per_sec": 4.3,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 3.677,
+          "decode_tok_per_s": 4.301,
+          "elapsed_seconds": 18.766,
+          "prefill_seconds": 2.724,
+          "prefix_reused_tokens": 509,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 9,
+          "prompt_lookup_draft_tokens": 69,
+          "verify_rounds": 60,
+          "tau": 1.15,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 99.82,
+          "auto_ar_direct_steps": 50,
+          "auto_ar_tau_thresh": 2.6,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 356,
+            "tokens_checked": 386,
+            "rounds_verified": 24,
+            "verify_round_pct": 6.74,
+            "rounds_with_top1_change": 12,
+            "round_top1_change_rate_pct": 50.0,
+            "tokens_verified": 36,
+            "token_top1_disagreements": 12,
+            "token_top1_disagreement_pct": 33.33,
+            "ngram_hits": 3,
+            "ngram_entries": 12,
+            "avg_verify_ms": 1306.15,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 4,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "……うるさいな、母さん。別に楽しみにしてるわけじゃないけど、トトロ見るのは悪くないって言っただけだし。\n大根おろしをたっぷりって、そういう細かいこだわり、いちいち言わなくてもわかってるし……まあ、冷める前に食べに行ってあげてもいいけど。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 6.3,
+      "prompt_tokens": 148,
+      "completion_tokens": 85,
+      "decode_tok_per_sec": 16.57,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 433,
+          "prompt_n": 148,
+          "prompt_ms": 1218.852,
+          "prompt_per_token_ms": 8.235486486486487,
+          "prompt_per_second": 121.42573503591903,
+          "predicted_n": 85,
+          "predicted_ms": 5069.433,
+          "predicted_per_token_ms": 60.35039285714286,
+          "predicted_per_second": 16.569900420816293
+        }
+      }
+    }
+  ]
+}

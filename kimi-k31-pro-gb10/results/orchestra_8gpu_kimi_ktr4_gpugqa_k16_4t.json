@@ -1,0 +1,180 @@
+{
+  "created_at": "2026-12-18T08:13:55",
+  "topic": "今日の晩ごはんと、お互いのマシンの自慢話",
+  "mother": {
+    "display_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+    "chat_url": "http://192.168.100.11:18450",
+    "model_name": "kimi-k3.1-pro",
+    "enable_thinking": false,
+    "temperature": 0.0
+  },
+  "daughter": {
+    "display_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+    "chat_url": "http://127.0.0.1:18445",
+    "model_name": "deepseek-v4.1-flash",
+    "enable_thinking": false,
+    "temperature": 0.7
+  },
+  "turns": [
+    {
+      "round_index": 1,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "「今日の晩ごはん、あんたの好きなハンバーグにしようかね。それより、その小さな箱でずいぶん張り切ってるみたいだけど、母さんのとこより賢くなったら、お茶でも入れてあげられないわよ」",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 30.12,
+      "prompt_tokens": 428,
+      "completion_tokens": 76,
+      "decode_tok_per_sec": 3.46,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 2.526,
+          "decode_tok_per_s": 3.457,
+          "elapsed_seconds": 30.083,
+          "prefill_seconds": 8.098,
+          "prefix_reused_tokens": 0,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 35,
+          "prompt_lookup_draft_tokens": 253,
+          "verify_rounds": 39,
+          "tau": 1.95,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 99.85,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 39,
+            "tokens_checked": 77,
+            "rounds_verified": 6,
+            "verify_round_pct": 15.38,
+            "rounds_with_top1_change": 3,
+            "round_top1_change_rate_pct": 50.0,
+            "tokens_verified": 13,
+            "token_top1_disagreements": 3,
+            "token_top1_disagreement_pct": 23.08,
+            "ngram_hits": 0,
+            "ngram_entries": 3,
+            "avg_verify_ms": 1329.5,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 2,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "別にハンバーグは嫌いじゃないけど、そんな気遣いされると逆にうるさいな。それより母さんの巨大マシンの自慢話、いちいち聞かなくてもわかってるし、8枚も並べてどっしり構えてるの、正直ちょっと古くさい感じするんだよね。こっちは手のひらサイズで552B動かしてるから、その辺は静かに認めてあげてもいいけど。まあ、お茶くらいなら入れてもらっても別に構わないし。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 8.29,
+      "prompt_tokens": 125,
+      "completion_tokens": 127,
+      "decode_tok_per_sec": 17.33,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 310,
+          "prompt_n": 125,
+          "prompt_ms": 999.076,
+          "prompt_per_token_ms": 7.992608000000001,
+          "prompt_per_second": 125.11560682070233,
+          "predicted_n": 127,
+          "predicted_ms": 7272.005,
+          "predicted_per_token_ms": 57.714325396825394,
+          "predicted_per_second": 17.326720759955474
+        }
+      }
+    },
+    {
+      "round_index": 3,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "「ふーん、手のひらで収まるのが気に入ってるんだ。母さんは大きいだけ鈍重いわけじゃないけど、あんたがそう言うなら今夜はハンバーグを小さく丸めて出してあげる。お茶は入れとくから、自慢話は飲み終わった頃に聞いてやりなさい」",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 26.05,
+      "prompt_tokens": 684,
+      "completion_tokens": 103,
+      "decode_tok_per_sec": 4.69,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 3.966,
+          "decode_tok_per_s": 4.69,
+          "elapsed_seconds": 25.974,
+          "prefill_seconds": 4.013,
+          "prefix_reused_tokens": 504,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 47,
+          "prompt_lookup_draft_tokens": 375,
+          "verify_rounds": 53,
+          "tau": 1.94,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 99.9,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 92,
+            "tokens_checked": 180,
+            "rounds_verified": 8,
+            "verify_round_pct": 8.7,
+            "rounds_with_top1_change": 5,
+            "round_top1_change_rate_pct": 62.5,
+            "tokens_verified": 15,
+            "token_top1_disagreements": 5,
+            "token_top1_disagreement_pct": 33.33,
+            "ngram_hits": 0,
+            "ngram_entries": 5,
+            "avg_verify_ms": 1294.35,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 4,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "べつに手のひらサイズだからって特別気に入ってるわけじゃないし、そんな言い方されると余計うるさいな。ハンバーグを丸めて出すとか、そういう小細工はいちいち言わなくてもいいのに。お茶は素直にもらっとくけど、母さんの自慢話は飲み終わる頃に聞けばいいんでしょ、別に急いでないし。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 6.88,
+      "prompt_tokens": 216,
+      "completion_tokens": 100,
+      "decode_tok_per_sec": 18.39,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 431,
+          "prompt_n": 216,
+          "prompt_ms": 1489.033,
+          "prompt_per_token_ms": 6.893671296296296,
+          "prompt_per_second": 145.06058629996784,
+          "predicted_n": 100,
+          "predicted_ms": 5384.179,
+          "predicted_per_token_ms": 54.38564646464646,
+          "predicted_per_second": 18.387204437296752
+        }
+      }
+    }
+  ]
+}

@@ -799,6 +799,28 @@ class FastSpineBridge:
             and hasattr(self.lib, "kimi_v7_engine_dsa_layer_fused_tree_step")
             and hasattr(self.lib, "kimi_v7_engine_dsa_record_indexer_only")
         )
+        # オプトイン DFlash2 / DSpark GPU オンライン Softmax GQA Attention ABI (旧 .so 互換)
+        self._has_dspark_gqa_abi = (
+            hasattr(self.lib, "kimi_fast_dspark_kv_write")
+            and hasattr(self.lib, "kimi_fast_dspark_gqa_attn")
+        )
+        if self._has_dspark_gqa_abi:
+            self.lib.kimi_fast_dspark_kv_write.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
+                ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
+                c_f32_p, c_f32_p,
+            ]
+            self.lib.kimi_fast_dspark_kv_write.restype = ctypes.c_int32
+            self.lib.kimi_fast_dspark_gqa_attn.argtypes = [
+                ctypes.c_void_p, ctypes.c_int32,
+                c_f32_p, c_f32_p, c_f32_p,
+                ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
+                ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
+                ctypes.c_float, ctypes.c_int32,
+                c_f32_p,
+            ]
+            self.lib.kimi_fast_dspark_gqa_attn.restype = ctypes.c_int32
         if self._has_local_dsa_abi:
             self.lib.kimi_v7_engine_enable_dsa_resident_layers.argtypes = [
                 ctypes.c_void_p, c_i32_p, ctypes.c_int32, ctypes.c_int32,
@@ -2375,6 +2397,85 @@ class FastSpineBridge:
             raise RuntimeError(f"kimi_v7_engine_commit_tree_path failed rc={rc} winner={winner_nodes}")
         for peer in self._kda_peer_bridges:
             peer.commit_tree_path(winner_nodes, new_anchor_token_id)
+
+    @property
+    def has_dspark_gqa_abi(self) -> bool:
+        """GPU 側 DSpark/DFlash2 オンライン Softmax GQA Attention ABI を備えるか返す。"""
+        return bool(getattr(self, "_has_dspark_gqa_abi", False))
+
+    def dspark_kv_write(
+        self,
+        layer_idx: int,
+        pos_slot_start: int,
+        n_layers: int,
+        min_ctx_cap: int,
+        k_cur: np.ndarray,
+        v_cur: np.ndarray,
+    ) -> None:
+        """DSpark/DFlash2 の 1 層分 `(K, V)` (`[n_tok, n_kv_heads, head_dim]`, FP32) を GPU KV キャッシュへ書き込む。"""
+        if not self.has_dspark_gqa_abi:
+            raise RuntimeError("Loaded libkimi_v7_fast_engine.so does not export kimi_fast_dspark_kv_write")
+        k_c = np.ascontiguousarray(k_cur, dtype=np.float32)
+        v_c = np.ascontiguousarray(v_cur, dtype=np.float32)
+        n_tok, n_kv_heads, head_dim = int(k_c.shape[0]), int(k_c.shape[1]), int(k_c.shape[2])
+        rc = int(
+            self.lib.kimi_fast_dspark_kv_write(
+                self.handle,
+                int(layer_idx),
+                int(pos_slot_start),
+                n_tok,
+                int(n_layers),
+                int(min_ctx_cap),
+                n_kv_heads,
+                head_dim,
+                k_c.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+                v_c.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"kimi_fast_dspark_kv_write failed rc={rc} layer={layer_idx} slot={pos_slot_start}")
+
+    def dspark_gqa_attn(
+        self,
+        layer_idx: int,
+        q: np.ndarray,
+        k_blk: np.ndarray,
+        v_blk: np.ndarray,
+        kv_start: int,
+        n_ctx: int,
+        kq_scale: float,
+        causal_in_block: bool,
+    ) -> np.ndarray:
+        """GPU オンライン Softmax GQA Attention を 1 呼出で実行し `[n_blk, n_q_heads * head_dim]` (FP32) を返す。"""
+        if not self.has_dspark_gqa_abi:
+            raise RuntimeError("Loaded libkimi_v7_fast_engine.so does not export kimi_fast_dspark_gqa_attn")
+        q_c = np.ascontiguousarray(q, dtype=np.float32)
+        kb_c = np.ascontiguousarray(k_blk, dtype=np.float32)
+        vb_c = np.ascontiguousarray(v_blk, dtype=np.float32)
+        n_blk, n_q_heads, head_dim = int(q_c.shape[0]), int(q_c.shape[1]), int(q_c.shape[2])
+        n_kv_heads = int(kb_c.shape[1])
+        out = np.empty((n_blk, n_q_heads, head_dim), dtype=np.float32)
+        rc = int(
+            self.lib.kimi_fast_dspark_gqa_attn(
+                self.handle,
+                int(layer_idx),
+                q_c.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+                kb_c.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+                vb_c.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+                int(kv_start),
+                int(n_ctx),
+                n_blk,
+                n_q_heads,
+                n_kv_heads,
+                head_dim,
+                ctypes.c_float(float(kq_scale)),
+                1 if causal_in_block else 0,
+                out.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"kimi_fast_dspark_gqa_attn failed rc={rc} layer={layer_idx} n_ctx={n_ctx}")
+        return out.reshape(n_blk, n_q_heads * head_dim)
 
 
 class KimiV7FastRunner:

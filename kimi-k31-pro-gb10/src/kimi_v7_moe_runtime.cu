@@ -2665,6 +2665,10 @@ struct KimiV7MoeRuntime {
     // 非ブロッキング専用 CUDA ストリーム (他 GPU / Spine エンジンとのストリーム 0 直列化を防止し、
     // SQ2 チャンク pread || Async H2D DMA パイプラインを実行する)
     cudaStream_t stream = nullptr;
+    // P2P 島内リダクション用完了イベント (Timing 無効・軽量):
+    // 各 GPU が `d_y` 計算完了後に記録し、島リーダ GPU のストリームが `cudaStreamWaitEvent` で
+    // CPU 同期なしに直接待機する。所有権: KimiV7MoeRuntime が所有し `kimi_v7_moe_destroy` で解放。
+    cudaEvent_t ev_y_ready = nullptr;
 
     // MoE パック格納ディレクトリ保護用ミューテックス (read-only FD 本体はプロセス共有シングルトン
     // `kimi_v7::SharedReadOnlyFdCache` が所有・参照カウント管理し、4 GPU 構成でも FD 数を 1/4 に抑制する)。
@@ -3719,6 +3723,7 @@ void* kimi_v7_moe_create_ex(
     }
 
     if (cudaStreamCreateWithFlags(&rt->stream, cudaStreamNonBlocking) != cudaSuccess ||
+        cudaEventCreateWithFlags(&rt->ev_y_ready, cudaEventDisableTiming) != cudaSuccess ||
         cudaMallocHost(&rt->h_sq2_pinned, sq2_cap) != cudaSuccess ||
         cudaMallocHost(&rt->h_fine_pinned, fine_cap) != cudaSuccess ||
         cudaMallocHost(&rt->h_top_ids, kMaxFineSlotIndices * sizeof(uint16_t)) != cudaSuccess ||
@@ -3766,6 +3771,7 @@ void kimi_v7_moe_destroy(void* handle) {
         rt->shared_fd_acquired = false;
     }
     cudaSetDevice(rt->gpu_idx);
+    if (rt->ev_y_ready) cudaEventDestroy(rt->ev_y_ready);
     if (rt->stream) cudaStreamDestroy(rt->stream);
     if (rt->h_sq2_pinned) cudaFreeHost(rt->h_sq2_pinned);
     if (rt->h_fine_pinned) cudaFreeHost(rt->h_fine_pinned);
@@ -4271,17 +4277,142 @@ int32_t kimi_v7_moe_flush_evict_queue(void* moe_handle) {
 //   - Fine `(e, u)` の重複排除 + 昇順ソートは全スロットが fine_slot_idx 経由で同一 2,688 B を参照するため
 //     計算結果は完全ビット一致のまま NVMe ランダム read 回数と PCIe H2D 転送量を削減する。
 // out_stats_ms[3] (任意): [0]=sq2_pread_ms, [1]=fine_pread_ms, [2]=gpu_total_ms
-int32_t kimi_v7_moe_forward_layer(
+// 島内 GPU P2P 決定的 `double` リダクションカーネル (`KIMI_V7_MOE_P2P_REDUCE=1` オプトイン):
+//   - 同一 P2P 島 (例: Orchestra の V100x5 島、RTX 3090x2 NV4 NVLink 島) のメンバ GPU の `d_y` を
+//     ホスト DRAM を一切経由せず GPU P2P / NVLink 経由で直接読み込み、固定昇順で `double` 累算する。
+//   - 同期不変条件: 呼出前に島リーダの `stream` が全メンバの `ev_y_ready` を `cudaStreamWaitEvent` 済みであり、
+//     本カーネル＋リーダ D2H 完了後の `cudaStreamSynchronize(leader->stream)` 完了まで次層へ進まないため、
+//     メンバ GPU の `d_y` 上書き競合は発生しない。
+constexpr int32_t kMoeP2pReduceBlockThreads = 256;
+constexpr const char* kMoeP2pReduceEnvName  = "KIMI_V7_MOE_P2P_REDUCE";
+
+struct P2pPeerPtrPack {
+    const float* ptrs[kMaxMultiGpuFanoutDevices];
+    int32_t      count;
+};
+
+__global__ void rt_p2p_island_reduce_y_kernel(
+    float* __restrict__ leader_y,
+    P2pPeerPtrPack peers,
+    int32_t n_elems) {
+    const int32_t i = static_cast<int32_t>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (i >= n_elems) return;
+    double acc = static_cast<double>(leader_y[i]);
+    for (int32_t m = 0; m < peers.count; ++m) {
+        acc += static_cast<double>(peers.ptrs[m][i]);
+    }
+    leader_y[i] = static_cast<float>(acc);
+}
+
+static bool is_moe_p2p_reduce_enabled() {
+    static const bool kEnabled = []() -> bool {
+        const char* env = std::getenv(kMoeP2pReduceEnvName);
+        if (!env || env[0] == '\0') return false;
+        return std::atoi(env) != 0;
+    }();
+    return kEnabled;
+}
+
+struct P2pIslandTopology {
+    int32_t n_gpus = 0;
+    int32_t dev_ids[kMaxMultiGpuFanoutDevices] = {};
+    int32_t island_of_slot[kMaxMultiGpuFanoutDevices] = {};
+    int32_t n_islands = 0;
+    bool    has_multi_member_island = false;
+};
+
+// GPU 集合ごとの P2P 島トポロジを初回のみ検出・有効化しキャッシュする (92 層ホットループ内での syscall ゼロ)
+static P2pIslandTopology resolve_p2p_island_topology(void* const* handles, int32_t n_gpus) {
+    static std::mutex s_topo_mu;
+    static std::vector<P2pIslandTopology> s_topo_cache;
+
+    int32_t devs[kMaxMultiGpuFanoutDevices] = {};
+    for (int32_t g = 0; g < n_gpus; ++g) {
+        devs[g] = static_cast<const KimiV7MoeRuntime*>(handles[g])->gpu_idx;
+    }
+
+    std::lock_guard<std::mutex> lk(s_topo_mu);
+    for (const auto& entry : s_topo_cache) {
+        if (entry.n_gpus == n_gpus && std::memcmp(entry.dev_ids, devs, static_cast<size_t>(n_gpus) * sizeof(int32_t)) == 0) {
+            return entry;
+        }
+    }
+
+    P2pIslandTopology topo{};
+    topo.n_gpus = n_gpus;
+    std::memcpy(topo.dev_ids, devs, static_cast<size_t>(n_gpus) * sizeof(int32_t));
+    for (int32_t g = 0; g < n_gpus; ++g) {
+        topo.island_of_slot[g] = -1;
+    }
+
+    int32_t island_leader_dev[kMaxMultiGpuFanoutDevices] = {};
+    int32_t island_member_cnt[kMaxMultiGpuFanoutDevices] = {};
+
+    for (int32_t g = 0; g < n_gpus; ++g) {
+        const int32_t d_cur = devs[g];
+        int32_t joined = -1;
+        for (int32_t isl = 0; isl < topo.n_islands; ++isl) {
+            const int32_t d_lead = island_leader_dev[isl];
+            if (d_lead == d_cur) {
+                joined = isl;
+                break;
+            }
+            int can_access = 0;
+            if (cudaDeviceCanAccessPeer(&can_access, d_lead, d_cur) == cudaSuccess && can_access != 0) {
+                if (cudaSetDevice(d_lead) == cudaSuccess) {
+                    cudaError_t perr = cudaDeviceEnablePeerAccess(d_cur, 0);
+                    if (perr == cudaErrorPeerAccessAlreadyEnabled) {
+                        (void)cudaGetLastError();
+                        perr = cudaSuccess;
+                    }
+                    if (perr == cudaSuccess) {
+                        joined = isl;
+                        break;
+                    }
+                    (void)cudaGetLastError();
+                }
+            }
+        }
+        if (joined < 0) {
+            joined = topo.n_islands++;
+            island_leader_dev[joined] = d_cur;
+            island_member_cnt[joined] = 1;
+        } else {
+            island_member_cnt[joined] += 1;
+            topo.has_multi_member_island = true;
+        }
+        topo.island_of_slot[g] = joined;
+    }
+
+    std::fprintf(stderr, "[V7-MOE-P2P] Resolved %d P2P island(s) across %d MoE GPUs (multi_member=%d):",
+                 topo.n_islands, n_gpus, topo.has_multi_member_island ? 1 : 0);
+    for (int32_t isl = 0; isl < topo.n_islands; ++isl) {
+        std::fprintf(stderr, " [island%d:", isl);
+        for (int32_t g = 0; g < n_gpus; ++g) {
+            if (topo.island_of_slot[g] == isl) {
+                std::fprintf(stderr, " gpu%d", devs[g]);
+            }
+        }
+        std::fprintf(stderr, "]");
+    }
+    std::fprintf(stderr, "\n");
+
+    s_topo_cache.push_back(topo);
+    return topo;
+}
+
+static int32_t kimi_v7_moe_forward_layer_impl(
     void* handle,
     const char* sq2_path,
     const char* fine_path,
     const float* x_lat,        // [n_tokens, 3584]
     const int32_t* exp_ids,    // [n_tokens, k_active]
     const float* route_w,      // [n_tokens, k_active]
-    float* y_lat_out,          // [n_tokens, 3584]
+    float* y_lat_out,          // [n_tokens, 3584] (copy_y_to_host_and_sync=false 時は nullptr 可)
     int32_t n_tokens,
     int32_t k_active,
     int32_t m_active,
+    bool copy_y_to_host_and_sync,
     double* out_stats_ms) {
     if (!handle || !sq2_path || n_tokens <= 0 || n_tokens > kMaxRuntimeTokens ||
         k_active <= 0 || k_active > kMaxRuntimeK || m_active < 0 || m_active > kMaxRuntimeTopM) {
@@ -4319,7 +4450,13 @@ int32_t kimi_v7_moe_forward_layer(
         }
     }
     if (n_uexp_i32 == 0) {
-        std::memset(y_lat_out, 0, static_cast<size_t>(n_tokens) * kLatentDim * sizeof(float));
+        const size_t zero_bytes = static_cast<size_t>(n_tokens) * kLatentDim * sizeof(float);
+        if (copy_y_to_host_and_sync) {
+            if (y_lat_out) std::memset(y_lat_out, 0, zero_bytes);
+        } else {
+            cudaMemsetAsync(rt->d_y, 0, zero_bytes, rt->stream);
+            if (rt->ev_y_ready) cudaEventRecord(rt->ev_y_ready, rt->stream);
+        }
         rt->last_unique_experts = 0;
         rt->last_total_fine_slots = 0;
         rt->last_unique_fine_records = 0;
@@ -5065,13 +5202,20 @@ int32_t kimi_v7_moe_forward_layer(
     rt->last_total_fine_slots = n_total_fine_slots;
     rt->last_unique_fine_records = n_unique_fine_records;
 
-    // ピン留め D2H (`rt->h_y_pinned`) 経由で完全非同期転送 (マルチ GPU 時は直接 `h_y_pinned` を指定し memcpy 0 回)
-    float* d2h_dst = rt->h_y_pinned ? rt->h_y_pinned : y_lat_out;
-    cudaMemcpyAsync(d2h_dst, rt->d_y, x_bytes, cudaMemcpyDeviceToHost, rt->stream);
-    cudaStreamSynchronize(rt->stream);
-    if (cudaGetLastError() != cudaSuccess) return -8;
-    if (d2h_dst != y_lat_out) {
-        std::memcpy(y_lat_out, d2h_dst, x_bytes);
+    if (copy_y_to_host_and_sync) {
+        // ピン留め D2H (`rt->h_y_pinned`) 経由で完全非同期転送 (マルチ GPU 時は直接 `h_y_pinned` を指定し memcpy 0 回)
+        float* d2h_dst = rt->h_y_pinned ? rt->h_y_pinned : y_lat_out;
+        cudaMemcpyAsync(d2h_dst, rt->d_y, x_bytes, cudaMemcpyDeviceToHost, rt->stream);
+        cudaStreamSynchronize(rt->stream);
+        if (cudaGetLastError() != cudaSuccess) return -8;
+        if (d2h_dst != y_lat_out) {
+            std::memcpy(y_lat_out, d2h_dst, x_bytes);
+        }
+    } else {
+        // P2P 島内リダクション用: D2H・CPU 同期を省略し、島リーダ GPU が待機する完了イベントのみ記録する
+        if (!rt->ev_y_ready || cudaEventRecord(rt->ev_y_ready, rt->stream) != cudaSuccess) {
+            return -8;
+        }
     }
     const double gpu_plus_fine_ms = now_ms() - t_g0;
     if (out_stats_ms) {
@@ -5080,6 +5224,23 @@ int32_t kimi_v7_moe_forward_layer(
         out_stats_ms[2] = gpu_plus_fine_ms - fine_io_ms;
     }
     return 0;
+}
+
+int32_t kimi_v7_moe_forward_layer(
+    void* handle,
+    const char* sq2_path,
+    const char* fine_path,
+    const float* x_lat,
+    const int32_t* exp_ids,
+    const float* route_w,
+    float* y_lat_out,
+    int32_t n_tokens,
+    int32_t k_active,
+    int32_t m_active,
+    double* out_stats_ms) {
+    return kimi_v7_moe_forward_layer_impl(
+        handle, sq2_path, fine_path, x_lat, exp_ids, route_w, y_lat_out,
+        n_tokens, k_active, m_active, /*copy_y_to_host_and_sync=*/true, out_stats_ms);
 }
 
 // ============================================================================
@@ -5199,33 +5360,158 @@ int32_t kimi_v7_moe_multi_gpu_forward(
         }
     }
 
-    // 2) OpenMP 並列ファンアウト: 各アクティブ GPU を独立 OS スレッド (各自の cudaSetDevice + stream + ピン留め DMA) で実行
+    // 2) OpenMP 並列ファンアウト + オプトイン GPU P2P 島内リダクション (`KIMI_V7_MOE_P2P_REDUCE=1`)
+    //    - 同一 P2P 島内 (例: V100x5 フルメッシュ P2P、RTX 3090x2 NV4 NVLink) のメンバ GPU は
+    //      ホスト D2H / CPU 同期を一切行わず、島リーダ GPU が P2P 経由で直接 `d_y` を加算する。
+    //    - CPU DRAM を経由して同期するのは異種アーキテクチャ島間 (3090 島 <-> V100 島) のリーダ 2 本のみ。
     int32_t gpu_rc[kMaxMultiGpuFanoutDevices] = {};
     double  gpu_sq2_ms[kMaxMultiGpuFanoutDevices] = {};
     double  gpu_fine_ms[kMaxMultiGpuFanoutDevices] = {};
     double  gpu_comp_ms[kMaxMultiGpuFanoutDevices] = {};
 
-    #pragma omp parallel for num_threads(n_active) schedule(static)
-    for (int32_t idx = 0; idx < n_active; ++idx) {
-        const int32_t g = active_gpus[idx];
-        auto* rt_g = static_cast<KimiV7MoeRuntime*>(handles[g]);
-        double st[3] = {0.0, 0.0, 0.0};
-        const int32_t rc = kimi_v7_moe_forward_layer(
-            handles[g],
-            sq2_path,
-            fine_path,
-            x_lat,
-            e_gpu[g],
-            w_gpu[g],
-            rt_g->h_y_pinned,
-            n_tok,
-            top_k,
-            m_active,
-            st);
-        gpu_rc[g] = rc;
-        gpu_sq2_ms[g] = st[0];
-        gpu_fine_ms[g] = st[1];
-        gpu_comp_ms[g] = st[2];
+    const bool try_p2p_reduce = (is_moe_p2p_reduce_enabled() && m_active == 0 && n_active > 1);
+    P2pIslandTopology p2p_topo{};
+    bool use_p2p_reduce = false;
+    if (try_p2p_reduce) {
+        p2p_topo = resolve_p2p_island_topology(handles, n_gpus);
+        use_p2p_reduce = p2p_topo.has_multi_member_island;
+    }
+
+    int32_t reduce_host_slots[kMaxMultiGpuFanoutDevices] = {};
+    int32_t n_reduce_host = 0;
+
+    if (use_p2p_reduce) {
+        const double t_p2p_all0 = now_ms();
+        // Phase A: 全アクティブ GPU で非同期 MoE 実行 -> `ev_y_ready` 記録のみ (メンバ GPU の D2H/同期ゼロ)
+        #pragma omp parallel for num_threads(n_active) schedule(static)
+        for (int32_t idx = 0; idx < n_active; ++idx) {
+            const int32_t g = active_gpus[idx];
+            double st[3] = {0.0, 0.0, 0.0};
+            const int32_t rc = kimi_v7_moe_forward_layer_impl(
+                handles[g],
+                sq2_path,
+                fine_path,
+                x_lat,
+                e_gpu[g],
+                w_gpu[g],
+                nullptr,
+                n_tok,
+                top_k,
+                m_active,
+                /*copy_y_to_host_and_sync=*/false,
+                st);
+            gpu_rc[g] = rc;
+            gpu_sq2_ms[g] = st[0];
+            gpu_fine_ms[g] = st[1];
+            gpu_comp_ms[g] = st[2];
+        }
+
+        for (int32_t idx = 0; idx < n_active; ++idx) {
+            const int32_t g = active_gpus[idx];
+            if (gpu_rc[g] != 0) {
+                return gpu_rc[g];
+            }
+        }
+
+        // Phase B: アクティブ GPU を P2P 島ごとに集約し、各島リーダ GPU 上で P2P `double` 加算 + リーダのみ D2H
+        int32_t island_members[kMaxMultiGpuFanoutDevices][kMaxMultiGpuFanoutDevices];
+        int32_t island_counts[kMaxMultiGpuFanoutDevices] = {};
+        int32_t active_islands[kMaxMultiGpuFanoutDevices] = {};
+        int32_t n_active_islands = 0;
+        for (int32_t idx = 0; idx < n_active; ++idx) {
+            const int32_t g = active_gpus[idx];
+            const int32_t isl = p2p_topo.island_of_slot[g];
+            if (island_counts[isl] == 0) {
+                active_islands[n_active_islands++] = isl;
+            }
+            island_members[isl][island_counts[isl]++] = g;
+        }
+
+        int32_t isl_rc[kMaxMultiGpuFanoutDevices] = {};
+        double  isl_comp_ms[kMaxMultiGpuFanoutDevices] = {};
+        const size_t out_bytes = out_elems * sizeof(float);
+        const int32_t out_elems_i32 = static_cast<int32_t>(out_elems);
+
+        #pragma omp parallel for num_threads(n_active_islands) schedule(static)
+        for (int32_t ai = 0; ai < n_active_islands; ++ai) {
+            const int32_t isl = active_islands[ai];
+            const int32_t cnt = island_counts[isl];
+            const int32_t lead_g = island_members[isl][0];
+            auto* rt_lead = static_cast<KimiV7MoeRuntime*>(handles[lead_g]);
+
+            if (cudaSetDevice(rt_lead->gpu_idx) != cudaSuccess) {
+                isl_rc[ai] = -8;
+                continue;
+            }
+            if (cnt > 1) {
+                P2pPeerPtrPack peers{};
+                peers.count = cnt - 1;
+                bool wait_ok = true;
+                for (int32_t m = 1; m < cnt; ++m) {
+                    auto* rt_m = static_cast<KimiV7MoeRuntime*>(handles[island_members[isl][m]]);
+                    peers.ptrs[m - 1] = rt_m->d_y;
+                    if (cudaStreamWaitEvent(rt_lead->stream, rt_m->ev_y_ready, 0) != cudaSuccess) {
+                        wait_ok = false;
+                        break;
+                    }
+                }
+                if (!wait_ok) {
+                    isl_rc[ai] = -8;
+                    continue;
+                }
+                const dim3 red_grid(static_cast<unsigned int>(
+                    (out_elems_i32 + kMoeP2pReduceBlockThreads - 1) / kMoeP2pReduceBlockThreads));
+                rt_p2p_island_reduce_y_kernel<<<red_grid, kMoeP2pReduceBlockThreads, 0, rt_lead->stream>>>(
+                    rt_lead->d_y, peers, out_elems_i32);
+            }
+            if (cudaMemcpyAsync(rt_lead->h_y_pinned, rt_lead->d_y, out_bytes,
+                                cudaMemcpyDeviceToHost, rt_lead->stream) != cudaSuccess ||
+                cudaStreamSynchronize(rt_lead->stream) != cudaSuccess ||
+                cudaGetLastError() != cudaSuccess) {
+                isl_rc[ai] = -8;
+                continue;
+            }
+            isl_comp_ms[ai] = now_ms() - t_p2p_all0;
+        }
+
+        for (int32_t ai = 0; ai < n_active_islands; ++ai) {
+            if (isl_rc[ai] != 0) {
+                return isl_rc[ai];
+            }
+            const int32_t isl = active_islands[ai];
+            const int32_t lead_g = island_members[isl][0];
+            reduce_host_slots[n_reduce_host++] = lead_g;
+            if (isl_comp_ms[ai] > gpu_comp_ms[lead_g]) {
+                gpu_comp_ms[lead_g] = isl_comp_ms[ai];
+            }
+        }
+    } else {
+        #pragma omp parallel for num_threads(n_active) schedule(static)
+        for (int32_t idx = 0; idx < n_active; ++idx) {
+            const int32_t g = active_gpus[idx];
+            auto* rt_g = static_cast<KimiV7MoeRuntime*>(handles[g]);
+            double st[3] = {0.0, 0.0, 0.0};
+            const int32_t rc = kimi_v7_moe_forward_layer_impl(
+                handles[g],
+                sq2_path,
+                fine_path,
+                x_lat,
+                e_gpu[g],
+                w_gpu[g],
+                rt_g->h_y_pinned,
+                n_tok,
+                top_k,
+                m_active,
+                /*copy_y_to_host_and_sync=*/true,
+                st);
+            gpu_rc[g] = rc;
+            gpu_sq2_ms[g] = st[0];
+            gpu_fine_ms[g] = st[1];
+            gpu_comp_ms[g] = st[2];
+        }
+        for (int32_t idx = 0; idx < n_active; ++idx) {
+            reduce_host_slots[n_reduce_host++] = active_gpus[idx];
+        }
     }
 
     double max_sq2 = 0.0;
@@ -5241,15 +5527,15 @@ int32_t kimi_v7_moe_multi_gpu_forward(
         if (gpu_comp_ms[g] > max_gpu) max_gpu = gpu_comp_ms[g];
     }
 
-    // 3) 決定論的固定順 (`active_gpus[0..n_active-1]`, GPU 昇順) の L1d タイル化 `double` 累算 -> `float` 書出し
-    //    各 GPU のピン留め出力 `h_y_pinned` から直接読み出し、余分なホスト memcpy を完全ゼロ化する。
-    if (n_active == 1) {
-        const auto* rt0 = static_cast<const KimiV7MoeRuntime*>(handles[active_gpus[0]]);
+    // 3) 決定論的固定順 (`reduce_host_slots[0..n_reduce_host-1]`) の L1d タイル化 `double` 累算 -> `float` 書出し
+    //    P2P 有効時は各島のリーダ (Orchestra なら 3090 島 + V100 島の 2 本のみ!) を合算する。
+    if (n_reduce_host == 1) {
+        const auto* rt0 = static_cast<const KimiV7MoeRuntime*>(handles[reduce_host_slots[0]]);
         std::memcpy(y_out, rt0->h_y_pinned, out_elems * sizeof(float));
     } else {
         const float* y_ptrs[kMaxMultiGpuFanoutDevices];
-        for (int32_t idx = 0; idx < n_active; ++idx) {
-            y_ptrs[idx] = static_cast<const KimiV7MoeRuntime*>(handles[active_gpus[idx]])->h_y_pinned;
+        for (int32_t idx = 0; idx < n_reduce_host; ++idx) {
+            y_ptrs[idx] = static_cast<const KimiV7MoeRuntime*>(handles[reduce_host_slots[idx]])->h_y_pinned;
         }
         const int32_t n_elems_i32 = static_cast<int32_t>(out_elems);
         const int32_t n_tiles = (n_elems_i32 + kMultiGpuAccumTileElems - 1) / kMultiGpuAccumTileElems;
@@ -5266,7 +5552,7 @@ int32_t kimi_v7_moe_multi_gpu_forward(
             for (int32_t k = 0; k < tile_len; ++k) {
                 tile_acc[k] = static_cast<double>(src0[k]);
             }
-            for (int32_t idx = 1; idx < n_active; ++idx) {
+            for (int32_t idx = 1; idx < n_reduce_host; ++idx) {
                 const float* __restrict__ src = y_ptrs[idx] + i_beg;
                 for (int32_t k = 0; k < tile_len; ++k) {
                     tile_acc[k] += static_cast<double>(src[k]);

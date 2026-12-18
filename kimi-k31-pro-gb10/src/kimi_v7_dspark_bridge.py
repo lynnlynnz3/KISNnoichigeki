@@ -26,6 +26,7 @@ import heapq
 import inspect
 import json
 import math
+import os
 import shlex
 import subprocess
 import time
@@ -554,6 +555,21 @@ class OfficialDSparkDrafter:
                     self.resident_int8_registered += 1
             self.resident_int8_load_ms = round((time.monotonic() - t_reg0) * 1000.0, 2)
 
+        # オプトイン: DFlash2 / DSpark 5 層 GQA Attention を GPU オンライン Softmax カーネルで実行
+        # (`KIMI_V7_DSPARK_GPU_ATTN=1` かつ head_dim==64 かつ対応 .so 時のみ有効、既定 OFF)
+        env_gpu_attn = str(os.environ.get("KIMI_V7_DSPARK_GPU_ATTN", "0")).strip().lower()
+        self.gpu_gqa_attn_enabled: bool = (
+            env_gpu_attn in ("1", "true", "yes", "on")
+            and self.head_dim == 64
+            and bool(getattr(self.fast, "has_dspark_gqa_abi", False))
+        )
+        if self.gpu_gqa_attn_enabled:
+            print(
+                f"[NOZO-DSPARK] GPU online-softmax GQA attention enabled on GPU {getattr(self.fast, 'gpu_idx', 0)} "
+                f"(layers={self.n_layers}, q_heads={self.n_q_heads}, kv_heads={self.n_kv_heads}, hd={self.head_dim})",
+                flush=True,
+            )
+
     def close(self) -> None:
         self.reader.close()
 
@@ -631,6 +647,15 @@ class OfficialDSparkDrafter:
             k_cur = apply_neox_rope(k_cur, positions, theta=self.rope_theta)
             self.kv_k_buf[il][end_old:end_new] = k_cur
             self.kv_v_buf[il][end_old:end_new] = v_cur
+            if self.gpu_gqa_attn_enabled:
+                self.fast.dspark_kv_write(
+                    layer_idx=il,
+                    pos_slot_start=end_old,
+                    n_layers=self.n_layers,
+                    min_ctx_cap=self.kv_cap,
+                    k_cur=k_cur,
+                    v_cur=v_cur,
+                )
         self.kv_pos_buf[end_old:end_new] = positions
         self.kv_len = end_new
         return (time.monotonic() - t0) * 1000.0
@@ -738,33 +763,45 @@ class OfficialDSparkDrafter:
             q = apply_neox_rope(q, blk_pos, theta=self.rope_theta)
             k_blk = apply_neox_rope(k_blk, blk_pos, theta=self.rope_theta)
 
-            self.kv_k_buf[il][self.kv_len : self.kv_len + n_blk] = k_blk
-            self.kv_v_buf[il][self.kv_len : self.kv_len + n_blk] = v_blk
-            k_all = self.kv_k_buf[il][start_idx : self.kv_len + n_blk]  # [S, 16, 64] ゼロコピー参照
-            v_all = self.kv_v_buf[il][start_idx : self.kv_len + n_blk]  # [S, 16, 64] ゼロコピー参照
+            if self.gpu_gqa_attn_enabled:
+                attn_out = self.fast.dspark_gqa_attn(
+                    layer_idx=il,
+                    q=q,
+                    k_blk=k_blk,
+                    v_blk=v_blk,
+                    kv_start=start_idx,
+                    n_ctx=n_ctx,
+                    kq_scale=kq_scale,
+                    causal_in_block=bool(causal_in_block),
+                )
+            else:
+                self.kv_k_buf[il][self.kv_len : self.kv_len + n_blk] = k_blk
+                self.kv_v_buf[il][self.kv_len : self.kv_len + n_blk] = v_blk
+                k_all = self.kv_k_buf[il][start_idx : self.kv_len + n_blk]  # [S, 16, 64] ゼロコピー参照
+                v_all = self.kv_v_buf[il][start_idx : self.kv_len + n_blk]  # [S, 16, 64] ゼロコピー参照
 
-            # ゼロコピー GQA (96 Q heads = 16 KV heads x 6): stride-0 ブロードキャストで np.repeat 290 MiB コピーを全廃
-            q_gqa = q.reshape(n_blk, self.n_kv_heads, self.gqa_ratio, self.head_dim).transpose(1, 2, 0, 3)  # [16, 6, 7, 64]
-            k_t_gqa = np.broadcast_to(
-                k_all.transpose(1, 2, 0)[:, None, :, :],
-                (self.n_kv_heads, self.gqa_ratio, self.head_dim, seq_total),
-            )
-            v_gqa = np.broadcast_to(
-                v_all.transpose(1, 0, 2)[:, None, :, :],
-                (self.n_kv_heads, self.gqa_ratio, seq_total, self.head_dim),
-            )
-            scores = np.matmul(q_gqa, k_t_gqa) * kq_scale  # [16, 6, 7, S]
-            if c_mask is not None:
-                scores[:, :, :, n_ctx:] += c_mask
-            scores = scores - np.max(scores, axis=-1, keepdims=True)
-            probs = np.exp(scores)
-            probs /= np.sum(probs, axis=-1, keepdims=True)
-            attn_out = (
-                np.matmul(probs, v_gqa)
-                .reshape(self.n_q_heads, n_blk, self.head_dim)
-                .transpose(1, 0, 2)
-                .reshape(n_blk, self.n_q_heads * self.head_dim)
-            )
+                # ゼロコピー GQA (96 Q heads = 16 KV heads x 6): stride-0 ブロードキャストで np.repeat 290 MiB コピーを全廃
+                q_gqa = q.reshape(n_blk, self.n_kv_heads, self.gqa_ratio, self.head_dim).transpose(1, 2, 0, 3)  # [16, 6, 7, 64]
+                k_t_gqa = np.broadcast_to(
+                    k_all.transpose(1, 2, 0)[:, None, :, :],
+                    (self.n_kv_heads, self.gqa_ratio, self.head_dim, seq_total),
+                )
+                v_gqa = np.broadcast_to(
+                    v_all.transpose(1, 0, 2)[:, None, :, :],
+                    (self.n_kv_heads, self.gqa_ratio, seq_total, self.head_dim),
+                )
+                scores = np.matmul(q_gqa, k_t_gqa) * kq_scale  # [16, 6, 7, S]
+                if c_mask is not None:
+                    scores[:, :, :, n_ctx:] += c_mask
+                scores = scores - np.max(scores, axis=-1, keepdims=True)
+                probs = np.exp(scores)
+                probs /= np.sum(probs, axis=-1, keepdims=True)
+                attn_out = (
+                    np.matmul(probs, v_gqa)
+                    .reshape(self.n_q_heads, n_blk, self.head_dim)
+                    .transpose(1, 0, 2)
+                    .reshape(n_blk, self.n_q_heads * self.head_dim)
+                )
             h = h + self.fast.linear_f32(attn_out, self.reader, f"{sp}.o_proj")
             f_norm = rms_norm(h, self._layer_post_norm_w[il], eps=self.rms_eps)
             gate = self.fast.linear_f32(f_norm, self.reader, f"{lp}.mlp.gate_proj")
