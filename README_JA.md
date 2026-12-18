@@ -1,6 +1,6 @@
 # KISNnoichigeki 日本語ガイド
 
-[English README](README.md) · **📘 [なぜ2.78T/552Bがこの容量で動くか＆ECC精度回復 完全図解 (JA)](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **[English Visual Technical Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · **[コード構造図解 (`KTR4_ARCHITECTURE_JA.md`)](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md)
+[🇬🇧 English](README.md) · **📘 [なぜ2.78T/552Bがこの容量で動くか＆ECC精度回復 完全図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **[コード構造図解 (`KTR4_ARCHITECTURE_JA.md`)](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md)
 
 **KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1〜2 台、または中古 V100 / RTX 3090 を積んだ単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
 
@@ -26,7 +26,7 @@
 
 | マシン | モード・用途 | 実測デコード速度 (`tok/s`) | 精度・品質（正直な実測） | 生ログ |
 |---|---|---:|---|---|
-| **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM, 100GbE 不要) | **高速チャット Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | 日本語解説・通常会話クリーン（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [詳細ページ参照](kimi-k31-pro-gb10/README.md) |
+| **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM, 100GbE 不要) | **高速チャット Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | 日本語解説・通常会話クリーン（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [詳細ページ参照](kimi-k31-pro-gb10/README_JA.md) |
 | **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **軽量 `KTR4` + Auto-AR** (`Full k=16`, 2-bit SQ2, `PREFILL_MAX_COLD=4`) | **日本語対話 `5.09〜5.18`** *(E2E `19.5〜20.7s`)* / **GSM8K・コード `6.3〜16.2`** | 非コード 15Q **`10/11 (90.9%)`**・GSM8K `7/10`・監査 `3/4`・Python 実行 `2/9` | [`eval15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) |
 | **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`V8MB` + `Fast-GEMV` + Top-4 選択的 Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`) | **日本語対話 `3.37〜4.21`** / `B1・B2` `5.0` E2E<br/>*(検証 `6,119 → 2,008 ms`, `3.05×` 高速化)* | **公式 15Q `12/15`（非コード全 `11/11` [100%] PASS！）**・タイムアウト `0`・DRAM 命中 `76.2%` *(※`CODE_MAX_COLD=0` 時は Python `1/9` の課題あり)* | [`fix4_15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
 
@@ -49,7 +49,7 @@
 
 ![KISNnoichigeki C++ 直積オートマトン内部構造図](docs/kisnnoichigeki_product_automaton_ja.jpg)
 
-> **より詳しい技術図解**：なぜ 1.56 TB の 2.78T モデルが 144 GiB に収まり高速に動くのか（ニューロン関数・直積オートマトン・異種並列）と ECC-KTR4 の精度回復メカニズムは **[`docs/HOW_IT_FITS_AND_RUNS_JA.md`](docs/HOW_IT_FITS_AND_RUNS_JA.md)**（[英語版](docs/HOW_IT_FITS_AND_RUNS_EN.md)）を、ソースファイル別の構造・Gate-1 検証手順は **[`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md)** をご覧ください。
+> **より詳しい技術図解**：なぜ 1.56 TB の 2.78T モデルが 144 GiB に収まり高速に動くのか（ニューロン関数・直積オートマトン・異種並列）と ECC-KTR4 の精度回復メカニズムは **[`docs/HOW_IT_FITS_AND_RUNS_JA.md`](docs/HOW_IT_FITS_AND_RUNS_JA.md)** を、ソースファイル別の構造・Gate-1 検証手順は **[`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md)** をご覧ください。
 
 ---
 
@@ -110,12 +110,12 @@ CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 ./run_kimi_ktr4_6xv100_16g_2x3090.sh
 
 | 読みたい内容 | リンク |
 |---|---|
-| **なぜこの容量で動くか（ニューロン関数・オートマトン・並列）＋ ECC 精度回復 完全図解** | **[日本語版 (`HOW_IT_FITS_AND_RUNS_JA.md`)](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **[English (`HOW_IT_FITS_AND_RUNS_EN.md`)](docs/HOW_IT_FITS_AND_RUNS_EN.md)** |
-| **ソースコードの読み方・CUDA 詳細・Gate-1 検証（日本語）** | [`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md) |
+| **なぜこの容量で動くか（ニューロン関数・オートマトン・並列）＋ ECC 精度回復 完全図解** | **[`docs/HOW_IT_FITS_AND_RUNS_JA.md`](docs/HOW_IT_FITS_AND_RUNS_JA.md)** |
+| **ソースコードの読み方・CUDA 詳細・Gate-1 検証** | [`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md) |
 | **V100×6 + 3090×2 単独 PC で Kimi 2.78T を動かす手順書** | [`docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md`](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) |
 | **Kimi 2.78T 圧縮アーキテクチャ PowerPoint（12 枚）** | [`docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx`](docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx) |
-| **DeepSeek-V4.1 (552B) 詳細・生ログ・エンコーダ** | [`ds41-trellis-v2/README.md`](ds41-trellis-v2/README.md) |
-| **Kimi-K3.1-Pro (2.78T) 詳細・33 問監査・生ログ** | [`kimi-k31-pro-gb10/README.md`](kimi-k31-pro-gb10/README.md) |
+| **DeepSeek-V4.1 (552B) 詳細・生ログ・エンコーダ（日本語）** | [`ds41-trellis-v2/README_JA.md`](ds41-trellis-v2/README_JA.md) |
+| **Kimi-K3.1-Pro (2.78T) 詳細・33 問監査・生ログ（日本語）** | [`kimi-k31-pro-gb10/README_JA.md`](kimi-k31-pro-gb10/README_JA.md) |
 | **V6 シリーズ（Lossless 投機・Apple Silicon Mac・医療 560B）** | [`docs/V6_SERIES.md`](docs/V6_SERIES.md) · [`docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md`](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md) |
 
 ---

@@ -1,6 +1,6 @@
 # なぜ 1.56 TB（2.78T）/ 300+ GiB（552B）が 128〜144 GiB で速く・高精度に動くのか？
 
-← [日本語トップガイド (README_JA.md)](../README_JA.md) · 🇬🇧 **[English Version (HOW_IT_FITS_AND_RUNS_EN.md)](HOW_IT_FITS_AND_RUNS_EN.md)** · [ソースコード＆Gate-1 詳細 (`KTR4_ARCHITECTURE_JA.md`)](KTR4_ARCHITECTURE_JA.md) · [圧縮スライド (`.pptx`)](Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx)
+[🇬🇧 English](HOW_IT_FITS_AND_RUNS_EN.md) · ← [日本語トップガイド](../README_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README_JA.md) · [ソースコード詳細 (`KTR4_ARCHITECTURE_JA.md`)](KTR4_ARCHITECTURE_JA.md)
 
 **KISNnoichigeki** を見た方が最初に抱く疑問はシンプルです。
 > *公式 4-bit 版でも **`DeepSeek-V4.1` (552B) は約 300+ GiB**、**`Kimi-K3.1-Pro` (2.78T) は 1.56 TB** ある。それがなぜ、`128 GB` の DGX Spark 1 台や中古 `V100×6 + RTX 3090×2` の単独 PC 1 台（`144 GiB` VRAM・InfiniBand なし）に収まり、`16〜67 tok/s`（DS41）や `8+ tok/s`（Kimi）で実用的に動くのか？*
@@ -114,8 +114,12 @@ KISNnoichigeki では GPU VRAM を **0 バイト** も使わず、CPU L2 上で 
 
 ---
 
-## 関連ドキュメント
-- 🇬🇧 [English Version: How 2.78T & 552B Fit and Run Fast in 128–144 GiB](HOW_IT_FITS_AND_RUNS_EN.md)
-- 📘 [ソースファイル別解説・シーケンス図・Gate-1 検証手順 (`KTR4_ARCHITECTURE_JA.md`)](KTR4_ARCHITECTURE_JA.md)
-- 🖥️ [V100×6 + RTX 3090×2 単独 PC で Kimi 2.78T を動かす手順書](KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)
-- 📊 [Kimi 2.78T 圧縮アーキテクチャ PowerPoint（12 枚）](Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx)
+## 関連ドキュメント（日本語）
+- [日本語トップガイド (`README_JA.md`)](../README_JA.md)
+- [`ds41-trellis-v2` — DeepSeek-V4.1 (552B) 日本語ガイド](../ds41-trellis-v2/README_JA.md)
+- [`kimi-k31-pro-gb10` — Kimi-K3.1-Pro (2.78T) 日本語ガイド](../kimi-k31-pro-gb10/README_JA.md)
+- [ソースファイル別解説・シーケンス図・Gate-1 検証手順 (`KTR4_ARCHITECTURE_JA.md`)](KTR4_ARCHITECTURE_JA.md)
+- [V100×6 + RTX 3090×2 単独 PC で Kimi 2.78T を動かす手順書](KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)
+- [Kimi 2.78T 圧縮アーキテクチャ PowerPoint（12 枚）](Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx)
+
+*(English version: [`HOW_IT_FITS_AND_RUNS_EN.md`](HOW_IT_FITS_AND_RUNS_EN.md))*

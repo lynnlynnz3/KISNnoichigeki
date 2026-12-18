@@ -1,6 +1,6 @@
 # How 2.78T (1.56 TB) & 552B MoE Models Fit and Run Fast in 128–144 GiB
 
-← [English README](../README.md) · 🇯🇵 **[日本語版 (HOW_IT_FITS_AND_RUNS_JA.md)](HOW_IT_FITS_AND_RUNS_JA.md)** · [DS41 552B Details](../ds41-trellis-v2/README.md) · [Kimi 2.78T Details](../kimi-k31-pro-gb10/README.md)
+[🇯🇵 日本語 (Japanese)](HOW_IT_FITS_AND_RUNS_JA.md) · ← [English Home](../README.md) · [`ds41-trellis-v2` (DeepSeek-V4.1 552B)](../ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi-K3.1-Pro 2.78T)](../kimi-k31-pro-gb10/README.md)
 
 The most common question about **KISNnoichigeki** is simple:
 > *Official 4-bit `DeepSeek-V4.1-Flash` (552B) is ~300+ GiB, and official 4-bit `Kimi-K3.1-Pro` (2.78T) is **1.56 TB**. How can they possibly fit and run at `16–67 tok/s` (DS41) and `8+ tok/s` (Kimi) on a single `128 GB` DGX Spark or one used `6× V100 + 2× RTX 3090` PC (`144 GiB` VRAM, zero InfiniBand)?*
@@ -48,12 +48,7 @@ Across real calibration activations, neuron output energy $\|y_i(x)\|_2$ is **no
   - **Bottom `912` neurons (`29.7%`)**: **0-bit pruned** (near-zero energy neurons dropped to pay for the 4-bit top tier at **zero extra VRAM**)
 - **`DS41 KTR3` (`97.44 GiB` / `106.97 GiB`, zero neuron pruning)**: Uses unified `v=2` **Bitshift Trellis (`L=10, G=256`, Warp-SOA + FWHT rotation)** allocating **`1.00b` to `3.00b`** per 256-neuron block based on routing frequency and sensitivity (`2.195 bpw` routing-weighted / `1.477 bpw` unweighted) — keeping **all `384/384` experts and `9/9` neuron blocks** 100% resident in `128 GB` UMA (`Swap = 0 B`).
 
-```mermaid
-flowchart LR
-    EXP["1 MoE Expert (Kimi: 3,072 neurons)<br/>Official NVFP4: ~16.7 MiB"] -->|"Uniform 2-bit SQ2<br/>8.86 MiB"| U2["All 3,072 neurons @ 2-bit<br/>Outlier spikes crushed"]
-    EXP -->|"V8MB Hybrid (Same 8.86 MiB slot,<br/>0 B extra VRAM)"| V8["Top 1,024 neurons @ 4-bit Nested Lloyd-Max<br/>Mid 1,136 neurons @ calibrated 2-bit<br/>Bottom 912 neurons @ 0-bit pruned"]
-    EXP -->|"Full-SQ4 Overlay (NVMe/DRAM)<br/>16.73 MiB"| F4["All 3,072 neurons @ 4-bit<br/>Used ONLY on 5–8% KTR4 verify tokens"]
-```
+![Pillar 1: Neuron Functions & Non-Uniform Bit Allocation (Kimi V8MB vs DS41 KTR3)](kisnnoichigeki_kimi_v8mb_compression_en.jpg)
 
 ---
 
@@ -63,21 +58,7 @@ Low-bit inference and speculative drafting fail catastrophically when token-leve
 
 Instead of heavy Python regexes or GPU stalls, KISNnoichigeki runs a **zero-VRAM C++ Product Automaton** (`< 10 µs` state transition, `1.84 ms` full `T=16 × 163,840`-vocab logit masking) that tracks **five orthogonal finite-state / pushdown machines in lockstep**:
 
-```mermaid
-flowchart TB
-    IN["Candidate Logits [V = 163,840] + Token Prefix"] --> PA
-    subgraph PA["C++ Product Automaton (< 10 µs State Transition, 0 B GPU VRAM)"]
-        direction LR
-        M1["UTF-8 DFA<br/>RFC-3629 8-state<br/>(U+FFFD = 0)"]
-        M2["Anti-Echo DFA<br/>Blocks prompt<br/>verbatim echoes"]
-        M3["Cycle-Breaker<br/>Periodic / backtick /<br/>rolling 4-gram guard"]
-        M4["Syntax-PDA<br/>Tracks code fences,<br/>brackets, quotes,<br/>digits (FACT_LOCK)"]
-        M5["Adaptive Mode &<br/>KTR4 Policy<br/>PROSE vs CODE vs<br/>Direct-AR switch"]
-    end
-    PA --> OUT1["Hard Logit Mask<br/>(Illegal UTF-8 / loops blocked)"]
-    PA --> OUT2["Dynamic KTR4 Thresholds<br/>(Strict on CODE & DIGITS,<br/>relaxed on PROSE)"]
-    PA --> OUT3["Adaptive Routing / Spec Control<br/>(Auto-switch T=16 ↔ T=1 Direct-AR)"]
-```
+![Pillar 2: Deterministic < 10 us C++ Product Automaton](kisnnoichigeki_product_automaton_en.jpg)
 
 - **State-Dependent Precision**: `PROSE_BODY` uses a relaxed margin threshold (fast!), while `CODE_SYNTAX` and `FACT_LOCK` (`--ktr4-strict-digits` for `0-9`/`=`) automatically tighten the margin threshold so numbers, brackets, and identifiers get immediate 4-bit protection.
 - **Extensible Boundaries**: Supports live policy updates (`update_policy()`) without restarting the server and a callback interface (`Ktr4AdapterCallback`) for external domain dictionaries or databases.
@@ -100,6 +81,8 @@ Low-bit quantization does **not** corrupt every token equally. On `~92–95%` of
 
 ### 4-2. Controlled 2×2 Proof: Why BOTH Exact Prefill and Decode HARQ Matter
 
+![Controlled Verification: 2x2 ECC-KTR4 Ablation (DS41 552B) & Spine T=1 Fast-GEMV (Kimi 2.78T)](kisnnoichigeki_ablation_and_fastgemv_en.jpg)
+
 On **`DeepSeek-V4.1-Flash` (552B)** running on a single **`1× DGX Spark` (`Swap = 0 B`, `T = 0`)**, isolating Exact Prefill vs. Decode Selective Verification across all 48 multi-domain probes (vs. Official 4-bit MXFP4 reference) and 5 known `KTR3` error queries proves their exact roles:
 
 | Arm | Exact Prefill | Decode Selective 4-Bit | `probes48` Top-1 | Mean KL (`nats`) | Degradation (`KTR3 exact → wrong`) | Decode Speed | Error Suite |
@@ -121,23 +104,7 @@ Why can a mixed desktop rig (**`6× Tesla V100 16GB` (`sm_70`, HBM2 `900 GB/s`) 
 
 Because **Dense Spine** and **Sparse MoE** have completely different parallelism laws:
 
-```mermaid
-flowchart TB
-    subgraph RIG["Single Used PC: 6× Tesla V100 (16GB) + 2× RTX 3090 (24GB) = 144 GiB VRAM (Zero 100GbE)"]
-        direction LR
-        SP["Dense Spine (41.66 GiB, 93/93 layers)<br/>Cannot use EP (all tokens share weights)<br/>• Pipeline 3-GPU (3090↔3090 NV4 P2P + V100) + T=1 Fast-GEMV (1.44–1.70×)<br/>• Or Tensor Parallel (TP4) across 4× V100 PHB mesh (3.6 TB/s)"]
-        MOE["Sparse MoE (92L × 896 experts)<br/>Expert Parallel (EP) across 7–8 GPUs<br/>• Each GPU owns 1/N experts (weighted by free VRAM)<br/>• Only 1–2 experts/GPU/layer at T=1 → ~20 ms total for 92 layers!"]
-        SP -->|"Tiny latent x_lat [T, 3584] + Top-K IDs"| MOE
-        MOE -->|"Parallel pinned D2H → exact FP64 sum"| SP
-    end
-    subgraph TIERS["3-Tier Memory Hierarchy (Local NVMe RAID, Zero Network)"]
-        T1["Tier 1: GPU VRAM (83–107 GiB, 7.27 TB/s) — Hot Experts (KTR3 / V8MB)"]
-        T2["Tier 2: Host DRAM (128 GB) — Warm SQ2 + Full-SQ4 Staging (76.2% hit)"]
-        T3["Tier 3: Local NVMe RAID — Cold Tail + 4-Bit Exact Pack (6 GB/s io_uring)"]
-        T1 <--> T2 <--> T3
-    end
-    RIG <--> TIERS
-```
+![Pillar 4: Heterogeneous Parallelism (Spine x MoE EP), 3-Tier Memory & 10GbE Blueprint](kisnnoichigeki_memory_and_cluster_en.jpg)
 
 1. **MoE → Expert Parallel (`EP`)**: Distributing experts across all GPUs weighted by free VRAM (`24GB` 3090s hold more slots than `16GB` V100s) requires **zero inter-GPU weight copies**. On Kimi `T=1, K=16`, all 92 MoE layers finish in **`~22 ms`** (`45 tok/s` MoE-only equivalent!). On DS41, all `106.97 GiB` of `KTR3` sits 100% Zero-SSD in VRAM for **`30–67.4 tok/s`**!
 2. **Dense Spine → Pipeline + `Fast-GEMV` (or `TP`)**: Profiling revealed that at `T=1`, the `41.66 GiB` Spine consumed **`77.7%`** of step time (`91.67 / 118.02 ms`). Replacing non-coalesced `T=1` kernels with `KIMI_V7_SPINE_FAST_GEMV=1` (2-row/warp `float4` activation sharing + 128B coalesced NVFP4 + 256B coalesced MXFP8 + deterministic Split-K, `34/34` Gate-1 PASS `cos=1.00000000`, `bit_diffs=0`) accelerated Spine kernels by **`1.44–1.70×`** on both `RTX 3090` and `V100`, pushing live `Full k=16` chat to **`8.15–8.85 tok/s`**.
@@ -145,8 +112,10 @@ flowchart TB
 
 ---
 
-## Further Reading
-- 🇯🇵 [日本語版: なぜこの容量で速く・高精度に動くのか (HOW_IT_FITS_AND_RUNS_JA.md)](HOW_IT_FITS_AND_RUNS_JA.md)
-- 📘 [Full Source-Code & Gate-1 Walkthrough (JA, KTR4_ARCHITECTURE_JA.md)](KTR4_ARCHITECTURE_JA.md)
-- 🖥️ [Standalone V100+3090 Kimi 2.78T Step-by-Step Guide (JA)](KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)
-- 📊 [Kimi 2.78T 5-Layer Compression PowerPoint (12 Slides, JA)](Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx)
+## Related English Pages
+- [Repository Home (English)](../README.md)
+- [`ds41-trellis-v2` — DeepSeek-V4.1-Flash (552B) Benchmarks & Quickstart](../ds41-trellis-v2/README.md)
+- [`kimi-k31-pro-gb10` — Kimi-K3.1-Pro (2.78T) Benchmarks, 33Q Audit & Quickstart](../kimi-k31-pro-gb10/README.md)
+- [V6 Series — Lossless Greedy Certification, Apple Silicon Metal & LingSante 560B](V6_SERIES.md)
+
+*(Japanese documentation tree: [`HOW_IT_FITS_AND_RUNS_JA.md`](HOW_IT_FITS_AND_RUNS_JA.md) · [`README_JA.md`](../README_JA.md))*

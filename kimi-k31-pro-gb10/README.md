@@ -1,6 +1,6 @@
 # kimi-k31-pro-gb10 (`KTR4` / `V8MB` / `V7`) — Kimi-K3.1-Pro (2.78T)
 
-← [Repository Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive (EN)](../docs/HOW_IT_FITS_AND_RUNS_EN.md) · 🇯🇵 [日本語ガイド](../README_JA.md) · [仕組み完全図解 (JA)](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · [V100+3090 PC 導入ガイド](../docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md)
+[🇯🇵 日本語 (Japanese)](README_JA.md) · ← [English Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive](../docs/HOW_IT_FITS_AND_RUNS_EN.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md)
 
 MIT-licensed CUDA engines, C++ `< 10 µs` Product Automaton, `KISNV8MB` 4-bit Top-1,024 hybrid expert overlay, and turnkey multi-GPU / Dual-Spark launchers for running **`Kimi-K3.1-Pro` (2.78T parameters, `93` layers · `92` MoE layers × `896` experts)** on a **standalone `V100×N + RTX 3090×N` PC (`144–176 GiB` VRAM, local NVMe RAID, zero `100GbE`)** or **Dual `2× 4TB DGX Spark` (`200GbE`)**.
 
@@ -22,7 +22,9 @@ All 3 operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident acro
 
 ## 2. Core Engineering Building Blocks (All Gate-1 Verified)
 
-![How KISNnoichigeki Fits & Runs 2.78T & 552B in 128-144 GiB](../docs/kisnnoichigeki_how_it_fits_en.jpg)
+![Pillar 1: Neuron Functions & Non-Uniform Bit Allocation (Kimi V8MB vs DS41 KTR3)](../docs/kisnnoichigeki_kimi_v8mb_compression_en.jpg)
+
+![Pillar 2: Deterministic < 10 us C++ Product Automaton](../docs/kisnnoichigeki_product_automaton_en.jpg)
 
 ![ECC-KTR4 Type-II HARQ Dynamic Error Correction](../docs/kisnnoichigeki_ecc_ktr4_harq_en.jpg)
 
