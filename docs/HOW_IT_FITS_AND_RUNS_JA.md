@@ -1,6 +1,6 @@
 # なぜ 1.56 TB（2.78T）/ 300+ GiB（552B）が 128〜144 GiB で速く・高精度に動くのか？
 
-[🇬🇧 English](HOW_IT_FITS_AND_RUNS_EN.md) · ← [日本語トップガイド](../README_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README_JA.md) · [ソースコード詳細 (`KTR4_ARCHITECTURE_JA.md`)](KTR4_ARCHITECTURE_JA.md)
+[🇬🇧 English](HOW_IT_FITS_AND_RUNS_EN.md) · ← [日本語トップガイド](../README_JA.md) · 📊 [速度・精度の測定法と結果](BENCHMARKS_AND_METHODOLOGY_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README_JA.md) · [ソースコード詳細](KTR4_ARCHITECTURE_JA.md)
 
 **KISNnoichigeki** を見た方が最初に抱く疑問はシンプルです。
 > *公式 4-bit 版でも **`DeepSeek-V4.1` (552B) は約 300+ GiB**、**`Kimi-K3.1-Pro` (2.78T) は 1.56 TB** ある。それがなぜ、`128 GB` の DGX Spark 1 台や中古 `V100×6 + RTX 3090×2` の単独 PC 1 台（`144 GiB` VRAM・InfiniBand なし）に収まり、`16〜67 tok/s`（DS41）や `8+ tok/s`（Kimi）で実用的に動くのか？*
@@ -116,6 +116,7 @@ KISNnoichigeki では GPU VRAM を **0 バイト** も使わず、CPU L2 上で 
 
 ## 関連ドキュメント（日本語）
 - [日本語トップガイド (`README_JA.md`)](../README_JA.md)
+- [速度・精度の測定方法と実測結果まとめ (`BENCHMARKS_AND_METHODOLOGY_JA.md`)](BENCHMARKS_AND_METHODOLOGY_JA.md)
 - [`ds41-trellis-v2` — DeepSeek-V4.1 (552B) 日本語ガイド](../ds41-trellis-v2/README_JA.md)
 - [`kimi-k31-pro-gb10` — Kimi-K3.1-Pro (2.78T) 日本語ガイド](../kimi-k31-pro-gb10/README_JA.md)
 - [ソースファイル別解説・シーケンス図・Gate-1 検証手順 (`KTR4_ARCHITECTURE_JA.md`)](KTR4_ARCHITECTURE_JA.md)

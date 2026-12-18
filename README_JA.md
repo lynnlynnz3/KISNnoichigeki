@@ -1,6 +1,6 @@
 # KISNnoichigeki 日本語ガイド
 
-[🇬🇧 English](README.md) · **📘 [なぜ2.78T/552Bがこの容量で動くか＆ECC精度回復 完全図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **[コード構造図解 (`KTR4_ARCHITECTURE_JA.md`)](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md)
+[🇬🇧 English](README.md) · **📘 [なぜ動くか・ECC精度回復 図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **📊 [速度・精度の測定法と結果](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** · **[コード構造図解](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md)
 
 **KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1〜2 台、または中古 V100 / RTX 3090 を積んだ単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
 
@@ -9,6 +9,8 @@
 ---
 
 ## 1. ひと目でわかる実機ベンチマーク一覧（最新）
+
+> **詳しい測定方法と全結果**：Decode/E2E 計測ルール・Gate-1 検証・4群アブレーション・1 トークン逐次 AR PPL・33 問監査の詳細は **[速度・精度の測定方法と実測結果まとめ](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** をご覧ください。
 
 ### 1-1. `DeepSeek-V4.1-Flash-1214`（552B, 40 MoE 層 × 384 体）
 
@@ -111,6 +113,7 @@ CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 ./run_kimi_ktr4_6xv100_16g_2x3090.sh
 | 読みたい内容 | リンク |
 |---|---|
 | **なぜこの容量で動くか（ニューロン関数・オートマトン・並列）＋ ECC 精度回復 完全図解** | **[`docs/HOW_IT_FITS_AND_RUNS_JA.md`](docs/HOW_IT_FITS_AND_RUNS_JA.md)** |
+| **速度・精度の測定方法と全実測結果・オフライン再検証手順** | **[`docs/BENCHMARKS_AND_METHODOLOGY_JA.md`](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** |
 | **ソースコードの読み方・CUDA 詳細・Gate-1 検証** | [`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md) |
 | **V100×6 + 3090×2 単独 PC で Kimi 2.78T を動かす手順書** | [`docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md`](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) |
 | **Kimi 2.78T 圧縮アーキテクチャ PowerPoint（12 枚）** | [`docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx`](docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx) |

@@ -1,6 +1,6 @@
 # ds41-trellis-v2（`KTR4` / `KTR3`）— DeepSeek-V4.1-Flash (552B)
 
-[🇬🇧 English](README.md) · ← [日本語トップガイド](../README_JA.md) · 📘 [なぜ動くか・ECC精度回復 図解](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README_JA.md)
+[🇬🇧 English](README.md) · ← [日本語トップガイド](../README_JA.md) · 📘 [なぜ動くか・ECC精度回復 図解](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · 📊 [速度・精度の測定法と結果](../docs/BENCHMARKS_AND_METHODOLOGY_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README_JA.md)
 
 **`DeepSeek-V4.1-Flash-1214`**（総パラメータ `552B`、40 MoE 層 × 384 体、活性 `top_k = 6` + 共有 1 体）を、実効 ~1.5〜2.2 bit・ファストパス SSD 読込ゼロで常駐動作させ、さらに Type-II HARQ 軟判定による **選択的 4-bit MXFP4 再検証（`ECC-KTR4`）** で精度を回復するための MIT オープンソース CUDA カーネル・`llama.cpp` 統合・決定論的エンコーダ・導入スクリプト・未編集ベンチマークログ一式です。
 

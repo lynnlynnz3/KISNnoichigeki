@@ -1,6 +1,6 @@
 # kimi-k31-pro-gb10（`KTR4` / `V8MB` / `V7`）— Kimi-K3.1-Pro (2.78T)
 
-[🇬🇧 English](README.md) · ← [日本語トップガイド](../README_JA.md) · 📘 [なぜ動くか・ECC精度回復 図解](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · 🖥️ [V100+3090 PC 導入ガイド](../docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md)
+[🇬🇧 English](README.md) · ← [日本語トップガイド](../README_JA.md) · 📘 [なぜ動くか・ECC精度回復 図解](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · 📊 [速度・精度の測定法と結果](../docs/BENCHMARKS_AND_METHODOLOGY_JA.md) · 🖥️ [V100+3090 PC 導入ガイド](../docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md)
 
 **`Kimi-K3.1-Pro`**（総パラメータ `2.78T`、93 層・92 MoE 層 × 896 体）を **単独 `V100×N + RTX 3090×N` PC（`144〜176 GiB` VRAM・ローカル NVMe RAID・100GbE 不要）** または **`2× 4TB DGX Spark` (`200GbE`)** 上で動かすための MIT オープンソース CUDA エンジン・`< 10 µs` C++ 直積オートマトン・`KISNV8MB` 4-bit Top-1,024 混載オーバーレイ・導入ランチャー群です。
 

@@ -1,6 +1,6 @@
 # ds41-trellis-v2 (`KTR4` / `KTR3`) — DeepSeek-V4.1-Flash (552B)
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · ← [English Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive](../docs/HOW_IT_FITS_AND_RUNS_EN.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README.md)
+[🇯🇵 日本語 (Japanese)](README_JA.md) · ← [English Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive](../docs/HOW_IT_FITS_AND_RUNS_EN.md) · 📊 [Benchmarks & Methodology](../docs/BENCHMARKS_AND_METHODOLOGY_EN.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README.md)
 
 MIT-licensed CUDA kernels, `llama.cpp` runtime integrations, deterministic encoders, turnkey installers, and auditable benchmark logs for **`DeepSeek-V4.1-Flash-1214`** (`552B` total, `40` MoE layers × `384` routed experts, `top_k = 6` + `1` shared expert) running at ~1.5–2.2 effective bits with zero SSD reads on the fast path — plus opt-in **`KTR4` (`ECC-KTR4`: Selective Exact 4-Bit MXFP4 Re-Verification)** via Type-II HARQ Margin-Lock.
 

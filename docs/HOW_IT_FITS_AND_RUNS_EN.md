@@ -1,6 +1,6 @@
 # How 2.78T (1.56 TB) & 552B MoE Models Fit and Run Fast in 128–144 GiB
 
-[🇯🇵 日本語 (Japanese)](HOW_IT_FITS_AND_RUNS_JA.md) · ← [English Home](../README.md) · [`ds41-trellis-v2` (DeepSeek-V4.1 552B)](../ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi-K3.1-Pro 2.78T)](../kimi-k31-pro-gb10/README.md)
+[🇯🇵 日本語 (Japanese)](HOW_IT_FITS_AND_RUNS_JA.md) · ← [English Home](../README.md) · 📊 [Benchmarks & Methodology](BENCHMARKS_AND_METHODOLOGY_EN.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](../kimi-k31-pro-gb10/README.md)
 
 The most common question about **KISNnoichigeki** is simple:
 > *Official 4-bit `DeepSeek-V4.1-Flash` (552B) is ~300+ GiB, and official 4-bit `Kimi-K3.1-Pro` (2.78T) is **1.56 TB**. How can they possibly fit and run at `16–67 tok/s` (DS41) and `8+ tok/s` (Kimi) on a single `128 GB` DGX Spark or one used `6× V100 + 2× RTX 3090` PC (`144 GiB` VRAM, zero InfiniBand)?*
@@ -114,6 +114,7 @@ Because **Dense Spine** and **Sparse MoE** have completely different parallelism
 
 ## Related English Pages
 - [Repository Home (English)](../README.md)
+- [Benchmark Methodology & Verified Results](BENCHMARKS_AND_METHODOLOGY_EN.md)
 - [`ds41-trellis-v2` — DeepSeek-V4.1-Flash (552B) Benchmarks & Quickstart](../ds41-trellis-v2/README.md)
 - [`kimi-k31-pro-gb10` — Kimi-K3.1-Pro (2.78T) Benchmarks, 33Q Audit & Quickstart](../kimi-k31-pro-gb10/README.md)
 - [V6 Series — Lossless Greedy Certification, Apple Silicon Metal & LingSante 560B](V6_SERIES.md)

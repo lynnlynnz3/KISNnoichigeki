@@ -1,6 +1,6 @@
 # KISNnoichigeki
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 📘 **[How 2.78T & 552B Fit & Run Fast + ECC Accuracy Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · [`ds41-trellis-v2` (DeepSeek-V4.1 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi-K3.1-Pro 2.78T)](kimi-k31-pro-gb10/README.md)
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 📘 **[How It Fits & ECC Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 📊 **[Benchmarks & Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md)
 
 Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `< 10 µs` Product-Automaton controllers, and turnkey kits for running frontier sparse MoE models (**`DeepSeek-V4.1-Flash-1214` 552B** & **`Kimi-K3.1-Pro` 2.78T**) on **single workstations (`1–2× DGX Spark`) or standalone multi-GPU PCs (`V100 + RTX 3090`, zero `100GbE`)** via **`KTR4` (`ECC-KTR4` — Adaptive Mixed-Precision MoE with Selective 4-Bit HARQ Re-Verification)**.
 
@@ -9,6 +9,8 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
 ---
 
 ## 1. At-a-Glance Verified Benchmarks (`T = 0`, Unedited Raw Logs)
+
+> **Full Measurement Protocol & Audit Tables**: See **[Benchmark Methodology & Verified Results](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** for exact `tok/s`, E2E, Swap, Gate-1, 4-Arm Ablation, 1-Token AR PPL, and 33Q audit methodology.
 
 ### 1-1. `DeepSeek-V4.1-Flash-1214` (552B, `40` MoE layers × `384` experts)
 
@@ -88,6 +90,7 @@ CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 ./run_kimi_ktr4_6xv100_16g_2x3090.sh
 - **[`ds41-trellis-v2/`](ds41-trellis-v2/README.md)** — `DeepSeek-V4.1-Flash-1214` (552B) `KTR4` / `KTR3` / `KTR2` kernels, runtime, encoders, installers, and raw benchmark logs *(standalone mirror: [`lynnlynnz3/ds41-trellis-v2`](https://github.com/lynnlynnz3/ds41-trellis-v2))*.
 - **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)** — `Kimi-K3.1-Pro` (2.78T) `KTR4` / `V8MB` / `V7` Spine & MoE CUDA engines, C++ Product Automaton, launchers, and audited 33Q/4T logs.
 - **[`docs/HOW_IT_FITS_AND_RUNS_EN.md`](docs/HOW_IT_FITS_AND_RUNS_EN.md)** — Visual technical deep-dive: why 2.78T & 552B fit and run fast (Neuron Functions, `< 10 µs` Product Automaton, Heterogeneous EP × Spine Parallelism) and how `ECC-KTR4` HARQ recovers accuracy.
+- **[`docs/BENCHMARKS_AND_METHODOLOGY_EN.md`](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** — Complete speed & accuracy measurement methodology, Gate-1 verification, consolidated result tables, and offline re-verification commands.
 - **[`README_JA.md`](README_JA.md)** — Complete Japanese documentation tree ([`HOW_IT_FITS_AND_RUNS_JA.md`](docs/HOW_IT_FITS_AND_RUNS_JA.md), [`ds41-trellis-v2/README_JA.md`](ds41-trellis-v2/README_JA.md), [`kimi-k31-pro-gb10/README_JA.md`](kimi-k31-pro-gb10/README_JA.md)).
 - **[`scripts/kimi_ds41_oyako_chat.py`](scripts/kimi_ds41_oyako_chat.py)** — Multi-node live chat demo pairing `Kimi 2.78T` ↔ `DeepSeek 552B`.
 - **[`docs/V6_SERIES.md`](docs/V6_SERIES.md)** — Lossless Greedy `V6.6.1` certification (`22.86 tok/s`, `100/100`), Apple Silicon Mac Metal (`64 GB+`), and [`LingSante-3.1-flash` 560B clinical guide](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md).
