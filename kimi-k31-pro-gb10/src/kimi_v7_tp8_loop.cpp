@@ -37,6 +37,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -362,6 +363,13 @@ struct KimiTp8LoopContext {
     // ---- 投機ツリー検証向け FFN 近似・枝エキスパート共有プール設定 (既定は完全無効) ----
     int32_t                 spec_branch_pool_cap = 0;
     uint8_t                 spec_layer_skip_mask[kTp8LoopNumLayersTotal] = {};
+
+    // ---- マルチ GPU パイプライン Spine 設定 (既定 OFF: 全層で spine_api.spine_handle を使用) ----
+    // 所有権なし: 各層の Spine ハンドル寿命は呼び出し側 (`KimiV7FastRunner`) が管理する。
+    bool                    pipeline_spine_enabled = false;
+    void*                   pipeline_spine_handles[kTp8LoopNumLayersTotal] = {};
+    KimiTp8HandoffStateFn   pipeline_handoff_fn = nullptr;
+    KimiTp8HandoffStateFn   pipeline_sync_aux_fn = nullptr;
 };
 
 // ---- 決定論的 Top-K 選出 (降順スコア・同値時は昇順 exp_id で決定論的) ----
@@ -1817,6 +1825,47 @@ int32_t kimi_tp8_loop_scout_observe_layer(
     return 0;
 }
 
+int32_t kimi_tp8_loop_configure_pipeline_spine(
+    void* handle,
+    void* const* layer_spine_handles,
+    int32_t n_layers,
+    KimiTp8HandoffStateFn handoff_fn,
+    KimiTp8HandoffStateFn sync_aux_fn) {
+    if (!handle) {
+        return kErrorInvalidArg;
+    }
+    auto* ctx = static_cast<KimiTp8LoopContext*>(handle);
+    if (layer_spine_handles == nullptr || n_layers <= 0) {
+        ctx->pipeline_spine_enabled = false;
+        std::memset(ctx->pipeline_spine_handles, 0, sizeof(ctx->pipeline_spine_handles));
+        ctx->pipeline_handoff_fn = nullptr;
+        ctx->pipeline_sync_aux_fn = nullptr;
+        return 0;
+    }
+    if (n_layers > kTp8LoopNumLayersTotal || handoff_fn == nullptr) {
+        return kErrorInvalidArg;
+    }
+    for (int32_t il = 0; il < kTp8LoopNumLayersTotal; ++il) {
+        ctx->pipeline_spine_handles[il] = (il < n_layers && layer_spine_handles[il] != nullptr)
+            ? layer_spine_handles[il]
+            : ctx->spine_api.spine_handle;
+    }
+    ctx->pipeline_handoff_fn = handoff_fn;
+    ctx->pipeline_sync_aux_fn = sync_aux_fn;
+    ctx->pipeline_spine_enabled = true;
+    return 0;
+}
+
+static inline void* resolve_layer_spine_handle(const KimiTp8LoopContext* ctx, int32_t layer_idx) {
+    if (ctx->pipeline_spine_enabled &&
+        layer_idx >= 0 &&
+        layer_idx < kTp8LoopNumLayersTotal &&
+        ctx->pipeline_spine_handles[layer_idx] != nullptr) {
+        return ctx->pipeline_spine_handles[layer_idx];
+    }
+    return ctx->spine_api.spine_handle;
+}
+
 int32_t kimi_tp8_loop_set_spec_ffn_approx(
     void* handle,
     int32_t branch_expert_pool_cap,
@@ -1933,15 +1982,17 @@ int32_t kimi_tp8_loop_run_step(
         std::memset(ctx->nl_step_enqueued_bitmap, 0, sizeof(ctx->nl_step_enqueued_bitmap));
     }
 
-    // 1) ピン留め済み `h_embed_buf` へ入力埋め込みをステージして `begin_step` 実行
+    // 1) ピン留め済み `h_embed_buf` へ入力埋め込みをステージして先頭層所有 GPU で `begin_step` 実行
     float* const pinned_embed = ctx->h_embed_buf.as_f32();
     const size_t embed_bytes =
         static_cast<size_t>(n_tok) * static_cast<size_t>(kTp8LoopHiddenDim) * sizeof(float);
     if (h_embed_host != pinned_embed) {
         std::memcpy(pinned_embed, h_embed_host, embed_bytes);
     }
-    int32_t rc = ctx->spine_api.begin_step(ctx->spine_api.spine_handle, pinned_embed, n_tok, anchor_token_id);
+    void* cur_spine = resolve_layer_spine_handle(ctx, layer_ids[0]);
+    int32_t rc = ctx->spine_api.begin_step(cur_spine, pinned_embed, n_tok, anchor_token_id);
     if (rc != 0) {
+        std::fprintf(stderr, "[TP8-LOOP][ERR] stage=begin_step layer=%d rc=%d n_tok=%d\n", layer_ids[0], rc, n_tok);
         return rc;
     }
 
@@ -1949,14 +2000,30 @@ int32_t kimi_tp8_loop_run_step(
     float* const pinned_x_lat = ctx->x_lat_buf.as_f32();
     float* const pinned_y_lat = ctx->y_lat_buf.as_f32();
 
-    // 2) 全層シングルループ (Python 往復ゼロ・ページ可能バウンスゼロ)
+    // 2) 全層シングルループ (Python 往復ゼロ・ページ可能バウンスゼロ・必要時のみ Spine GPU 引継)
     for (int32_t idx = 0; idx < n_layers; ++idx) {
         const int32_t il = layer_ids[idx];
         const LayerEntry& layer = ctx->layers[il];
 
+        void* const layer_spine = resolve_layer_spine_handle(ctx, il);
+        if (layer_spine != cur_spine) {
+            if (ctx->pipeline_handoff_fn == nullptr) {
+                return kErrorMissingApiFn;
+            }
+            rc = ctx->pipeline_handoff_fn(cur_spine, layer_spine);
+            if (rc != 0) {
+                std::fprintf(stderr, "[TP8-LOOP][ERR] stage=handoff layer=%d rc=%d n_tok=%d\n", il, rc, n_tok);
+                return rc;
+            }
+            cur_spine = layer_spine;
+        }
+
         if (custom_aux_slots != nullptr && custom_aux_slots[il] >= 0) {
-            rc = ctx->spine_api.record_aux_hidden_slot(ctx->spine_api.spine_handle, custom_aux_slots[il]);
-            if (rc != 0) return rc;
+            rc = ctx->spine_api.record_aux_hidden_slot(cur_spine, custom_aux_slots[il]);
+            if (rc != 0) {
+                std::fprintf(stderr, "[TP8-LOOP][ERR] stage=record_aux layer=%d rc=%d n_tok=%d\n", il, rc, n_tok);
+                return rc;
+            }
         }
 
         if (ctx->spec_prefetch != 0 && il >= 1 && ctx->moe_api.prefetch_hint != nullptr &&
@@ -1976,39 +2043,49 @@ int32_t kimi_tp8_loop_run_step(
         if (layer.is_dsa != 0) {
             const int32_t is_exp = (il == export_dsa_layer) ? 1 : 0;
             if (tree_plan != nullptr) {
-                rc = ctx->spine_api.dsa_layer_tree_step(ctx->spine_api.spine_handle, il, tree_plan, is_exp);
+                rc = ctx->spine_api.dsa_layer_tree_step(cur_spine, il, tree_plan, is_exp);
             } else {
-                rc = ctx->spine_api.dsa_layer_step(ctx->spine_api.spine_handle, il, is_exp, anchor_token_id);
+                rc = ctx->spine_api.dsa_layer_step(cur_spine, il, is_exp, anchor_token_id);
             }
         } else {
             if (tree_plan != nullptr) {
-                rc = ctx->spine_api.kda_layer_tree_step(ctx->spine_api.spine_handle, il, tree_plan);
+                rc = ctx->spine_api.kda_layer_tree_step(cur_spine, il, tree_plan);
             } else {
-                rc = ctx->spine_api.kda_layer_step(ctx->spine_api.spine_handle, il, save_snapshot);
+                rc = ctx->spine_api.kda_layer_step(cur_spine, il, save_snapshot);
             }
         }
         st.attn_ms += (now_ms() - t_a0);
-        if (rc != 0) return rc;
+        if (rc != 0) {
+            std::fprintf(stderr, "[TP8-LOOP][ERR] stage=%s layer=%d rc=%d n_tok=%d\n",
+                         (layer.is_dsa != 0) ? "dsa" : "kda", il, rc, n_tok);
+            return rc;
+        }
 
         // 2B) Layer 0 Dense MLP または Layer 1..92 MoE
         if (il == 0) {
             const double t_d0 = now_ms();
-            rc = ctx->spine_api.dense_mlp_step(ctx->spine_api.spine_handle, 0);
+            rc = ctx->spine_api.dense_mlp_step(cur_spine, 0);
             st.dense_mlp_ms += (now_ms() - t_d0);
-            if (rc != 0) return rc;
+            if (rc != 0) {
+                std::fprintf(stderr, "[TP8-LOOP][ERR] stage=dense_mlp layer=%d rc=%d n_tok=%d\n", il, rc, n_tok);
+                return rc;
+            }
             continue;
         }
 
         // MoE Pre-Step (ピン留め `r_logits_buf` / `x_lat_buf` へ直接 D2H + 1/N Shared Expert 非同期起動)
         const double t_pre0 = now_ms();
         rc = ctx->spine_api.moe_pre_step(
-            ctx->spine_api.spine_handle,
+            cur_spine,
             il,
             pinned_r_logits,
             pinned_x_lat,
             /*launch_shared_async=*/1);
         st.moe_pre_ms += (now_ms() - t_pre0);
-        if (rc != 0) return rc;
+        if (rc != 0) {
+            std::fprintf(stderr, "[TP8-LOOP][ERR] stage=moe_pre layer=%d rc=%d n_tok=%d\n", il, rc, n_tok);
+            return rc;
+        }
 
         // 投機検証ツリーかつ層スキップ指定時は Routed MoE FFN を丸ごと省略し、
         // Spine の `shared_experts` のみを加算 (`y_lat = 0` -> `rms_norm(0) = 0`)
@@ -2018,7 +2095,7 @@ int32_t kimi_tp8_loop_run_step(
             std::memset(pinned_y_lat, 0, y_bytes);
             const double t_post0 = now_ms();
             rc = ctx->spine_api.moe_post_step(
-                ctx->spine_api.spine_handle,
+                cur_spine,
                 il,
                 pinned_y_lat,
                 /*add_cached_shared=*/1);
@@ -2161,6 +2238,8 @@ int32_t kimi_tp8_loop_run_step(
                     continue;
                 }
                 st.moe_fwd_ms += (now_ms() - t_mf0);
+                std::fprintf(stderr, "[TP8-LOOP][ERR] stage=moe_fwd layer=%d rc=%d n_tok=%d cur_n=%d\n",
+                             il, rc, n_tok, cur_n);
                 return rc;
             }
         }
@@ -2172,22 +2251,37 @@ int32_t kimi_tp8_loop_run_step(
         // MoE Post-Step (ピン留め `y_lat_buf` をそのまま H2D、内部 1 回 RMSNorm + キャッシュ済み Shared 加算)
         const double t_post0 = now_ms();
         rc = ctx->spine_api.moe_post_step(
-            ctx->spine_api.spine_handle,
+            cur_spine,
             il,
             pinned_y_lat,
             /*add_cached_shared=*/1);
         st.moe_post_ms += (now_ms() - t_post0);
-        if (rc != 0) return rc;
+        if (rc != 0) {
+            std::fprintf(stderr, "[TP8-LOOP][ERR] stage=moe_post layer=%d rc=%d n_tok=%d\n", il, rc, n_tok);
+            return rc;
+        }
     }
 
-    // 3) 出力最終正規化 (`run_lm_head != 0` のみ)
+    // 2.5) マルチ GPU パイプライン Spine 時: 最終層 GPU の `d_aux_hidden` と L92 選択ページ表を主 GPU へ同期
+    if (ctx->pipeline_spine_enabled &&
+        ctx->pipeline_sync_aux_fn != nullptr &&
+        cur_spine != ctx->spine_api.spine_handle) {
+        rc = ctx->pipeline_sync_aux_fn(cur_spine, ctx->spine_api.spine_handle);
+        if (rc != 0) {
+            std::fprintf(stderr, "[TP8-LOOP][ERR] stage=sync_aux rc=%d n_tok=%d\n", rc, n_tok);
+            return rc;
+        }
+    }
+
+    // 3) 出力最終正規化 (`run_lm_head != 0` のみ、最終層所有 GPU `cur_spine` で実行)
     if (run_lm_head != 0) {
         const double t_fin0 = now_ms();
         float* const pinned_h_normed = ctx->h_normed_buf.as_f32();
         const int32_t last_only_flag = (last_token_only != 0) ? 1 : 0;
-        rc = ctx->spine_api.finalize_hidden(ctx->spine_api.spine_handle, pinned_h_normed, last_only_flag);
+        rc = ctx->spine_api.finalize_hidden(cur_spine, pinned_h_normed, last_only_flag);
         if (rc != 0) {
             st.finalize_ms += (now_ms() - t_fin0);
+            std::fprintf(stderr, "[TP8-LOOP][ERR] stage=finalize rc=%d n_tok=%d\n", rc, n_tok);
             return rc;
         }
         const int32_t out_rows = (last_only_flag != 0) ? 1 : n_tok;

@@ -120,6 +120,11 @@ typedef int32_t (*KimiTp8FinalizeHiddenFn)(
     float* out_h_normed_host,
     int32_t last_token_only);
 
+// マルチ GPU パイプライン Spine 状態引継 / 末尾 aux 同期用コールバック
+typedef int32_t (*KimiTp8HandoffStateFn)(
+    void* src_handle,
+    void* dst_handle);
+
 struct KimiTp8LoopSpineApi {
     void*                     spine_handle;
     KimiTp8BeginStepFn        begin_step;
@@ -307,6 +312,19 @@ int32_t kimi_tp8_loop_configure_moe_pool(
     int32_t n_experts,
     int32_t moe_evict_pagecache,
     int32_t spec_prefetch);
+
+// マルチ GPU パイプライン Spine 構成登録 (100% 後方互換・オプトイン):
+//   - `layer_spine_handles[0..n_layers-1]`: 各層 il を所有する Spine エンジンハンドル。
+//   - `handoff_fn`: 層間で所有ハンドルが切り替わる瞬間だけ呼ばれる状態引継関数 (例: `kimi_fast_single_handoff_state`)。
+//   - `sync_aux_fn`: 最終層の所有ハンドルが `spine_api.spine_handle` と異なる場合、ステップ末尾で
+//     `d_aux_hidden` と L92 ページ表を主 GPU へ同期する関数 (NULL 許容)。
+//   - 未呼出時は従来通り全層で `spine_api.spine_handle` を使用 (既存 TP8 / 単一 GPU とビット同一)。
+int32_t kimi_tp8_loop_configure_pipeline_spine(
+    void* handle,
+    void* const* layer_spine_handles,
+    int32_t n_layers,
+    KimiTp8HandoffStateFn handoff_fn,
+    KimiTp8HandoffStateFn sync_aux_fn);
 
 // 層毎パラメータの事前登録 (`r_bias`・パス文字列は C++ 側でコピー所有するため呼出後解放可)
 int32_t kimi_tp8_loop_configure_layer(

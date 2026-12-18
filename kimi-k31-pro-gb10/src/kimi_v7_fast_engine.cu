@@ -3838,8 +3838,11 @@ static void refresh_aggregated_dspark_top_pages(
     if (n_pages <= max_pages) {
         for (int32_t p = 0; p < n_pages; ++p) eng->h_l92_top_page_ids[p] = p;
         eng->n_selected_pages = n_pages;
-        cudaMemcpy(eng->d_l92_top_page_ids, eng->h_l92_top_page_ids,
-                   static_cast<size_t>(n_pages) * sizeof(int32_t), cudaMemcpyHostToDevice);
+        if (eng->d_l92_top_page_ids != nullptr) {
+            cudaSetDevice(eng->gpu_idx);
+            cudaMemcpy(eng->d_l92_top_page_ids, eng->h_l92_top_page_ids,
+                       static_cast<size_t>(n_pages) * sizeof(int32_t), cudaMemcpyHostToDevice);
+        }
         return;
     }
 
@@ -3851,6 +3854,14 @@ static void refresh_aggregated_dspark_top_pages(
         if (eng->dsa_layer_ctx[s] != anchor_ctx_len) continue;
         const int32_t offset = anchor_ctx_len - eng->dsa_snap_prev_len[s] - 1;
         if (offset < 0 || offset >= eng->dsa_snap_n_tok[s]) continue;
+        const size_t need_iq = static_cast<size_t>(offset + 1) * kIdxNumHeads * kIdxHeadDim;
+        const size_t need_iw = static_cast<size_t>(offset + 1) * kIdxNumHeads;
+        const size_t need_ik = static_cast<size_t>(anchor_ctx_len) * kIdxHeadDim;
+        if (eng->dsa_snap_iq[s].size() < need_iq ||
+            eng->dsa_snap_iw[s].size() < need_iw ||
+            eng->h_dsa_ik[s].size() < need_ik) {
+            continue;
+        }
         const float* iq_a = eng->dsa_snap_iq[s].data() +
                             static_cast<size_t>(offset) * kIdxNumHeads * kIdxHeadDim;
         const float* iw_a = eng->dsa_snap_iw[s].data() +
@@ -3893,8 +3904,11 @@ static void refresh_aggregated_dspark_top_pages(
     std::sort(picked.begin(), picked.end());
     eng->n_selected_pages = static_cast<int32_t>(picked.size());
     for (int32_t i = 0; i < eng->n_selected_pages; ++i) eng->h_l92_top_page_ids[i] = picked[i];
-    cudaMemcpy(eng->d_l92_top_page_ids, eng->h_l92_top_page_ids,
-               static_cast<size_t>(eng->n_selected_pages) * sizeof(int32_t), cudaMemcpyHostToDevice);
+    if (eng->d_l92_top_page_ids != nullptr) {
+        cudaSetDevice(eng->gpu_idx);
+        cudaMemcpy(eng->d_l92_top_page_ids, eng->h_l92_top_page_ids,
+                   static_cast<size_t>(eng->n_selected_pages) * sizeof(int32_t), cudaMemcpyHostToDevice);
+    }
 }
 
 #if defined(__linux__)
@@ -4736,8 +4750,10 @@ int32_t kimi_v7_engine_rollback(void* handle, int32_t target_ctx_len, int32_t ne
         eng->n_selected_pages = eng->prev_n_selected_pages;
         std::memcpy(eng->h_l92_top_page_ids, eng->prev_top_page_ids,
                     static_cast<size_t>(eng->n_selected_pages) * sizeof(int32_t));
-        cudaMemcpy(eng->d_l92_top_page_ids, eng->h_l92_top_page_ids,
-                   static_cast<size_t>(eng->n_selected_pages) * sizeof(int32_t), cudaMemcpyHostToDevice);
+        if (eng->d_l92_top_page_ids != nullptr) {
+            cudaMemcpy(eng->d_l92_top_page_ids, eng->h_l92_top_page_ids,
+                       static_cast<size_t>(eng->n_selected_pages) * sizeof(int32_t), cudaMemcpyHostToDevice);
+        }
         eng->last_anchor_token_id = (new_anchor_token_id >= 0) ? new_anchor_token_id : eng->prev_anchor_token_id;
         eng->last_step_tokens = 0;
         eng->aux_hidden_full_tokens = 0;
@@ -4779,11 +4795,13 @@ int32_t kimi_v7_engine_kda_tree_step(
     KdaLayerState& st = eng->kda_states[kslot];
 
     // ツリー検証開始前の確定状態および全ノード入力を保存 (commit_tree_path で勝者経路のみ厳密再適用)
+    // 未コミットツリーの上書き再検証 (KTR4 HARQ) 時は確定済み起点 `snap_ctx_len` を保持して二重前進を防止する。
+    const int32_t base_ctx = st.tree_active ? st.snap_ctx_len : st.cur_ctx_len;
     st.has_snapshot = true;
     st.hist_on_device = false;
     st.tree_active = true;
     st.tree_n_nodes = n_nodes;
-    st.snap_ctx_len = st.cur_ctx_len;
+    st.snap_ctx_len = base_ctx;
     if (layer_res_gpu) {
         cudaMemcpyAsync(kda_resident_snap_ptr(eng, pslot), kda_resident_state_ptr(eng, pslot),
                         kKdaStateBytesPerLayer, cudaMemcpyDeviceToDevice);
@@ -4978,10 +4996,11 @@ int32_t kimi_v7_engine_dsa_tree_step(
     cudaSetDevice(eng->gpu_idx);
 
     const int32_t n_nodes = plan->n_nodes;
-    const int32_t prev_len = eng->dsa_layer_ctx[dslot];
+    const bool superseding_tree = eng->dsa_tree_active[dslot];
+    const int32_t prev_len = superseding_tree ? eng->dsa_tree_prev_len[dslot] : eng->dsa_layer_ctx[dslot];
     if (prev_len + n_nodes > eng->max_ctx_len) return -3;
 
-    if (is_export_layer) {
+    if (is_export_layer && !superseding_tree) {
         eng->export_dsa_slot = dslot;
         eng->export_dsa_layer_idx = layer_idx;
         eng->prev_n_selected_pages = eng->n_selected_pages;
@@ -5097,8 +5116,13 @@ int32_t kimi_v7_engine_commit_tree_path(
                 }
             }
             eng->dsa_layer_ctx[s] = base + L;
-            eng->dsa_snap_prev_len[s] = base;
-            eng->dsa_snap_n_tok[s] = L;
+            if (has_snap_iq && has_snap_iw) {
+                eng->dsa_snap_prev_len[s] = base;
+                eng->dsa_snap_n_tok[s] = L;
+            } else {
+                eng->dsa_snap_prev_len[s] = 0;
+                eng->dsa_snap_n_tok[s] = 0;
+            }
             eng->dsa_tree_active[s] = false;
         }
     }
@@ -5207,6 +5231,10 @@ int32_t kimi_v7_engine_commit_tree_path(
     }
 
     eng->cur_ctx_len = eng->tree_pending_base_ctx + L;
+    if (eng->export_dsa_slot >= 0 && eng->export_dsa_slot < kNumDsaLayers &&
+        eng->dsa_layer_ctx[eng->export_dsa_slot] > eng->cur_ctx_len) {
+        eng->dsa_layer_ctx[eng->export_dsa_slot] = eng->cur_ctx_len;
+    }
     eng->last_step_tokens = L;
     if (new_anchor_token_id >= 0) eng->last_anchor_token_id = new_anchor_token_id;
     eng->tree_step_pending = false;
@@ -6479,11 +6507,12 @@ int32_t kimi_v7_engine_kda_layer_fused_tree_step(
     const int32_t n_nodes = plan->n_nodes;
     const size_t io_elems = static_cast<size_t>(n_nodes) * kHiddenDim;
     KdaLayerState& st = eng->kda_states[kslot];
+    const int32_t base_ctx = st.tree_active ? st.snap_ctx_len : st.cur_ctx_len;
     st.has_snapshot = true;
     st.hist_on_device = true;
     st.tree_active = true;
     st.tree_n_nodes = n_nodes;
-    st.snap_ctx_len = st.cur_ctx_len;
+    st.snap_ctx_len = base_ctx;
     st.snap_n_tok = n_nodes;
 
     // 1) 1 回だけ H2D -> 7 本の射影を直接 d_hist_* へ格納 (commit_tree_path 用の生履歴を 0 追加コピーで確保!)
@@ -7222,7 +7251,9 @@ static int32_t run_dsa_layer_fused_core(
 
     for (int32_t t0 = 0; t0 < n_tok; t0 += kMaxStepTokens) {
         const int32_t cur_t = std::min(kMaxStepTokens, n_tok - t0);
-        const int32_t prev_len = eng->dsa_layer_ctx[dslot];
+        const int32_t prev_len = (is_tree && t0 == 0 && eng->dsa_tree_active[dslot])
+            ? eng->dsa_tree_prev_len[dslot]
+            : eng->dsa_layer_ctx[dslot];
         const size_t t_u = static_cast<size_t>(cur_t);
 
         // 非重複固定レイアウト (すべて 256 KiB 整列, `T<=32` で `d_x_buf` / `d_y_buf` 16 MiB 以内に完全収容)
@@ -7416,7 +7447,10 @@ int32_t kimi_v7_engine_dsa_record_indexer_only(
     if (dslot < 0) return -2;
     auto* eng = static_cast<KimiV7FastEngine*>(handle);
     if (!eng->has_kv_kda_states) return -5;
-    const int32_t prev_len = advance_ctx ? eng->dsa_layer_ctx[dslot] : (eng->dsa_layer_ctx[dslot] - n_tok);
+    const bool superseding_tree = (is_tree_step != 0) && eng->dsa_tree_active[dslot];
+    const int32_t prev_len = superseding_tree
+        ? eng->dsa_tree_prev_len[dslot]
+        : (advance_ctx ? eng->dsa_layer_ctx[dslot] : (eng->dsa_layer_ctx[dslot] - n_tok));
     if (prev_len < 0 || prev_len + n_tok > eng->max_ctx_len) return -3;
 
     const int32_t keep_n = std::min(n_tok, kMaxStepTokens);
@@ -7457,14 +7491,17 @@ static int32_t ensure_single_loop_buffers(KimiV7FastEngine* eng) {
     if (eng->d_single_h_cur && eng->d_single_prefix_sum && eng->d_single_resi_stack &&
         eng->d_single_tmp_cur && eng->d_single_attn_out && eng->d_single_pre_out &&
         eng->d_moe_cur_buf && eng->d_moe_shared_buf &&
+        eng->d_aux_hidden && eng->d_l92_top_page_ids &&
         eng->single_copy_stream && eng->ev_single_pre_done && eng->ev_single_h2d_done) {
         return 0;
     }
     if (cudaSetDevice(eng->gpu_idx) != cudaSuccess) return -4;
 
-    const size_t act_bytes   = static_cast<size_t>(kMaxStepTokens) * kHiddenDim * sizeof(float);
-    const size_t stack_bytes = static_cast<size_t>(kSingleLoopMaxResiStackSlots) * act_bytes;
-    const size_t pre_bytes   = kSingleLoopPreOutFloats * sizeof(float);
+    const size_t act_bytes      = static_cast<size_t>(kMaxStepTokens) * kHiddenDim * sizeof(float);
+    const size_t stack_bytes    = static_cast<size_t>(kSingleLoopMaxResiStackSlots) * act_bytes;
+    const size_t pre_bytes      = kSingleLoopPreOutFloats * sizeof(float);
+    const size_t aux_bytes      = static_cast<size_t>(kMaxStepTokens) * kKimiDsparkAuxLayerCount * kHiddenDim * sizeof(__half);
+    const size_t top_page_bytes = static_cast<size_t>(kKimiDsparkMaxSelectedPages) * sizeof(int32_t);
 
     size_t need_bytes = 0ULL;
     if (!eng->d_single_h_cur)      need_bytes += act_bytes;
@@ -7475,12 +7512,14 @@ static int32_t ensure_single_loop_buffers(KimiV7FastEngine* eng) {
     if (!eng->d_single_pre_out)    need_bytes += pre_bytes;
     if (!eng->d_moe_cur_buf)       need_bytes += act_bytes;
     if (!eng->d_moe_shared_buf)    need_bytes += act_bytes;
+    if (!eng->d_aux_hidden)        need_bytes += aux_bytes;
+    if (!eng->d_l92_top_page_ids)  need_bytes += top_page_bytes;
 
     size_t vfree = 0ULL, vtot = 0ULL;
     if (query_device_free_bytes_unified_aware(eng->gpu_idx, &vfree, &vtot) != cudaSuccess) return -4;
     if (vfree < need_bytes + eng->min_free_after_alloc_bytes) return -5;
 
-    auto alloc_dev = [](float** ptr, size_t bytes) -> bool {
+    auto alloc_dev = [](auto** ptr, size_t bytes) -> bool {
         if (*ptr != nullptr) return true;
         return cudaMalloc(ptr, bytes) == cudaSuccess;
     };
@@ -7491,7 +7530,9 @@ static int32_t ensure_single_loop_buffers(KimiV7FastEngine* eng) {
         !alloc_dev(&eng->d_single_attn_out, act_bytes) ||
         !alloc_dev(&eng->d_single_pre_out, pre_bytes) ||
         !alloc_dev(&eng->d_moe_cur_buf, act_bytes) ||
-        !alloc_dev(&eng->d_moe_shared_buf, act_bytes)) {
+        !alloc_dev(&eng->d_moe_shared_buf, act_bytes) ||
+        !alloc_dev(&eng->d_aux_hidden, aux_bytes) ||
+        !alloc_dev(&eng->d_l92_top_page_ids, top_page_bytes)) {
         return -3;
     }
     if (!eng->single_copy_stream && cudaStreamCreate(&eng->single_copy_stream) != cudaSuccess) return -3;
@@ -7504,8 +7545,9 @@ static int32_t ensure_single_loop_buffers(KimiV7FastEngine* eng) {
         return -3;
     }
     if (!eng->h_pin_single_in) {
-        // ベストエフォート確保 (失敗時は同期フォールバックで安全動作)
-        if (cudaMallocHost(&eng->h_pin_single_in, act_bytes) != cudaSuccess) {
+        // 全 GPU 共有ピン留め領域 (ベストエフォート確保: 失敗時は同期フォールバック)
+        if (cudaHostAlloc(&eng->h_pin_single_in, act_bytes, cudaHostAllocPortable) != cudaSuccess) {
+            (void)cudaGetLastError();
             eng->h_pin_single_in = nullptr;
         }
     }
@@ -7637,7 +7679,8 @@ static int32_t run_single_dsa_layer_core(
     const int32_t n_tok = is_tree ? plan->n_nodes : eng->single_step_n_tok;
     if (n_tok <= 0 || n_tok > kMaxStepTokens || eng->single_step_n_tok != n_tok) return -1;
 
-    const int32_t prev_len = eng->dsa_layer_ctx[dslot];
+    const bool superseding_tree = is_tree && eng->dsa_tree_active[dslot];
+    const int32_t prev_len = superseding_tree ? eng->dsa_tree_prev_len[dslot] : eng->dsa_layer_ctx[dslot];
     const int32_t ctx_limit = (eng->local_dsa_max_ctx > 0) ? eng->local_dsa_max_ctx : eng->max_ctx_len;
     if (prev_len + n_tok > ctx_limit) return -3;
 
@@ -7647,10 +7690,11 @@ static int32_t run_single_dsa_layer_core(
 
     const int32_t idx_mode = eng->single_loop_layers[layer_idx].enable_dsa_indexer;
     const bool auto_idx = (dslot >= kNumDsaLayers - eng->top_page_agg_layers);
-    const bool want_idx = eng->has_kv_kda_states &&
-                          ((is_export_layer != 0) || (idx_mode > 0) || (idx_mode < 0 && auto_idx));
+    const bool want_idx_req = (is_export_layer != 0) || (idx_mode > 0) || (idx_mode < 0 && auto_idx);
+    bool want_idx = (eng->has_kv_kda_states || eng->d_l92_top_page_ids != nullptr) && want_idx_req;
     if (want_idx && (dp.wqb_kind == kWeightKindNone || dp.wk_kind == kWeightKindNone || dp.wp_kind == kWeightKindNone)) {
-        return -6;
+        if (eng->has_kv_kda_states) return -6;
+        want_idx = false;
     }
 
     const auto& kvb_mat = eng->resident_bf16[static_cast<size_t>(dp.kvb_bf16_wid)];
@@ -7772,7 +7816,7 @@ static int32_t run_single_dsa_layer_core(
     if (finish_single_attention_residual(eng, n_tok, banked) != 0) return -4;
 
     // 5) 状態前進 + Indexer スナップショット回収 (対象 4 層のみ) + DSpark Top-Page 更新
-    if (is_export_layer != 0) {
+    if (is_export_layer != 0 && !superseding_tree) {
         eng->prev_n_selected_pages = eng->n_selected_pages;
         std::memcpy(eng->prev_top_page_ids, eng->h_l92_top_page_ids,
                     static_cast<size_t>(eng->n_selected_pages) * sizeof(int32_t));
@@ -7796,7 +7840,7 @@ static int32_t run_single_dsa_layer_core(
         eng->dsa_snap_iq[dslot].resize(t_u * kIdxQDim);
         eng->dsa_snap_iw[dslot].resize(t_u * kIdxNumHeads);
         if (eng->h_dsa_ik[dslot].size() < static_cast<size_t>(prev_len + n_tok) * kIdxHeadDim) {
-            eng->h_dsa_ik[dslot].resize(static_cast<size_t>(eng->max_ctx_len) * kIdxHeadDim, 0.0f);
+            eng->h_dsa_ik[dslot].resize(static_cast<size_t>(ctx_limit) * kIdxHeadDim, 0.0f);
         }
         if (cudaMemcpyAsync(eng->dsa_snap_iq[dslot].data(), d_iq, t_u * kIdxQDim * sizeof(float),
                             cudaMemcpyDeviceToHost, st) != cudaSuccess ||
@@ -7875,6 +7919,9 @@ int32_t kimi_fast_pin_single_loop_layer_norms(
         const int32_t rc = kimi_v7_engine_register_moe_routed_norm(handle, layer_idx, routed_expert_norm_w, rdim);
         if (rc != 0) return rc;
     }
+    // 全パイプライン Spine GPU が MoE LRU 確保前に単一ループ状態スラブ (14.55–16.74 MiB) を先行予約する (冪等)
+    const int32_t buf_rc = ensure_single_loop_buffers(eng);
+    if (buf_rc != 0) return buf_rc;
     return 0;
 }
 
@@ -8169,11 +8216,12 @@ int32_t kimi_fast_single_kda_layer_tree_step(
     if (prep_rc != 0) return prep_rc;
 
     KdaLayerState& st = eng->kda_states[kslot];
+    const int32_t base_ctx = st.tree_active ? st.snap_ctx_len : st.cur_ctx_len;
     st.has_snapshot = true;
     st.hist_on_device = true;
     st.tree_active = true;
     st.tree_n_nodes = n_nodes;
-    st.snap_ctx_len = st.cur_ctx_len;
+    st.snap_ctx_len = base_ctx;
     st.snap_n_tok = n_nodes;
 
     cudaStream_t cst = eng->compute_stream;
@@ -8464,6 +8512,175 @@ int32_t kimi_fast_single_get_vram_bytes(
     const auto* eng = static_cast<const KimiV7FastEngine*>(handle);
     if (out_state_bytes) *out_state_bytes = eng->single_loop_state_bytes;
     if (out_norm_bytes)  *out_norm_bytes  = eng->single_loop_norm_bytes;
+    return 0;
+}
+
+// 異なる GPU 間 (例: RTX 3090 <-> Tesla V100, P2P 有無双方対応) で連続バイト列を安全コピーする。
+// 所有権・同期不変条件:
+//   - 呼出前に `src->compute_stream` の完了同期が完了していること。
+//   - P2P 不可 GPU ペアでは `src->h_pin_single_in` (896 KiB ピン留め領域) をチャンク再利用し、
+//     各チャンクで `dst->compute_stream` を同期完了してから次チャンクを上書きする (上書き競合ゼロ)。
+static int32_t copy_cross_gpu_chunked_bytes(
+    KimiV7FastEngine* src,
+    const void* d_src,
+    KimiV7FastEngine* dst,
+    void* d_dst,
+    size_t total_bytes) {
+    if (total_bytes == 0ULL) return 0;
+    if (!src || !dst || !d_src || !d_dst) return -1;
+
+    int can_peer = 0;
+    if (src->gpu_idx != dst->gpu_idx &&
+        cudaDeviceCanAccessPeer(&can_peer, dst->gpu_idx, src->gpu_idx) == cudaSuccess &&
+        can_peer != 0) {
+        if (cudaSetDevice(dst->gpu_idx) != cudaSuccess) return -4;
+        if (cudaMemcpyPeerAsync(d_dst, dst->gpu_idx, d_src, src->gpu_idx, total_bytes, dst->compute_stream) == cudaSuccess) {
+            return 0;
+        }
+        // Peer 転送がドライバ側で拒否された場合はホストピン留め中継へ安全フォールバック
+        (void)cudaGetLastError();
+    }
+
+    const size_t max_chunk_bytes = static_cast<size_t>(kMaxStepTokens) * kHiddenDim * sizeof(float);
+    uint8_t* stage_ptr = reinterpret_cast<uint8_t*>(src->h_pin_single_in);
+    std::vector<uint8_t> fallback_buf;
+    if (stage_ptr != nullptr) {
+        if (cudaSetDevice(src->gpu_idx) != cudaSuccess) return -4;
+        if (src->single_h2d_event_armed) {
+            if (cudaEventSynchronize(src->ev_single_h2d_done) != cudaSuccess) return -4;
+            src->single_h2d_event_armed = false;
+        }
+    } else {
+        fallback_buf.resize(std::min(total_bytes, max_chunk_bytes));
+        stage_ptr = fallback_buf.data();
+    }
+
+    const auto* src_bytes = static_cast<const uint8_t*>(d_src);
+    auto* dst_bytes = static_cast<uint8_t*>(d_dst);
+    for (size_t off = 0ULL; off < total_bytes; ) {
+        const size_t chunk = std::min(max_chunk_bytes, total_bytes - off);
+        cudaError_t err = cudaSetDevice(src->gpu_idx);
+        if (err != cudaSuccess) {
+            std::fprintf(stderr, "[V7-FAST][ERR] cross_gpu set src=%d failed: %s\n", src->gpu_idx, cudaGetErrorString(err));
+            return -4;
+        }
+        err = cudaMemcpyAsync(stage_ptr, src_bytes + off, chunk, cudaMemcpyDeviceToHost, src->compute_stream);
+        if (err == cudaSuccess) err = cudaStreamSynchronize(src->compute_stream);
+        if (err != cudaSuccess) {
+            std::fprintf(stderr, "[V7-FAST][ERR] cross_gpu D2H src=%d bytes=%zu failed: %s\n",
+                         src->gpu_idx, chunk, cudaGetErrorString(err));
+            return -4;
+        }
+        err = cudaSetDevice(dst->gpu_idx);
+        if (err != cudaSuccess) {
+            std::fprintf(stderr, "[V7-FAST][ERR] cross_gpu set dst=%d failed: %s\n", dst->gpu_idx, cudaGetErrorString(err));
+            return -4;
+        }
+        err = cudaMemcpyAsync(dst_bytes + off, stage_ptr, chunk, cudaMemcpyHostToDevice, dst->compute_stream);
+        if (err == cudaSuccess) err = cudaStreamSynchronize(dst->compute_stream);
+        if (err != cudaSuccess) {
+            std::fprintf(stderr, "[V7-FAST][ERR] cross_gpu H2D dst=%d bytes=%zu failed: %s\n",
+                         dst->gpu_idx, chunk, cudaGetErrorString(err));
+            return -4;
+        }
+        off += chunk;
+    }
+    return 0;
+}
+
+// マルチ GPU パイプライン Spine 状態引継 (`src_handle` -> `dst_handle`):
+//   1 ステップあたり GPU 境界回数だけ (例: 3 GPU Spine なら L31 / L62 の僅か 2 回) 呼ばれ、
+//   `d_single_h_cur` / `d_single_prefix_sum` / `d_single_resi_stack[0..len-1]` / `d_aux_hidden` と
+//   スカラー進行メタデータを次段 GPU へ引き継ぐ。同一ハンドルなら安全 no-op。
+int32_t kimi_fast_single_handoff_state(void* src_handle, void* dst_handle) {
+    if (!src_handle || !dst_handle) return -1;
+    if (src_handle == dst_handle) return 0;
+
+    auto* src = static_cast<KimiV7FastEngine*>(src_handle);
+    auto* dst = static_cast<KimiV7FastEngine*>(dst_handle);
+    const int32_t n_tok = src->single_step_n_tok;
+    if (n_tok <= 0 || n_tok > kMaxStepTokens) return -1;
+    if (!src->d_single_h_cur || !src->d_single_prefix_sum || !src->d_single_resi_stack) return -6;
+    if (src->single_resi_stack_len < 0 || src->single_resi_stack_len > kSingleLoopMaxResiStackSlots) return -6;
+
+    const int32_t alloc_rc = ensure_single_loop_buffers(dst);
+    if (alloc_rc != 0) return alloc_rc;
+
+    // 前段 GPU の最終層計算完了を保証してから GPU 間転送を行う
+    if (cudaSetDevice(src->gpu_idx) != cudaSuccess) return -4;
+    if (cudaStreamSynchronize(src->compute_stream) != cudaSuccess) return -4;
+
+    const size_t h_bytes = static_cast<size_t>(n_tok) * kHiddenDim * sizeof(float);
+    if (copy_cross_gpu_chunked_bytes(src, src->d_single_h_cur, dst, dst->d_single_h_cur, h_bytes) != 0) return -4;
+    if (copy_cross_gpu_chunked_bytes(src, src->d_single_prefix_sum, dst, dst->d_single_prefix_sum, h_bytes) != 0) return -4;
+
+    const size_t slot_stride_floats = static_cast<size_t>(kMaxStepTokens) * kHiddenDim;
+    for (int32_t s = 0; s < src->single_resi_stack_len; ++s) {
+        const float* s_src = src->d_single_resi_stack + static_cast<size_t>(s) * slot_stride_floats;
+        float* s_dst       = dst->d_single_resi_stack + static_cast<size_t>(s) * slot_stride_floats;
+        if (copy_cross_gpu_chunked_bytes(src, s_src, dst, s_dst, h_bytes) != 0) return -4;
+    }
+
+    if (src->d_aux_hidden != nullptr && dst->d_aux_hidden != nullptr) {
+        const size_t aux_bytes =
+            static_cast<size_t>(n_tok) * kKimiDsparkAuxLayerCount * kHiddenDim * sizeof(__half);
+        if (copy_cross_gpu_chunked_bytes(src, src->d_aux_hidden, dst, dst->d_aux_hidden, aux_bytes) != 0) return -4;
+    }
+
+    dst->single_step_n_tok      = n_tok;
+    dst->single_resi_stack_len  = src->single_resi_stack_len;
+    dst->last_anchor_token_id   = src->last_anchor_token_id;
+    dst->last_step_tokens       = n_tok;
+    dst->aux_hidden_full_tokens = 0;
+    dst->moe_cached_cur_ntok    = 0;
+    dst->moe_cached_shared_ntok = 0;
+    return 0;
+}
+
+// 最終段 Spine GPU の `d_aux_hidden` (`[n_tok, 5, 7168]` FP16) と L92 選択ページ表を
+// 主 GPU (`self.fast`) へ同期し、既存の DFlash2 / DSpark 読出経路を無変更で維持する。
+int32_t kimi_fast_single_sync_aux_to(void* src_handle, void* dst_handle) {
+    if (!src_handle || !dst_handle) return -1;
+    if (src_handle == dst_handle) return 0;
+
+    auto* src = static_cast<KimiV7FastEngine*>(src_handle);
+    auto* dst = static_cast<KimiV7FastEngine*>(dst_handle);
+    const int32_t n_tok = src->single_step_n_tok;
+    if (n_tok <= 0 || n_tok > kMaxStepTokens) return -1;
+
+    if (cudaSetDevice(src->gpu_idx) != cudaSuccess) return -4;
+    if (cudaStreamSynchronize(src->compute_stream) != cudaSuccess) return -4;
+
+    if (src->d_aux_hidden != nullptr && dst->d_aux_hidden != nullptr) {
+        const size_t aux_bytes =
+            static_cast<size_t>(n_tok) * kKimiDsparkAuxLayerCount * kHiddenDim * sizeof(__half);
+        if (copy_cross_gpu_chunked_bytes(src, src->d_aux_hidden, dst, dst->d_aux_hidden, aux_bytes) != 0) return -4;
+    }
+
+    dst->last_step_tokens       = n_tok;
+    dst->last_anchor_token_id   = src->last_anchor_token_id;
+    dst->aux_hidden_full_tokens = 0;
+    dst->export_dsa_slot        = src->export_dsa_slot;
+    dst->export_dsa_layer_idx   = src->export_dsa_layer_idx;
+    if (src->cur_ctx_len > dst->cur_ctx_len) {
+        dst->cur_ctx_len = src->cur_ctx_len;
+    }
+    if (src->export_dsa_slot >= 0 && src->export_dsa_slot < kNumDsaLayers) {
+        dst->dsa_layer_ctx[src->export_dsa_slot] = src->dsa_layer_ctx[src->export_dsa_slot];
+    }
+    dst->n_selected_pages       = src->n_selected_pages;
+    if (src->n_selected_pages > 0) {
+        const int32_t n_cp = std::min(src->n_selected_pages, kKimiDsparkMaxSelectedPages);
+        std::memcpy(dst->h_l92_top_page_ids, src->h_l92_top_page_ids, static_cast<size_t>(n_cp) * sizeof(int32_t));
+        if (dst->d_l92_top_page_ids != nullptr) {
+            if (cudaSetDevice(dst->gpu_idx) != cudaSuccess) return -4;
+            if (cudaMemcpyAsync(dst->d_l92_top_page_ids, dst->h_l92_top_page_ids,
+                                static_cast<size_t>(n_cp) * sizeof(int32_t),
+                                cudaMemcpyHostToDevice, dst->compute_stream) != cudaSuccess) {
+                return -4;
+            }
+        }
+    }
     return 0;
 }
 

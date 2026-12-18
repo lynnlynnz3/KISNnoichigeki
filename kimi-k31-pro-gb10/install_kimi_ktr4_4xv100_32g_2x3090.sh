@@ -21,6 +21,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_DIR="${SCRIPT_DIR}/src"
 BUILD_DIR="${BUILD_DIR:-${SCRIPT_DIR}/build-ktr4-v100-3090}"
 NVCC="${NVCC:-$(command -v nvcc || echo /usr/local/cuda/bin/nvcc)}"
+NVCC_HOST_CXX="${NVCC_HOST_CXX:-}"
+if [[ -z "${NVCC_HOST_CXX}" ]] && command -v g++ >/dev/null 2>&1 && command -v g++-13 >/dev/null 2>&1; then
+  GCC_MAJOR="$(g++ -dumpversion | cut -d. -f1)"
+  if [[ "${GCC_MAJOR}" =~ ^[0-9]+$ ]] && [[ "${GCC_MAJOR}" -ge 15 ]]; then
+    NVCC_HOST_CXX="g++-13"
+  fi
+fi
+NVCC_CCBIN_FLAGS=()
+if [[ -n "${NVCC_HOST_CXX}" ]]; then
+  NVCC_CCBIN_FLAGS=(-ccbin "${NVCC_HOST_CXX}")
+fi
 CUDA_ARCH="${CUDA_ARCH:-70;86}"
 ENABLE_RDMA="${ENABLE_RDMA:-0}"
 VENV_DIR="${VENV_DIR:-${SCRIPT_DIR}/.venv-kimi-ktr4-v100-3090}"
@@ -75,20 +86,20 @@ for a in "${ARCH_LIST[@]}"; do
 done
 
 echo "[BUILD] 1/5 libkimi_v7_fast_engine.so (${GENCODE_FLAGS[*]})..."
-"${NVCC}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --shared \
+"${NVCC}" "${NVCC_CCBIN_FLAGS[@]}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --shared \
   -Xcompiler "-fPIC -Wall -Wextra -Werror -fopenmp" \
   -I"${SRC_DIR}" "${SRC_DIR}/kimi_v7_fast_engine.cu" \
   -o "${BUILD_DIR}/libkimi_v7_fast_engine.so"
 
 echo "[BUILD] 2/5 libkimi_v7_moe.so (ENABLE_RDMA=${ENABLE_RDMA})..."
 if [[ "${ENABLE_RDMA}" == "1" ]]; then
-  "${NVCC}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" -DKIMI_V7_ENABLE_RDMA=1 --shared \
+  "${NVCC}" "${NVCC_CCBIN_FLAGS[@]}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" -DKIMI_V7_ENABLE_RDMA=1 --shared \
     -Xcompiler "-fPIC -Wall -Wextra -Werror -fopenmp" \
     -I"${SRC_DIR}" "${SRC_DIR}/kimi_v7_moe_runtime.cu" \
     -libverbs -lpthread \
     -o "${BUILD_DIR}/libkimi_v7_moe.so"
 else
-  "${NVCC}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --shared \
+  "${NVCC}" "${NVCC_CCBIN_FLAGS[@]}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --shared \
     -Xcompiler "-fPIC -Wall -Wextra -Werror -fopenmp" \
     -I"${SRC_DIR}" "${SRC_DIR}/kimi_v7_moe_runtime.cu" \
     -lpthread \
@@ -135,6 +146,12 @@ fi
 # 4. Gate-1 自己検証 (KTR4 Automaton ECC 10/10 + Product Automaton 12/12)
 echo "[GATE-1] Running Kimi KTR4 Automaton ECC self-test (10/10)..."
 PYTHONPATH="${SRC_DIR}:${BUILD_DIR}:${PYTHONPATH:-}" python3 "${SRC_DIR}/test_kimi_ktr4_automaton_ecc.py"
+if [[ -f "${SRC_DIR}/test_kimi_v7_pipeline_cloop_gate1.py" ]]; then
+  echo "[GATE-1] Running Multi-GPU Pipeline Spine C++ c_loop self-test..."
+  PYTHONPATH="${SRC_DIR}:${BUILD_DIR}:${PYTHONPATH:-}" \
+    python3 "${SRC_DIR}/test_kimi_v7_pipeline_cloop_gate1.py" \
+    --loop-lib "${BUILD_DIR}/libkimi_v7_tp8_loop.so"
+fi
 if [[ -f "${SRC_DIR}/test_kimi_v7_automaton_drafter_cpu.py" ]]; then
   echo "[GATE-1] Running Product Automaton CPU self-test..."
   PYTHONPATH="${SRC_DIR}:${BUILD_DIR}:${PYTHONPATH:-}" \

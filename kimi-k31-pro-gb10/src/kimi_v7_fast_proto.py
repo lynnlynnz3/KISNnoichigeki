@@ -906,6 +906,11 @@ class FastSpineBridge:
             if hasattr(self.lib, "kimi_fast_single_get_vram_bytes"):
                 self.lib.kimi_fast_single_get_vram_bytes.argtypes = [ctypes.c_void_p, c_i64_p, c_i64_p]
                 self.lib.kimi_fast_single_get_vram_bytes.restype = ctypes.c_int32
+        self._has_pipeline_handoff_abi = (
+            self._has_single_loop_abi
+            and hasattr(self.lib, "kimi_fast_single_handoff_state")
+            and hasattr(self.lib, "kimi_fast_single_sync_aux_to")
+        )
 
         self._has_resident_stats_ex_abi = hasattr(self.lib, "kimi_v7_engine_get_resident_stats_ex")
         if self._has_resident_stats_ex_abi:
@@ -1418,6 +1423,10 @@ class FastSpineBridge:
             )
         )
         return rc == 0
+
+    @property
+    def has_pipeline_handoff_abi(self) -> bool:
+        return bool(self._has_pipeline_handoff_abi)
 
     def get_single_loop_vram_bytes(self) -> tuple[int, int]:
         """単一 GPU ループの `(state_bytes, norm_bytes)` を返す。"""
@@ -2677,21 +2686,26 @@ class KimiV7FastRunner:
                     self._activate_single_gpu_c_loop()
 
     def _activate_single_gpu_c_loop(self) -> bool:
-        """Wave V7.3 Track 1: 単一 GPU 常駐 Spine (GB10 等) を `libkimi_v7_tp8_loop.so` と直結する。
-        前提: `len(self.spine_bridges) == 1`, 全ピン留め層が融合 KDA/DSA + MoE 登録可能であること。
-        条件未達時は例外にせず Python 単一 GPU ループへ安全フォールバックする。"""
-        if len(self.spine_bridges) != 1:
+        """Wave V7.3 Track 1 + Multi-GPU Pipeline Spine C++ 93 層シングルループ接続:
+        単一 GPU (GB10 等) およびマルチ GPU パイプライン常駐 Spine (2x3090+V100 等) の双方を
+        `libkimi_v7_tp8_loop.so` と直結し、93 層の Python ループと非ピン留め DMA ストールを排除する。
+        条件未達時は例外にせず既存 Python ループへ安全フォールバックする。"""
+        n_spine = len(self.spine_bridges)
+        if n_spine <= 0:
+            self.resident_spine_summary["c_loop_enabled"] = False
+            return False
+        if not all(sb.has_single_loop_abi for sb in self.spine_bridges):
             print(
-                f"[SINGLE-C-LOOP][WARN] Requires 1 Spine GPU (got {len(self.spine_bridges)}); "
+                "[SINGLE-C-LOOP][WARN] libkimi_v7_fast_engine.so lacks kimi_fast_single_* ABI; "
                 "falling back to Python loop.",
                 flush=True,
             )
             self.resident_spine_summary["c_loop_enabled"] = False
             return False
-        if not self.fast.has_single_loop_abi:
+        if n_spine > 1 and not self.fast.has_pipeline_handoff_abi:
             print(
-                "[SINGLE-C-LOOP][WARN] libkimi_v7_fast_engine.so lacks kimi_fast_single_* ABI; "
-                "falling back to Python loop.",
+                f"[SINGLE-C-LOOP][WARN] Multi-GPU Pipeline Spine ({n_spine} GPUs) requires "
+                "kimi_fast_single_handoff_state ABI; falling back to Python loop.",
                 flush=True,
             )
             self.resident_spine_summary["c_loop_enabled"] = False
@@ -2710,11 +2724,12 @@ class KimiV7FastRunner:
             self.resident_spine_summary["c_loop_enabled"] = False
             return False
 
-        # 全ピン留め層の小規模 Norm スラブと Dense/MoE 重み参照を GPU へ登録 (重み自体は追加 VRAM 0 B)
+        # 全ピン留め層の小規模 Norm スラブと Dense/MoE 重み参照を各層所有 GPU へ登録 (重み追加 VRAM 0 B)
         for il in pinned_sorted:
+            sb = self._layer_spine_bridge(il)
             p_l = f"language_model.model.layers.{il}"
             rn_w = self._small_f32_cache.get(f"{p_l}.block_sparse_moe.routed_expert_norm.weight") if il >= 1 else None
-            ok_norm = self.fast.register_single_loop_layer_norms(
+            ok_norm = sb.register_single_loop_layer_norms(
                 il,
                 self._small_f32_cache[f"{p_l}.self_attention_res_norm.weight"],
                 self._small_f32_cache[f"{p_l}.self_attention_res_proj.weight"],
@@ -2726,31 +2741,36 @@ class KimiV7FastRunner:
             )
             if not ok_norm:
                 print(
-                    f"[SINGLE-C-LOOP][WARN] Layer {il} norm registration failed; falling back to Python loop.",
+                    f"[SINGLE-C-LOOP][WARN] Layer {il} norm registration failed on Spine GPU {sb.gpu_idx}; "
+                    "falling back to Python loop.",
                     flush=True,
                 )
                 self.resident_spine_summary["c_loop_enabled"] = False
                 return False
             if il == 0:
-                ok_mlp = self.fast.register_single_loop_dense_mlp(0, f"{p_l}.mlp")
+                ok_mlp = sb.register_single_loop_dense_mlp(0, f"{p_l}.mlp")
             else:
-                ok_mlp = self.fast.register_single_loop_moe_layer(il, f"{p_l}.block_sparse_moe")
+                ok_mlp = sb.register_single_loop_moe_layer(il, f"{p_l}.block_sparse_moe")
             if not ok_mlp:
                 print(
-                    f"[SINGLE-C-LOOP][WARN] Layer {il} MLP/MoE weight binding failed; falling back to Python loop.",
+                    f"[SINGLE-C-LOOP][WARN] Layer {il} MLP/MoE weight binding failed on Spine GPU {sb.gpu_idx}; "
+                    "falling back to Python loop.",
                     flush=True,
                 )
                 self.resident_spine_summary["c_loop_enabled"] = False
                 return False
 
-        ok_out = self.fast.register_single_loop_output_norms(
+        # 最終出力正規化は最終層所有 GPU (`finalize_hidden` 実行先) へ登録
+        last_sb = self._layer_spine_bridge(pinned_sorted[-1])
+        ok_out = last_sb.register_single_loop_output_norms(
             self._read_small_f32(self._global_reader, "language_model.model.output_attn_res_norm.weight"),
             self._read_small_f32(self._global_reader, "language_model.model.output_attn_res_proj.weight"),
             self._read_small_f32(self._global_reader, "language_model.model.norm.weight"),
         )
         if not ok_out:
             print(
-                "[SINGLE-C-LOOP][WARN] Output head norm registration failed; falling back to Python loop.",
+                f"[SINGLE-C-LOOP][WARN] Output head norm registration failed on Spine GPU {last_sb.gpu_idx}; "
+                "falling back to Python loop.",
                 flush=True,
             )
             self.resident_spine_summary["c_loop_enabled"] = False
@@ -2758,13 +2778,24 @@ class KimiV7FastRunner:
 
         from kimi_v7_tp8_loop_bridge import Tp8LoopOrchestrator
 
-        orch = Tp8LoopOrchestrator.from_single_gpu_bridges(
-            self.tp8_c_loop_lib_path,
-            self.fast,
-            self.moe,
-            moe_evict_pagecache=self.moe_evict_pagecache,
-            spec_prefetch=self.spec_prefetch,
-        )
+        try:
+            orch = Tp8LoopOrchestrator.from_single_gpu_bridges(
+                self.tp8_c_loop_lib_path,
+                self.fast,
+                self.moe,
+                moe_evict_pagecache=self.moe_evict_pagecache,
+                spec_prefetch=self.spec_prefetch,
+                spine_bridges=self.spine_bridges,
+                layer_owner_map=self._layer_owner,
+            )
+        except Exception as exc:
+            print(
+                f"[SINGLE-C-LOOP][WARN] Pipeline C++ loop init failed ({exc}); falling back to Python loop.",
+                flush=True,
+            )
+            self.resident_spine_summary["c_loop_enabled"] = False
+            return False
+
         try:
             n_cfg = orch.configure_all_layers_from_runner(self, layers=pinned_sorted)
             self._tp8_c_loop = orch
@@ -2776,13 +2807,15 @@ class KimiV7FastRunner:
             raise
 
         loop_info = self._tp8_c_loop.get_info()
-        st_b, nm_b = self.fast.get_single_loop_vram_bytes()
+        st_b = sum(sb.get_single_loop_vram_bytes()[0] for sb in self.spine_bridges)
+        nm_b = sum(sb.get_single_loop_vram_bytes()[1] for sb in self.spine_bridges)
+        mode_tag = "single_gpu" if n_spine == 1 else f"pipeline_{n_spine}gpu"
         self.resident_spine_summary["c_loop_enabled"] = True
-        self.resident_spine_summary["c_loop_mode"] = "single_gpu"
+        self.resident_spine_summary["c_loop_mode"] = mode_tag
         self.resident_spine_summary["c_loop_configured_layers"] = int(n_cfg)
         print(
-            f"[SINGLE-C-LOOP] Activated C++ single-loop orchestrator (single-GPU): layers={n_cfg}/{kNumLayersTotal}, "
-            f"moe_gpus={loop_info['n_moe_gpus']}, pinned_dma={loop_info['pinned_buffer_count']}/"
+            f"[SINGLE-C-LOOP] Activated C++ single-loop orchestrator ({mode_tag}): layers={n_cfg}/{kNumLayersTotal}, "
+            f"spine_gpus={n_spine}, moe_gpus={loop_info['n_moe_gpus']}, pinned_dma={loop_info['pinned_buffer_count']}/"
             f"{loop_info['total_buffer_count']} ({loop_info['total_dma_bytes'] / kBytesPerMib:.1f} MiB), "
             f"gpu_norms={nm_b / kBytesPerMib:.2f} MiB, gpu_state={st_b / kBytesPerMib:.2f} MiB",
             flush=True,

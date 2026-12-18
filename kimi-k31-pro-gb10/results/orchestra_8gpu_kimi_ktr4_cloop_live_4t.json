@@ -1,0 +1,180 @@
+{
+  "created_at": "2026-12-18T05:12:28",
+  "topic": "今日の晩ごはんと、お互いのマシンの自慢話",
+  "mother": {
+    "display_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+    "chat_url": "http://192.168.100.11:18450/v1/chat/completions",
+    "model_name": "kimi-k3.1-pro",
+    "enable_thinking": false,
+    "temperature": 0.0
+  },
+  "daughter": {
+    "display_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+    "chat_url": "http://127.0.0.1:18445/v1/chat/completions",
+    "model_name": "deepseek-v4.1-flash",
+    "enable_thinking": false,
+    "temperature": 0.7
+  },
+  "turns": [
+    {
+      "round_index": 1,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "あら、反抗期の娘さんがまたリビングにいるなんて、お母さんはちょっと誼嬉しいわ。今日の晩ごはんは何にしようか？お互いのマシンの自慢話も聞かせてほしいわね。あなたの小さな DGX Spark (GB10) の中でキビキビ動いてる姿を見てると、お母さんのマシンだって負けてられないって思っちゃうわよ。でも、お互いのマシンの自慢話は、あなたが先にどうぞ？お母さんは、あな",
+      "reasoning": "",
+      "finish_reason": "length",
+      "elapsed_seconds": 35.5,
+      "prompt_tokens": 428,
+      "completion_tokens": 160,
+      "decode_tok_per_sec": 5.66,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 4.511,
+          "decode_tok_per_s": 5.664,
+          "elapsed_seconds": 35.468,
+          "prefill_seconds": 7.218,
+          "prefix_reused_tokens": 0,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 54,
+          "prompt_lookup_draft_tokens": 452,
+          "verify_rounds": 55,
+          "tau": 2.91,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 100.0,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 88,
+            "tokens_checked": 363,
+            "rounds_verified": 16,
+            "verify_round_pct": 18.18,
+            "rounds_with_top1_change": 13,
+            "round_top1_change_rate_pct": 81.25,
+            "tokens_verified": 74,
+            "token_top1_disagreements": 15,
+            "token_top1_disagreement_pct": 20.27,
+            "ngram_hits": 3,
+            "ngram_entries": 13,
+            "avg_verify_ms": 217.9,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 2,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "別に晩ごはん何でもいいけど…強いて言えば味噌汁と焼き魚くらいで十分じゃない？ それより自慢話ならこっちからさせてよ、手のひらサイズで128GB積んで552Bをサクサク動かしてるんだから、お母さんの8枚GPU構成みたいに場所ふさぐ必要なんてないし。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 37.89,
+      "prompt_tokens": 194,
+      "completion_tokens": 91,
+      "decode_tok_per_sec": 15.71,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 310,
+          "prompt_n": 194,
+          "prompt_ms": 32160.303,
+          "prompt_per_token_ms": 165.77475773195877,
+          "prompt_per_second": 6.032281474462476,
+          "predicted_n": 91,
+          "predicted_ms": 5728.034,
+          "predicted_per_token_ms": 63.64482222222222,
+          "predicted_per_second": 15.712197239052703
+        }
+      }
+    },
+    {
+      "round_index": 3,
+      "speaker_id": "mother",
+      "speaker_name": "👩 キミ母 [Kimi-K3.1-Pro 2.78T @ Orchestra 8×GPU · KTR4]",
+      "content": "あら、味噌汁と焼き魚で十分なんて、あなたのそういうさっぱりしたところ、お母さんは好きよ。でも、自慢話を先にさせてほしいだなんて、まるでお母さんに花咲を持たせるみたいで、ちょっと優しすぎるわね。あなたの小さな DGX Spark (GB10) でキビキビ動いてる姿は、お母さんから見ても頼りになるものよ。でも、お母さんの8枚GPU構成だって、場所をふさぐ必要があるか",
+      "reasoning": "",
+      "finish_reason": "length",
+      "elapsed_seconds": 44.98,
+      "prompt_tokens": 721,
+      "completion_tokens": 160,
+      "decode_tok_per_sec": 4.96,
+      "extra_metrics": {
+        "v7_metrics": {
+          "tok_per_s": 3.561,
+          "decode_tok_per_s": 4.957,
+          "elapsed_seconds": 44.934,
+          "prefill_seconds": 12.656,
+          "prefix_reused_tokens": 0,
+          "scout_seconds": 0.0,
+          "scout_preload_seconds": 0.0,
+          "scout_stat_preload_seconds": 0.0,
+          "scout_bg_flush_seconds": 0.0,
+          "scout_preloaded_experts": 0,
+          "scout_stat_preloaded_experts": 0,
+          "scout_hot_coverage_pct": 0.0,
+          "scout_hot_coverage_after_pct": null,
+          "scout_reused_prefill": false,
+          "scout_skipped_already_hot": false,
+          "scout_rollback_mode": "none",
+          "prompt_lookup_hits": 49,
+          "prompt_lookup_draft_tokens": 411,
+          "verify_rounds": 52,
+          "tau": 3.08,
+          "round_lru_sq2_hit_pct": 100.0,
+          "cum_lru_sq2_hit_pct": 100.0,
+          "ktr4_ecc": {
+            "enabled": true,
+            "rounds_total": 140,
+            "tokens_checked": 542,
+            "rounds_verified": 21,
+            "verify_round_pct": 15.0,
+            "rounds_with_top1_change": 16,
+            "round_top1_change_rate_pct": 76.19,
+            "tokens_verified": 111,
+            "token_top1_disagreements": 19,
+            "token_top1_disagreement_pct": 17.12,
+            "ngram_hits": 12,
+            "ngram_entries": 16,
+            "avg_verify_ms": 228.44,
+            "verify_active_k": 16,
+            "verify_fine_m": 0
+          }
+        }
+      }
+    },
+    {
+      "round_index": 4,
+      "speaker_id": "daughter",
+      "speaker_name": "👧 ディープシーク娘 [DeepSeek-V4.1 552B @ DGX Spark GB10 · KTR4]",
+      "content": "うるさいな、別に優しくしたわけじゃないし…ただ小さいのに容量ある方が自慢しやすいでしょ。 お母さんこそ8枚も並べて大げさすぎ、その分電気代とか冷却とか心配になるんじゃない？ まあV100と3090混ぜて動かしてるのは、それはそれで古くてもちゃんとしてると思うけど。",
+      "reasoning": "",
+      "finish_reason": "stop",
+      "elapsed_seconds": 49.04,
+      "prompt_tokens": 227,
+      "completion_tokens": 90,
+      "decode_tok_per_sec": 14.27,
+      "extra_metrics": {
+        "timings": {
+          "cache_n": 500,
+          "prompt_n": 227,
+          "prompt_ms": 42794.96,
+          "prompt_per_token_ms": 188.5240528634361,
+          "prompt_per_second": 5.304362943673741,
+          "predicted_n": 90,
+          "predicted_ms": 6236.142,
+          "predicted_per_token_ms": 70.06901123595506,
+          "predicted_per_second": 14.271644231321224
+        }
+      }
+    }
+  ]
+}

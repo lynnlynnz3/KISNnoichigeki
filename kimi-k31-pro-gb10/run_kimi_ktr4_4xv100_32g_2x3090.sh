@@ -55,6 +55,9 @@ HOT_SNAPSHOT="${HOT_SNAPSHOT:-}"
 WFSA_PATH="${WFSA_PATH:-}"
 ENABLE_HIPPOCAMPUS="${ENABLE_HIPPOCAMPUS:-0}"
 
+# ---- C++ 93 層一括ループ (マルチ GPU パイプライン Spine + 並列 Expert Parallel MoE) ----
+ENABLE_C_LOOP="${ENABLE_C_LOOP:-1}"
+
 # ---- KTR4 オートマトン埋め込み HARQ パラメータ (環境変数＋実行中 update_policy() で可変) ----
 ENABLE_KTR4="${ENABLE_KTR4:-1}"
 KTR4_MARGIN_HARD_PROSE="${KTR4_MARGIN_HARD_PROSE:-0.15}"
@@ -90,6 +93,9 @@ if [[ -n "${WFSA_PATH}" && -f "${WFSA_PATH}" ]]; then
 fi
 if [[ "${ENABLE_HIPPOCAMPUS}" == "1" ]]; then
   EXTRA_ARGS+=(--automaton-hippocampus)
+fi
+if [[ "${ENABLE_C_LOOP}" == "1" ]]; then
+  EXTRA_ARGS+=(--single-gpu-c-loop)
 fi
 if [[ "${ENABLE_KTR4}" == "1" ]]; then
   EXTRA_ARGS+=(

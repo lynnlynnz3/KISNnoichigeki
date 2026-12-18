@@ -552,8 +552,11 @@ class Tp8LoopOrchestrator:
         moe_evict_pagecache: bool = False,
         spec_prefetch: bool = False,
         n_experts: int = kTp8LoopNumExpertsTotal,
+        spine_bridges: list[Any] | None = None,
+        layer_owner_map: dict[int, int] | list[int] | None = None,
     ) -> "Tp8LoopOrchestrator":
-        """単一 GPU 常駐 `FastSpineBridge` (GB10 等) と MoE プールから C++ 93 層シングルループを自動配線する。"""
+        """単一 GPU またはマルチ GPU パイプライン常駐 `FastSpineBridge` と MoE プールから
+        C++ 93 層シングルループを自動配線する。"""
         spine_api = build_single_gpu_spine_api_from_cdll(fast_bridge.lib, int(fast_bridge.handle))
         if hasattr(moe_pool, "bridges"):
             if not moe_pool.bridges:
@@ -566,12 +569,15 @@ class Tp8LoopOrchestrator:
             moe_handles = [int(moe_pool.handle)]
             owner_lut = np.zeros(int(n_experts), dtype=np.int32)
         moe_api = build_moe_api_from_cdll(moe_lib)
+        keepalive: list[Any] = [fast_bridge, moe_pool, fast_bridge.lib, moe_lib]
+        if spine_bridges:
+            keepalive.extend(spine_bridges)
         orch = cls(
             lib_path=lib_path,
             spine_api=spine_api,
             moe_api=moe_api,
             n_experts=n_experts,
-            keepalive_refs=[fast_bridge, moe_pool, fast_bridge.lib, moe_lib],
+            keepalive_refs=keepalive,
         )
         try:
             orch.configure_moe_pool(
@@ -580,6 +586,30 @@ class Tp8LoopOrchestrator:
                 moe_evict_pagecache=moe_evict_pagecache,
                 spec_prefetch=spec_prefetch,
             )
+            if spine_bridges is not None and len(spine_bridges) > 1:
+                if layer_owner_map is None:
+                    raise ValueError("layer_owner_map is required when len(spine_bridges) > 1")
+                if isinstance(layer_owner_map, dict):
+                    layer_handles = [
+                        int(spine_bridges[int(layer_owner_map.get(il, 0))].handle)
+                        for il in range(kTp8LoopNumLayersTotal)
+                    ]
+                else:
+                    layer_handles = [
+                        int(spine_bridges[int(layer_owner_map[il]) if il < len(layer_owner_map) else 0].handle)
+                        for il in range(kTp8LoopNumLayersTotal)
+                    ]
+                handoff_addr = extract_symbol_address(
+                    fast_bridge.lib, "kimi_fast_single_handoff_state", required=True
+                )
+                sync_aux_addr = extract_symbol_address(
+                    fast_bridge.lib, "kimi_fast_single_sync_aux_to", required=False
+                )
+                orch.configure_pipeline_spine(
+                    layer_spine_handles=layer_handles,
+                    handoff_fn_addr=handoff_addr,
+                    sync_aux_fn_addr=sync_aux_addr,
+                )
         except Exception:
             orch.close()
             raise
@@ -613,6 +643,12 @@ class Tp8LoopOrchestrator:
             c_vp, _C_VP_P, c_i32, _C_I32_P, c_i32, c_i32, c_i32,
         ]
         lib.kimi_tp8_loop_configure_moe_pool.restype = c_i32
+
+        if hasattr(lib, "kimi_tp8_loop_configure_pipeline_spine"):
+            lib.kimi_tp8_loop_configure_pipeline_spine.argtypes = [
+                c_vp, _C_VP_P, c_i32, c_vp, c_vp,
+            ]
+            lib.kimi_tp8_loop_configure_pipeline_spine.restype = c_i32
 
         lib.kimi_tp8_loop_configure_layer.argtypes = [
             c_vp, c_i32, c_i32, _C_F32_P, ctypes.c_char_p, ctypes.c_char_p, c_i32,
@@ -795,6 +831,36 @@ class Tp8LoopOrchestrator:
         emb_view = np.ctypeslib.as_array(p_emb, shape=shape)
         norm_view = np.ctypeslib.as_array(p_norm, shape=shape)
         return emb_view, norm_view
+
+    def configure_pipeline_spine(
+        self,
+        *,
+        layer_spine_handles: list[int],
+        handoff_fn_addr: int,
+        sync_aux_fn_addr: int = 0,
+    ) -> None:
+        """マルチ GPU パイプライン Spine の層別ハンドル表と状態引継コールバックを C++ ループへ登録する。"""
+        h = self._require_handle()
+        if not hasattr(self.lib, "kimi_tp8_loop_configure_pipeline_spine"):
+            raise RuntimeError(
+                "libkimi_v7_tp8_loop.so lacks kimi_tp8_loop_configure_pipeline_spine ABI (rebuild required)"
+            )
+        if not layer_spine_handles or len(layer_spine_handles) > kTp8LoopNumLayersTotal:
+            raise ValueError(f"layer_spine_handles length out of range: {len(layer_spine_handles)}")
+        if not handoff_fn_addr:
+            raise ValueError("handoff_fn_addr must be non-null")
+        h_arr = (ctypes.c_void_p * len(layer_spine_handles))(*[ctypes.c_void_p(int(x)) for x in layer_spine_handles])
+        rc = int(
+            self.lib.kimi_tp8_loop_configure_pipeline_spine(
+                ctypes.c_void_p(h),
+                h_arr,
+                ctypes.c_int32(len(layer_spine_handles)),
+                ctypes.c_void_p(int(handoff_fn_addr)),
+                ctypes.c_void_p(int(sync_aux_fn_addr)),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"kimi_tp8_loop_configure_pipeline_spine failed rc={rc}")
 
     def configure_moe_pool(
         self,
