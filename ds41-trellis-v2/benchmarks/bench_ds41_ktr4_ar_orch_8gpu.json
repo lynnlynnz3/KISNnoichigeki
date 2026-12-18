@@ -1,0 +1,117 @@
+{
+  "hardware": "Orchestra 6x Tesla V100 16GB (OCuLink) + 2x RTX 3090 24GB = 144 GiB VRAM (PCI GPU 5 excluded)",
+  "mode": "ds41_ktr4_v32_lowbit_ar_orch_8gpu",
+  "boot_s": 6.055239354987862,
+  "mem_boot": {
+    "mem_total_mib": 126356,
+    "mem_avail_mib": 118415,
+    "swap_used_kib": 1595756
+  },
+  "mem_end": {
+    "mem_total_mib": 126356,
+    "mem_avail_mib": 90932,
+    "swap_used_kib": 1792524
+  },
+  "gpus_end": [
+    "0, Tesla V100-SXM2-16GB, 13547 MiB, 16384 MiB",
+    "1, Tesla V100-SXM2-16GB, 13553 MiB, 16384 MiB",
+    "2, Tesla V100-SXM2-16GB, 13559 MiB, 16384 MiB",
+    "3, Tesla V100-SXM2-16GB, 13553 MiB, 16384 MiB",
+    "4, NVIDIA GeForce RTX 3090, 20310 MiB, 24576 MiB",
+    "5, Tesla V100-SXM2-16GB, 0 MiB, 16384 MiB",
+    "6, Tesla V100-SXM2-16GB, 13549 MiB, 16384 MiB",
+    "7, Tesla V100-SXM2-16GB, 13543 MiB, 16384 MiB",
+    "8, NVIDIA GeForce RTX 3090, 18000 MiB, 24576 MiB"
+  ],
+  "probes48": {
+    "compare_stdout": "=== ACCURACY COMPARE: official_4bit_mxfp4_lossless (REF) vs ds41_ktr4_v32_orch_8gpu (CAND) | N=48 ===\n  Top-1 exact match : 48/48 (100.0%)\n  Top-5 containment : 48/48 (100.0%)\n  Top-10 containment: 48/48 (100.0%)\n  KL(Ref || Cand)   : mean=0.0200 nats | median=0.0007 | p90=0.0210 | exp(mean_KL)=1.020x\n  Per-category breakdown:\n    jp_nuance     : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0096\n    jp_logic      : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0095\n    math          : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0022\n    code          : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0826\n    systems       : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0044\n    clinical_sci  : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0119\n"
+  },
+  "gen_mean_tok_s": 27.555713040859455,
+  "gen_results": [
+    {
+      "name": "err_code_03_shfl",
+      "predicted_n": 64,
+      "predicted_per_second": 25.802019491813102,
+      "prompt_n": 35,
+      "prompt_per_second": 5.424079316776771,
+      "wall_s": 8.936921011016238,
+      "content": " down_sync()`.\n\nIts signature is:\n\n```cpp\nT __shfl_down_sync(unsigned mask, T var, unsigned int delta, int width = warpSize);\n```\n\nKey points:\n- `mask` specifies which lanes participate (typically `0xFFFFFFFF` for a full warp).\n- `var` is"
+    },
+    {
+      "name": "err_math_02_deriv",
+      "predicted_n": 33,
+      "predicted_per_second": 29.028265613908232,
+      "prompt_n": 40,
+      "prompt_per_second": 6.634584029826436,
+      "wall_s": 7.170696813001996,
+      "content": "1/x * x^3 = 3x^2 ln(x) + x^2 = x^2(3ln(x) + 1)."
+    },
+    {
+      "name": "err_code_04_sql",
+      "predicted_n": 52,
+      "predicted_per_second": 27.9830465788573,
+      "prompt_n": 37,
+      "prompt_per_second": 5.575360642956617,
+      "wall_s": 8.499527164007304,
+      "content": " customer_id;\n```\n\nThis query groups the `orders` table by `customer_id` and counts the number of orders for each customer. If you want to include customers with zero orders, you'd need to join with a `customers` table instead."
+    },
+    {
+      "name": "err_sys_04_coalesce",
+      "predicted_n": 33,
+      "predicted_per_second": 22.82827053022463,
+      "prompt_n": 36,
+      "prompt_per_second": 5.262989386743319,
+      "wall_s": 8.290564069000538,
+      "content": "32-byte transactions. If addresses are scattered, each thread may trigger its own transaction, multiplying the number of memory requests and saturating the memory subsystem."
+    },
+    {
+      "name": "err_naktong_history",
+      "predicted_n": 160,
+      "predicted_per_second": 26.001792173525562,
+      "prompt_n": 31,
+      "prompt_per_second": 4.933494112193067,
+      "wall_s": 12.43916138698114,
+      "content": "- **Dates and location:** Fought September 1–10, 1950, along the Naktong River bend near Yuhang-dong (the \"bulge\") in South Korea, as part of the larger Battle of the Naktong River perimeter defense.\n- **Forces involved:** Elements of the U.S. Eighth Army (notably the 2nd Infantry Division and attached units) defended the bulge against attacking North Korean forces, including the NKPA's 4th and 2nd Divisions.\n- **Course of fighting:** North Korean troops crossed the river at night and penetrated deeply into the bulge, threatening to break the Pusan Perimeter; fierce close-quarters fighting ensued, with U.S. units counterattacking and recapturing key ground over several days.\n"
+    },
+    {
+      "name": "code_rust_sub",
+      "predicted_n": 160,
+      "predicted_per_second": 30.214977677741025,
+      "prompt_n": 27,
+      "prompt_per_second": 4.827664879953855,
+      "wall_s": 10.891963014000794,
+      "content": "```rust\nuse std::collections::HashMap;\n\n/// Returns the length of the longest substring in `s` without repeating characters.\nfn longest_unique_substring(s: &str) -> usize {\n    // Map each character to the most recent index where it appeared.\n    let mut last_seen: HashMap<char, usize> = HashMap::new();\n    let mut start = 0;      // Left edge of the current window.\n    let mut best = 0;       // Longest window length seen so far.\n\n    for (end, ch) in s.chars().enumerate() {\n        // If `ch` was seen inside the current window, shrink the window past it.\n        if let Some(&prev) = last_seen.get(&ch) {\n            if prev"
+    },
+    {
+      "name": "ja_keigo_mail",
+      "predicted_n": 160,
+      "predicted_per_second": 30.277626915296445,
+      "prompt_n": 47,
+      "prompt_per_second": 7.680612043461152,
+      "wall_s": 11.40909067899338,
+      "content": "件名：見積書金額の訂正についてのお詫びと訂正版の再送\n\n〇〇部長\n\nいつもお世話になっております。\n株式会社△△の□□でございます。\n\nこのたび、先日お送りいたしました見積書につきまして、金額に誤りがあることが判明いたしました。\nご確認いただく際にご迷惑をおかけしましたことを、深くお詫び申し上げます。\n\n正しい金額に修正した訂正版の見積書を、本メールに添付して再送いたします。\n恐れ入りますが、こちらをご確認のうえ、内容にご不明な点がございましたらお気軽にお知らせください。\n\n"
+    },
+    {
+      "name": "math_euler_mod",
+      "predicted_n": 160,
+      "predicted_per_second": 28.30970534550934,
+      "prompt_n": 21,
+      "prompt_per_second": 4.57400943291431,
+      "wall_s": 10.248415384994587,
+      "content": "Alright — let's go through this step-by-step using Euler’s theorem.\n\n---\n\n## Step 1: Understand the problem\nWe want:\n\n\\[\n7^{2026} \\bmod 100\n\\]\n\nEuler’s theorem says that if \\(\\gcd(a, n) = 1\\), then:\n\n\\[\na^{\\phi(n)} \\equiv 1 \\pmod{n}\n\\]\n\nwhere \\(\\phi(n)\\) is Euler’s totient function.\n\n---\n\n## Step 2: Check gcd\nWe have \\(a = 7\\), \\(n = 100\\).\n\n\\[\n\\gcd(7, 100) = 1\n\\]\nsince 7 is prime and doesn’t divide 100. So Euler’s theorem applies.\n\n---\n\n## Step 3: Compute \\(\\phi"
+    }
+  ],
+  "ktr4_log_tail": [
+    "[KISN_TRELLIS_V3] Enabled KTR2/KTR3 unified runtime | dir=/mnt/nvme0/ds41_1214_ktr3_107g | cache_gb=0.00 | ep=1 | automaton=0 | bus_prio=0 (p1_min_hits=2) | grouped_batch=1",
+    "[KISN_V6] Registered 0.09 GiB ExpertPool via cudaHostRegisterMapped (PCIe zero-copy)",
+    "[KISN_V6] Registered 23.99 GiB ExpertPool via cudaHostRegisterMapped (PCIe zero-copy)",
+    "[KISN_V6] Enabled Exact-MXFP4 Hot-Expert CLOCK-LRU: 1365 slots (23.99 GiB, 18.00 MiB/exp, discrete=1)",
+    "[KISN_V6] INSTANT BOOT 16.873s | MoE=40 layers (L00..L39) E=384 FF=2304 D=5120 | discrete=1 | pool20=10 (0.09 GiB, 9.49 MiB/exp) pool15=0 (0.00 GiB) | bg_warmup=0",
+    "[KTR4_ECC] steps=11 verified=1 (9.1%) flips_repaired=0 ngram_hits=0 ngram_keys=0 avg_verify=44.7ms avg_exp=0.353 skip_rb=0",
+    "[KTR4_ECC] steps=95 verified=8 (8.4%) flips_repaired=2 ngram_hits=0 ngram_keys=2 avg_verify=55.9ms avg_exp=0.385 skip_rb=0",
+    "[KTR4_ECC] steps=178 verified=16 (9.0%) flips_repaired=2 ngram_hits=0 ngram_keys=2 avg_verify=53.5ms avg_exp=0.376 skip_rb=0",
+    "[KTR4_ECC] steps=291 verified=24 (8.2%) flips_repaired=6 ngram_hits=0 ngram_keys=6 avg_verify=60.3ms avg_exp=0.408 skip_rb=0",
+    "[KTR4_ECC] steps=435 verified=32 (7.4%) flips_repaired=10 ngram_hits=0 ngram_keys=10 avg_verify=59.2ms avg_exp=0.407 skip_rb=0",
+    "[KTR4_ECC] steps=705 verified=40 (5.7%) flips_repaired=10 ngram_hits=0 ngram_keys=10 avg_verify=57.2ms avg_exp=0.369 skip_rb=0"
+  ]
+}

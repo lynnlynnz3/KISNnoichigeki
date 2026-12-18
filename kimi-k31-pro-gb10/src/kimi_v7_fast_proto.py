@@ -2824,6 +2824,16 @@ class KimiV7FastRunner:
         if not pinned_sorted:
             self.resident_spine_summary["c_loop_enabled"] = False
             return False
+        pinned_kda_cnt = sum(1 for il in pinned_sorted if il not in kDsaLayers0Indexed)
+        if self.fused_kda_layers_count < pinned_kda_cnt:
+            print(
+                f"[SINGLE-C-LOOP][WARN] Fused local KDA layers incomplete "
+                f"({self.fused_kda_layers_count}/{pinned_kda_cnt}; check --spine-min-free-mib); "
+                "falling back to Python loop.",
+                flush=True,
+            )
+            self.resident_spine_summary["c_loop_enabled"] = False
+            return False
 
         # 全ピン留め層の小規模 Norm スラブと Dense/MoE 重み参照を各層所有 GPU へ登録 (重み追加 VRAM 0 B)
         for il in pinned_sorted:
@@ -3990,6 +4000,9 @@ class KimiV7FastRunner:
                 run_lm_head=need_head,
                 neural_scout_collector=neural_scout_collector,
                 max_cold_override=max_cold_override,
+                active_k_override=active_k_override,
+                spec_branch_pool_cap_override=spec_branch_pool_cap_override,
+                cache_bias_override=cache_bias_override,
             )
             if compute_logits_all_tokens:
                 logits_parts.append(last_res["logits"])

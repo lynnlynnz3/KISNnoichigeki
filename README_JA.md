@@ -23,21 +23,21 @@
 
 </details>
 
-> **Prefill 遅延（TTFT）についての正直な解説（動画内にもキャプション明記）**：
-> - **`DeepSeek-V4.1`（552B / `1× DGX Spark`）** は `KTR3` 全 `384/384` 体が `128 GB` UMA に完全常駐（SSD 読込ゼロ）するため、Prefill は **`1.28〜1.44 秒`** で即応し、そのまま **`14.11〜16.64 tok/s`** で流暢にストリーミング生成します。
-> - **`Kimi-K3.1-Pro`（2.78T・公式 `1.56 TB` / 約 5,000 ドル級 `144 GiB` VRAM PC）** は 1 層 896 体と超巨大なため、全コールド体を VRAM に載せ切ることは原理的に不可能です。そのため **Prefill 時のみ KV キャッシュ精度を守る目的でローカル NVMe RAID からコールド体を読込む遅延（TTFT `19.97〜44.65s`）** が発生します。一方、**Decode（生成）に入ると常駐 `6,624` 体 (`V8MB`) が VRAM 命中し、HTTP 実測 `9.52〜10.21 tok/s`（単体 `11.22 tok/s`）** で一気に高速生成します。
+> **Prefill 遅延（TTFT）についての正直な解説（動画内にもキャプション明記・両機とも `ECC-KTR4` ON）**：
+> - **`DeepSeek-V4.1`（552B / `1× DGX Spark`, `ECC-KTR4` ON, `Swap = 0 B`）** は `KTR3` 全 `384/384` 体が `128 GB` UMA に完全常駐（SSD 読込ゼロ）するため、Prefill は **`1.21〜1.31 秒`** で即応し、そのまま **`16.23〜16.87 tok/s`** で流暢にストリーミング生成します。
+> - **`Kimi-K3.1-Pro`（2.78T・公式 `1.56 TB` / 約 5,000 ドル級 `144 GiB` VRAM PC, `ECC-KTR4` ON）** は 1 層 896 体と超巨大なため、全コールド体を VRAM に載せ切ることは原理的に不可能です。そのため **Prefill 時のみ KV キャッシュ精度を守る目的でローカル NVMe RAID からコールド体を読込む遅延（TTFT `13.86〜16.69s`）** が発生します。一方、**Decode（生成）に入ると常駐 `6,612` 体 (`V8MB`) ＋ `ECC-KTR4` 動的 4-bit 検証により誤字ゼロで `3.83〜4.75 tok/s`（英語 `7.19〜7.59 tok/s`、`ECC-KTR4` OFF 高速モードは `10〜11.2 tok/s`）** で生成します。
 
 <details>
-<summary><b>未編集・完全チャットログを見る（クリックで展開）</b></summary>
+<summary><b>未編集・完全チャットログを見る — 両機とも ECC-KTR4 ON（クリックで展開）</b></summary>
 
-- **Turn 1 — `Kimi-K3.1-Pro` (2.78T / 約5,000ドル級 PC)**（`96 tok` · `TTFT 19.97s` · **`10.21 tok/s`** · `Wall 29.27s`）:  
-  > ラーメンこそ日本最強のグルメだ！　熱々のスープに麺、具が一体となって襲うあの一杯は、まさに日本人の心を掴む魂の料理。寿司も確かに美味いが、所詰は冷たい飯と生魚ではないか！　温かいラーメンの前には敵わんぞ。
-- **Turn 2 — `DeepSeek-V4.1` (552B / `1× DGX Spark`)**（`87 tok` · `TTFT 1.44s` · **`14.11 tok/s`** · `Wall 7.54s`）:  
-  > ラーメンの熱々スープの魅力は認めますが、寿司の真髄は温度ではなく、シャリとネタの絶妙なバランスにあります。冷たい飯と生魚だからこそ、素材の鮮度と職人の包丁さばきが直接舌に伝わる、ラーメンでは味わえない繊細な旨みがあるのです。
-- **Turn 3 — `Kimi-K3.1-Pro` (2.78T / 約5,000ドル級 PC)**（`70 tok` · `TTFT 44.65s` · **`9.52 tok/s`** · `Wall 51.90s`）:  
-  > 素材の鮮度と職人技、たしかに寿司は繊細で芸術品だね。でもラーメンはスープの奥行きと麺の絡みで、何杯でも自分好みの物語を作れる温かい楽しさがあるんだよ。
-- **Turn 4 — `DeepSeek-V4.1` (552B / `1× DGX Spark`)**（`95 tok` · `TTFT 1.28s` · **`16.64 tok/s`** · `Wall 6.93s`）:  
-  > 確かにラーメンの一杯ごとに物語を紡ぐ自由度は魅力的ですが、寿司は一貫した職人の技が握る一粒一粒に宿り、その場でしか味わえない一期一会の緊張感があります。スープの奥行きを重ねるより、旬の魚と酢飯の調和が生む瞬間的な完成度こそ寿司の醍醐味です。
+- **Turn 1 — `Kimi-K3.1-Pro` (2.78T / 約5,000ドル級 PC, `ECC-KTR4` ON)**（`78 tok` · `TTFT 16.69s` · **`4.75 tok/s`** · `Wall 32.92s`）:  
+  > ラーメンこそ日本最強！熱々スープの一口で心まで温まるし、麺と具の無限の組み合わせは冒険そのもの。寿司も確かに美味しいが、今夜は湯気と満足感でラーメンに軍配を上げたい。
+- **Turn 2 — `DeepSeek-V4.1` (552B / `1× DGX Spark`, `ECC-KTR4` ON)**（`90 tok` · `TTFT 1.31s` · **`16.87 tok/s`** · `Wall 6.58s`）:  
+  > 熱々スープの一口で心が温まるのは確かに魅力的ですが、寿司は冷たいシャリとネタの温度差まで計算された繊細な味わいが魅力です。麺と具の無限の組み合わせより、旬の魚と職人の握り加減に宿る一期一会の満足感こそ今夜は寿司に軍配を上げたいですね。
+- **Turn 3 — `Kimi-K3.1-Pro` (2.78T / 約5,000ドル級 PC, `ECC-KTR4` ON)**（`84 tok` · `TTFT 13.86s` · **`3.83 tok/s`** · `Wall 35.51s`）:  
+  > 寿司の繊細さは認めますが、ラーメンはスープの濃さや麺の硬さまで自分好みにでき、同じ店でも一杯ごとに新しい出会いがあります。冷たい旬の贈り物より、今夜は湯気ごと心へ届く熱い満足感を推します！
+- **Turn 4 — `DeepSeek-V4.1` (552B / `1× DGX Spark`, `ECC-KTR4` ON)**（`101 tok` · `TTFT 1.21s` · **`16.23 tok/s`** · `Wall 7.37s`）:  
+  > 一杯ごとに味を変えられる自由度はラーメンの魅力ですが、寿司は旬魚の鮮度と職人の握り加減が一貫して守られ、同じ店でも季節ごとに新しい出会いがあります。冷たい旬の贈り物より湯気の熱さを推す気持ちも分かりますが、今夜は温度差まで設計された寿司の繊細な満足感に軍配を上げたいですね。
 
 </details>
 
@@ -54,6 +54,8 @@
 | **単体 `1× DGX Spark`** (`128 GB` UMA, `Swap = 0 B`) | **`KTR4` Pure AR** *(通常チャット推奨・4-bit 動的修復 ON)* | **日本語 `16.4〜17.5`** / Rust `17.24` / 数学 `16.2〜18.7`<br/>*(※意図的エラー誘発5問込み8問平均 `15.64`)* | **`probes48` `47/48` (`97.9%`)**・**改悪 `0/38`**・KL **`17.3×` 改善**・WikiText-2 PPL **`4.49`** (`-27.1%`)・GSM8K `19/20` (数学 `20/20`)・LCB **`6/6`**・AIME24 **`4/5`**・既知誤答 **`5/5` 修復** | [`bench_ktr4_ar`](ds41-trellis-v2/benchmarks/bench_ktr4_lowbit_ar_nvme_v3_fullpre.json) · [`4arm`](ds41-trellis-v2/benchmarks/ktr4_4arm_ablation_summary.json) · [`std_eval`](ds41-trellis-v2/benchmarks/ktr4_v31_std_eval_results.json) |
 | **単体 `1× DGX Spark`** (`128 GB` UMA, `Swap = 0 B`) | **`KTR4` All-in-One** *(DSpark Q8_0 + BF16 Vision 同居)* | **Vision JSON `35.93`** / 数列 **`29.10`** / 長文 **`25.76`** / Code `16.50`<br/>*(※Vision+DSpark同居時の日本語自由文のみ `11.5〜14.0`)* | 再検証率 `5.6%` (`173.4 ms`)、Vision OCR / JSON 正答 | [`bench8_ktr4`](ds41-trellis-v2/benchmarks/bench8_ktr4_dspark_vision_v31_nvme_gb10.json) |
 | **単体 `1× DGX Spark`** (`128 GB` UMA, `Swap = 0 B`) | **`KTR3` Pure AR** *(100% Zero-SSD ベースライン)* | **日本語 `19.7〜20.3`** *(全体平均 **`19.95`**)* | `probes48` `38/48` (`79.2%`)・Top-5 `47/48`・PPL `6.16`（4-bit 修復なし） | [`bench6_ktr3`](ds41-trellis-v2/benchmarks/bench6_ktr3_mit_97g_zerossd_gb10.json) |
+| **約5,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **`KTR4` Pure AR** *(8-GPU EP, `24 GiB` Exact-4bit Host DRAM)* | **日本語 `30.28`** / Rust **`30.21`** / 数学 `28.3〜29.0`<br/>*(8問平均 **`27.56`**)* | **`probes48` `48/48` (`100.0%` Top-1完全一致！)**・Mean KL **`0.0200`**（中央値 `0.0007`）・検証率 `5.7%`（`57.2 ms`） | [`bench_ktr4_orch_ar`](ds41-trellis-v2/benchmarks/bench_ds41_ktr4_ar_orch_8gpu.json) · [`probes48`](ds41-trellis-v2/benchmarks/probes48_orch_ktr4_ar.json) |
+| **約5,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **`KTR4` All-in-One** *(8-GPU EP + `DSpark` + `BF16 Vision`)* | **Vision JSON `66.96`** / 数学 **`36.54`** / 数列 **`35.06`** / Code **`29.62`** / Vision OCR **`28.38`** / 会話 `20.0〜21.2` *(8問平均 **`32.29`**)* | 検証率 `4.3%`（`74.6 ms`）・Vision JSON DSpark採択 `100%`・OCR/JSON完全正答 | [`bench8_ktr4_orch`](ds41-trellis-v2/benchmarks/bench8_ds41_ktr4_dspark_vision_orch_8gpu.json) |
 | **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`KTR3` All-in-One** *(100% Zero-SSD EP + DSpark + Vision)* | **Vision JSON `67.44`** / 数列 **`56.11`** / Code **`52.60`** / **日英会話 `29.7〜30.4`** | Prefill `197〜218 tok/s`・MoE SSD 読込 **`0.000 GB`** | [`bench8_orch`](ds41-trellis-v2/benchmarks/bench8_ktr3_dspark_vision_grouped_orch_8gpu.json) |
 
 > **※なぜ `1× DGX Spark` の All-in-One だけ日本語が `11.5〜14.0 tok/s` なのか？**  

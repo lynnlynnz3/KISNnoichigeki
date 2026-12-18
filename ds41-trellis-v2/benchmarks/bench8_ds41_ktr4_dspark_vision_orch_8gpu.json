@@ -1,0 +1,133 @@
+{
+  "hardware": "Orchestra 6x Tesla V100 16GB (OCuLink) + 2x RTX 3090 24GB = 144 GiB VRAM (PCI GPU 5 excluded)",
+  "mode": "ds41_ktr4_v32_allinone_dspark_vision_orch_8gpu",
+  "boot_s": 7.269674101989949,
+  "mem_boot": {
+    "mem_total_mib": 126356,
+    "mem_avail_mib": 117960,
+    "swap_used_kib": 1790448
+  },
+  "mem_end": {
+    "mem_total_mib": 126356,
+    "mem_avail_mib": 89972,
+    "swap_used_kib": 1782744
+  },
+  "gpus_end": [
+    "0, Tesla V100-SXM2-16GB, 14775 MiB, 16384 MiB",
+    "1, Tesla V100-SXM2-16GB, 14775 MiB, 16384 MiB",
+    "2, Tesla V100-SXM2-16GB, 14771 MiB, 16384 MiB",
+    "3, Tesla V100-SXM2-16GB, 14783 MiB, 16384 MiB",
+    "4, NVIDIA GeForce RTX 3090, 21926 MiB, 24576 MiB",
+    "5, Tesla V100-SXM2-16GB, 0 MiB, 16384 MiB",
+    "6, Tesla V100-SXM2-16GB, 14777 MiB, 16384 MiB",
+    "7, Tesla V100-SXM2-16GB, 14763 MiB, 16384 MiB",
+    "8, NVIDIA GeForce RTX 3090, 19790 MiB, 24576 MiB"
+  ],
+  "mean_tok_s": 32.29457489371954,
+  "tasks": [
+    {
+      "name": "Code_C_RingBuf",
+      "predicted_n": 192,
+      "predicted_per_second": 29.61752302917481,
+      "prompt_n": 37,
+      "prompt_per_second": 5.509885553720416,
+      "wall_s": 13.16748522099806,
+      "content": "```c\n#include <stdatomic.h>\n#include <stddef.h>\n#include <stdint.h>\n\ntypedef struct {\n    uint32_t *buffer;\n    size_t capacity;\n    atomic_size_t head; /* producer index */\n    atomic_size_t tail; /* consumer index */\n} spsc_ring;\n\nstatic inline size_t next_index(size_t i, size_t capacity) {\n    return (i + 1) % capacity;\n}\n\nint spsc_init(spsc_ring *ring, uint32_t *buffer, size_t capacity) {\n    if (ring == NULL || buffer == NULL || capacity == 0) {\n        return -1;\n    }\n    ring->buffer = buffer;\n    ring->capacity = capacity;\n    atomic_init(&ring->head, 0);\n    atomic_init(&ring->tail, 0);\n    return 0;\n}\n\nint spsc_push(spsc_ring *ring, uint32"
+    },
+    {
+      "name": "Sequence_Numbers",
+      "predicted_n": 192,
+      "predicted_per_second": 35.060429679332906,
+      "prompt_n": 24,
+      "prompt_per_second": 3.454828619627544,
+      "wall_s": 12.399615866015665,
+      "content": "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, "
+    },
+    {
+      "name": "Long512_JA_Summary",
+      "predicted_n": 256,
+      "predicted_per_second": 20.038762038286297,
+      "prompt_n": 51,
+      "prompt_per_second": 5.1181207063608705,
+      "wall_s": 22.69588809198467,
+      "content": "GPUクラスタ上でのMoEモデルの量子化とVRAMオフロードに関する技術的要点は以下の4点です。\n\n- **量子化精度とエキスパート選択の相互作用**: MoEモデルではトークンごとに異なるエキスパートが活性化されるため、量子化（INT8/FP8/INT4など）による誤差が特定エキスパートに偏ると、ルーティングの信頼性低下や出力品質の劣化が起きやすい。特にゲーティングネットワークの精度低下はエキスパート選択の不安定化を招くため、ゲーティング層は高精度（FP16/BF16）で保持しつつ、エキスパート側のみ量子化するハイブリッド手法が有効。また、エキスパートごとに量子化スケールを最適化するper-expert量子化や、活性頻度の低いエキスパートをより低ビットに割り当てる不均一量子化も検討される。\n\n- **VRAMオフロード時の通信・レイテンシ増大**:"
+    },
+    {
+      "name": "JA_Chat_Free",
+      "predicted_n": 192,
+      "predicted_per_second": 21.210353850889657,
+      "prompt_n": 39,
+      "prompt_per_second": 5.033123112256197,
+      "wall_s": 16.758488459017826,
+      "content": "# 秋の京都・1日モデルコース\n\n秋の京都は紅葉の見頃を迎え、寺社や庭園が鮮やかに彩られます。限られた1日で効率よく巡るなら、エリアを絞って動くのがポイントです。以下、朝・昼・夕方の時間帯別にモデルコースを紹介します。\n\n## 朝：東山エリアで静かな参拝と紅葉散策\n\n早朝は人の少ない時間帯なので、まずは**清水寺**を訪れましょう。開門は6時と早く、朝の澄んだ空気の中で舞台からの眺めを楽しめます。続けて清水寺から徒歩圏内の**二年坂・三年坂**を散策し、石畳の道と軒先の趣を味わいます。朝食は祇"
+    },
+    {
+      "name": "EN_Essay_Free",
+      "predicted_n": 192,
+      "predicted_per_second": 20.546984391176714,
+      "prompt_n": 22,
+      "prompt_per_second": 2.783457507168352,
+      "wall_s": 17.204765036993194,
+      "content": "**Why Open-Source Local AI Hardware Matters for Independent Researchers**\n\nIndependent researchers often lack the budgets and institutional backing that big labs enjoy. When they rely on rented cloud GPUs, they face three quiet costs: recurring fees that scale with every experiment, latency and bandwidth limits that constrain iteration speed, and a loss of control over data that may be proprietary, sensitive, or simply too large to ship off-site. Open-source local AI hardware addresses all three at once.\n\nThe case for openness is not merely ideological—it is practical. Transparent designs, published schematics, and permissive licenses let researchers inspect exactly what their accelerators do, audit for hidden telemetry or vendor lock-in, and repair or modify hardware without waiting on a support ticket. Reproducibility improves too: when the silicon, firmware, and toolchain are all visible, a result can be replicated by another lab with the same bill of materials, rather than \"somewhere in a"
+    },
+    {
+      "name": "Math_Reasoning",
+      "predicted_n": 173,
+      "predicted_per_second": 36.540459742716926,
+      "prompt_n": 43,
+      "prompt_per_second": 6.499545711985178,
+      "wall_s": 11.327690487989457,
+      "content": "Let's solve step by step.\n\n**Step 1: Find time for first part**  \nDistance = 180 km, Speed = 60 km/h  \nTime = Distance / Speed = 180 / 60 = 3 hours.\n\n**Step 2: Find time for second part**  \nDistance = 180 km, Speed = 90 km/h  \nTime = 180 / 90 = 2 hours.\n\n**Step 3: Total time**  \nTotal time = 3 + 2 = 5 hours.\n\n**Step 4: Total distance**  \nTotal distance = 180 + 180 = 360 km.\n\n**Step 5: Average speed**  \nAverage speed = Total distance / Total time = 360 / 5 = 72 km/h.\n\n\\[\n\\boxed{72 \\text{ km/h}}\n\\]"
+    },
+    {
+      "name": "Vision_Camera_Panel_JA",
+      "predicted_n": 156,
+      "predicted_per_second": 28.383480228525475,
+      "prompt_n": 219,
+      "prompt_per_second": 46.379507627523,
+      "wall_s": 10.201996182004223,
+      "content": "画像に表示されている文字・数値は以下の通りです。\n\n- **上部の青い帯部分**\n  - 「GATE B2 | PLATFORM 3」\n\n- **中央左側（赤い円の右隣）**\n  - 「TEMP: 24.5 C」\n  - 「TIME: 10:45 AM」\n  - 「STATUS: NORMAL」（緑色の文字）\n\n- **中央右側（緑の四角の左隣）**\n  - 「STATUS: NORMAL」（緑色の文字、左側のものと重複）\n\n- **下部左側**\n  - 「ALARM OFF」\n\n- **下部右側**\n  - 「POWER ON」"
+    },
+    {
+      "name": "Vision_Chart_JSON",
+      "predicted_n": 26,
+      "predicted_per_second": 66.95860618965355,
+      "prompt_n": 249,
+      "prompt_per_second": 27.237774614744104,
+      "wall_s": 9.533170182985486,
+      "content": "{\"cpu\": 42, \"gpu\": 88, \"mem\": 65, \"disk\": 31}"
+    }
+  ],
+  "ktr4_log_tail": [
+    "[KISN_V6] Registered 0.09 GiB ExpertPool via cudaHostRegisterMapped (PCIe zero-copy)",
+    "[KISN_V6] Registered 23.99 GiB ExpertPool via cudaHostRegisterMapped (PCIe zero-copy)",
+    "[KISN_V6] Enabled Exact-MXFP4 Hot-Expert CLOCK-LRU: 1365 slots (23.99 GiB, 18.00 MiB/exp, discrete=1)",
+    "[KISN_V6] INSTANT BOOT 17.783s | MoE=40 layers (L00..L39) E=384 FF=2304 D=5120 | discrete=1 | pool20=10 (0.09 GiB, 9.49 MiB/exp) pool15=0 (0.00 GiB) | bg_warmup=0",
+    "4.04.144.836 I slot print_timing: id  0 | task 0 | draft acceptance = 0.27273 (    3 accepted /    11 generated), mean len =  1.75",
+    "4.04.144.839 I spec common_specu: KISN DSpark Auto-Bypass stats | bypassed_steps=0 | jp_fastpath=0 | low_acc=1 | probe_reenter=0 | probe_resume=0 | vision_exempt=0",
+    "[KTR4_ECC] steps=27 verified=1 (3.7%) flips_repaired=0 ngram_hits=0 ngram_keys=0 avg_verify=98.2ms avg_exp=0.407 skip_rb=0",
+    "4.17.312.519 I slot print_timing: id  0 | task 7 | draft acceptance = 0.82203 (   97 accepted /   118 generated), mean len =  4.23",
+    "4.17.312.520 I spec common_specu: KISN DSpark Auto-Bypass stats | bypassed_steps=64 | jp_fastpath=0 | low_acc=2 | probe_reenter=0 | probe_resume=1 | vision_exempt=0",
+    "4.29.712.193 I slot print_timing: id  0 | task 104 | draft acceptance = 1.00000 (  152 accepted /   152 generated), mean len =  5.00",
+    "4.29.712.194 I spec common_specu: KISN DSpark Auto-Bypass stats | bypassed_steps=64 | jp_fastpath=0 | low_acc=2 | probe_reenter=0 | probe_resume=1 | vision_exempt=0",
+    "[KTR4_ECC] steps=418 verified=8 (1.9%) flips_repaired=1 ngram_hits=0 ngram_keys=1 avg_verify=88.8ms avg_exp=0.387 skip_rb=0",
+    "[KTR4_ECC] steps=531 verified=16 (3.0%) flips_repaired=2 ngram_hits=0 ngram_keys=2 avg_verify=98.2ms avg_exp=0.373 skip_rb=0",
+    "4.52.408.179 I slot print_timing: id  0 | task 146 | draft acceptance = 0.41667 (   25 accepted /    60 generated), mean len =  2.67",
+    "4.52.408.180 I spec common_specu: KISN DSpark Auto-Bypass stats | bypassed_steps=278 | jp_fastpath=1 | low_acc=4 | probe_reenter=1 | probe_resume=3 | vision_exempt=0",
+    "[KTR4_ECC] steps=662 verified=24 (3.6%) flips_repaired=2 ngram_hits=0 ngram_keys=2 avg_verify=86.7ms avg_exp=0.364 skip_rb=0",
+    "[KTR4_ECC] steps=837 verified=32 (3.8%) flips_repaired=4 ngram_hits=0 ngram_keys=4 avg_verify=79.4ms avg_exp=0.346 skip_rb=0",
+    "5.09.166.828 I slot print_timing: id  0 | task 379 | draft acceptance = 0.53125 (   17 accepted /    32 generated), mean len =  3.12",
+    "5.09.166.829 I spec common_specu: KISN DSpark Auto-Bypass stats | bypassed_steps=443 | jp_fastpath=2 | low_acc=5 | probe_reenter=2 | probe_resume=4 | vision_exempt=0",
+    "[KTR4_ECC] steps=920 verified=40 (4.3%) flips_repaired=5 ngram_hits=0 ngram_keys=5 avg_verify=76.6ms avg_exp=0.347 skip_rb=0",
+    "5.26.371.672 I slot print_timing: id  0 | task 556 | draft acceptance = 0.29167 (    7 accepted /    24 generated), mean len =  2.17",
+    "5.26.371.673 I spec common_specu: KISN DSpark Auto-Bypass stats | bypassed_steps=620 | jp_fastpath=2 | low_acc=6 | probe_reenter=4 | probe_resume=4 | vision_exempt=0",
+    "[KTR4_ECC] steps=1050 verified=48 (4.6%) flips_repaired=7 ngram_hits=0 ngram_keys=7 avg_verify=74.4ms avg_exp=0.353 skip_rb=0",
+    "5.37.699.400 I slot print_timing: id  0 | task 743 | draft acceptance = 0.72321 (   81 accepted /   112 generated), mean len =  3.89",
+    "5.37.699.401 I spec common_specu: KISN DSpark Auto-Bypass stats | bypassed_steps=684 | jp_fastpath=2 | low_acc=7 | probe_reenter=4 | probe_resume=5 | vision_exempt=0",
+    "[KTR4_ECC] steps=1295 verified=56 (4.3%) flips_repaired=8 ngram_hits=0 ngram_keys=8 avg_verify=74.6ms avg_exp=0.353 skip_rb=0",
+    "5.47.901.571 I slot print_timing: id  0 | task 838 | draft acceptance = 0.51190 (   43 accepted /    84 generated), mean len =  3.05",
+    "5.47.901.573 I spec common_specu: KISN DSpark Auto-Bypass stats | bypassed_steps=775 | jp_fastpath=2 | low_acc=9 | probe_reenter=4 | probe_resume=6 | vision_exempt=1",
+    "5.57.434.862 I slot print_timing: id  0 | task 954 | draft acceptance = 1.00000 (   20 accepted /    20 generated), mean len =  5.00",
+    "5.57.434.863 I spec common_specu: KISN DSpark Auto-Bypass stats | bypassed_steps=775 | jp_fastpath=2 | low_acc=9 | probe_reenter=4 | probe_resume=6 | vision_exempt=2"
+  ]
+}
