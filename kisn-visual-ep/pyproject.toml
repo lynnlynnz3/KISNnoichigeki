@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kisn-visual-ep"
+version = "0.1.0"
+description = "Universal Heterogeneous Multi-GPU FP16 Tensor Core Engine (Expert Parallel + CFG Parallel + Context Parallel) for Image & Video Generation (ComfyUI, OpenAI API, Diffusers, CLI)"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+authors = [{name = "Rin Matsuda", email = "lynn@lynnlynn.org"}]
+dependencies = [
+    "numpy>=1.24",
+    "pillow>=10.0",
+]
+
+[project.optional-dependencies]
+server = ["fastapi>=0.110", "uvicorn>=0.29", "pydantic>=2.0"]
+diffusers = ["diffusers>=0.32", "transformers>=4.48", "safetensors>=0.4", "accelerate>=1.0"]
+
+[project.scripts]
+kisn-visual-ep = "kisn_visual_ep.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["kisn_visual_ep*", "comfyui_kisn_visual_ep*"]
