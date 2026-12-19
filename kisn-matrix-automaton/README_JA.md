@@ -1,6 +1,6 @@
 # KISN 行列埋め込みオートマトン & `kmac` コンパイラ（GPU / FPGA 向け）
 
-[🇬🇧 English](README.md) · [KISNnoichigeki 日本語ホームへ戻る](../README_JA.md)
+[🇬🇧 English](README.md) · 📄 **[論文プレプリント PDF（第2論文）](../paper/KISN_Matrix_Automaton_Preprint.pdf)** · [KISNnoichigeki 日本語ホームへ戻る](../README_JA.md)
 
 **`kisn-matrix-automaton`** は、**人間にも AI にも読み書きしやすい宣言的オートマトン記述言語（`.kma` DSL）** と、それを **人間には読めない 3 層の密な直交回転重み行列バイナリ** へコンパイルする **`kmac` コンパイラ** です（デフォルト ECC-KTR4 で `3,661` パラメータ = **`7.15 KiB` Q8.8**、カスタム 3 段階医療安全ガードで `1,609` パラメータ = **`3.14 KiB` Q8.8 = 36Kb BRAM 1 個**）：
 

@@ -1,6 +1,6 @@
 # KISN Matrix-Embedded Automaton & `kmac` Compiler (GPU & FPGA Target)
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · [Back to KISNnoichigeki](../README.md)
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 📄 **[Preprint PDF (Paper #2)](../paper/KISN_Matrix_Automaton_Preprint.pdf)** · [Back to KISNnoichigeki](../README.md)
 
 **`kisn-matrix-automaton`** provides a **human- & AI-readable Automaton Description Language (`.kma` DSL)** and the **`kmac` compiler**, which compiles any finite-state **Product Automaton + Multi-Tier HARQ Margin-Lock + MoE Router Domain Biaser** strictly into **3 dense, orthogonally rotated weight matrices** (e.g., `3,661` parameters = **`7.15 KiB` Q8.8** for default ECC-KTR4, or `1,609` params = **`3.14 KiB` Q8.8 = 1× 36Kb FPGA BRAM** for a custom 3-tier clinical guard):
 
