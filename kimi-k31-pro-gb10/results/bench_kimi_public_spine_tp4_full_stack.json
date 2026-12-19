@@ -1,0 +1,253 @@
+{
+  "model": "Kimi-K3.1-Pro (2.78T) Public Full-Stack (SPINE-TP4 + 4-GPU EP + KISNV8MB + Fast-GEMV + ECC-KTR4 + Bounded Cross-Layer Prefetch)",
+  "host": "Orchestra (6x V100-16G + 2x RTX 3090-24G, PCI GPU 5 excluded)",
+  "arms": {
+    "1_spine_tp4_ktr4_lightweight": {
+      "arm": "1_spine_tp4_ktr4_lightweight",
+      "extra_env": {
+        "ENABLE_KTR4": "1",
+        "KTR4_VERIFY_FINE_M": "0",
+        "MOE_DRAM_FULL_SQ4_SLOTS": "0",
+        "KIMI_V7_KTR4_CROSS_PREFETCH": "0"
+      },
+      "gpu_mem_mib": {
+        "0": 12935,
+        "1": 12871,
+        "2": 12871,
+        "3": 12871,
+        "4": 23362,
+        "5": 0,
+        "6": 15377,
+        "7": 15377,
+        "8": 23366
+      },
+      "mean_e2e_tps": 2.808,
+      "log_stats": {
+        "last_ktr4_line": "[KIMI-KTR4] rounds=482 verified=76 (15.8%) chg_rounds=41/76 (54.0%) tok_disagree=44/174 avg_v=2022.3ms reason=hard_prose [T1-AR]",
+        "pf_banner": [],
+        "req_speed_lines": [],
+        "rounds": 482,
+        "verified": 76,
+        "verify_pct": 15.8,
+        "flips_repaired": 41,
+        "repair_pct": 54.0,
+        "avg_verify_ms": 2022.3
+      },
+      "prompts": [
+        {
+          "wall_s": 39.667,
+          "completion_tokens": 128,
+          "e2e_tps": 3.227,
+          "kimi_stats": {},
+          "text": "\nI need compute \\(7^{20^{26}\\) mod 100? Wait parse user: \"Compute 7^2026 mod 100 step by step using Euler's totient theorem and state the final two digits.\" Amb ambiguous notation. Lik likely \\(7^{20}26\\)? User wrote 7^2026 perhaps 7^2026 = 7^{20}26? Could be \\(7^{20^{26}}\\) or \\(7^{20} \\ 26\\) no. Should infer. User asks final two digits, Euler totient theorem. Perhaps compute \\(7^{20^{26}}\\mod100\\",
+          "id": "math_euler"
+        },
+        {
+          "wall_s": 43.668,
+          "completion_tokens": 128,
+          "e2e_tps": 2.931,
+          "kimi_stats": {},
+          "text": "\nI need respond to user: \"Write a concise CUDA warp reduction kernel using _shfl_down_sync and explain the 0xffffffff mask.\" Should interpret likely typo _shfl_down_sync? CUDA intrinsic is __shfl_down_sync? Actually CUDA warp intrinsics: __shfl_down? There is __shfl_down? Should recall: CUDA functions __shfl_sync, __shfl_up_sync, __shfl_xor_sync, __shfl_down_sync? In CUDA warp shuffle intrinsics names: __shfl_sync(unsigned mask, var, delta), __shfl_up_sync, ____shfl_xor_sync. There is __",
+          "id": "code_cuda"
+        },
+        {
+          "wall_s": 126.194,
+          "completion_tokens": 128,
+          "e2e_tps": 1.014,
+          "kimi_stats": {},
+          "text": "\n用户用日语提问，但文字有大量错别字/异体字：「明治維新（1868年）から廃廃藩置県（1871年）に至る主要な政治改革を簡潔に3点にまとめてください。」\n应理解：「明治維新（1868年）から廃藩置県（1871年）に至る主要な政治改革を簡潔に3点にまとめてください。」\n正确应为「明治維新（1868年）から廃藩置県（1871年",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 62.37,
+          "completion_tokens": 128,
+          "e2e_tps": 2.052,
+          "kimi_stats": {},
+          "text": "\nI need explain clinical mechanism and management of drug interaction warfarin clarithromycin concise. Should be accurate. Warfarin anticoagulant vitamin K antagonist, INR monitoring. Clarith macrolide CYP3A inhibitor, also P? Warfarin racemic S and R. S-wfarin CYP2C9 primary, R-wfarin CYP3A and 1A2. Clarith strong CYP3A inhibitor, reduces R-wfarin metabolism, increases anticoag effect. Also gut flora? Clarith antibiotic may alter gut flora vitamin K? Macrolides can inhibit CYP",
+          "id": "med_warfarin"
+        },
+        {
+          "wall_s": 36.551,
+          "completion_tokens": 128,
+          "e2e_tps": 3.502,
+          "kimi_stats": {},
+          "text": "\nI need respond to user typo: \"Write a PostgreSQL query using DENSE_RANK() to get top 2 salaries per department.\" Should interpret dense_rank() typo DENSE_RANK() likely DENSE_RANK() function? Should write PostgreSQL query using DENSE_RANK to get top 2 salaries per department. Should clarify schema assumed employees with department, salary. Should provide query. Should think \"top 2 salaries per department\" means top 2 salaries per department = top 2 salaries for each department? Could mean top 2 salaries per department (per = by? typo). Should use DENSE_RANK() (DENSE_RANK)",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 31.048,
+          "completion_tokens": 128,
+          "e2e_tps": 4.123,
+          "kimi_stats": {},
+          "text": "\n以下のような簡潔なビジネスメールを作成しました：\n\n件名：来週水曜日の打ち合わせ資料の送付\n\n〇〇様\n\nお世話になっております。\n来週水曜日のお打ち合わせに使用する資料を送付いたします。\nご確認のほど、よろしくお願いいたします。\n\nなお、本資料にてご検討いただき、当日にお打ち合わせができますと幸いです。\n何かご不明点やお気づ",
+          "id": "ja_keigo"
+        }
+      ]
+    },
+    "2_spine_tp4_ktr4_fullsq4_prefetch": {
+      "arm": "2_spine_tp4_ktr4_fullsq4_prefetch",
+      "extra_env": {
+        "ENABLE_KTR4": "1",
+        "KTR4_VERIFY_FINE_M": "3072",
+        "MOE_DRAM_FULL_SQ4_SLOTS": "1000",
+        "KTR4_FULL_SQ4_TOP_J": "4",
+        "KTR4_FULL_SQ4_SKIP_V8MB": "1",
+        "KTR4_FULL_SQ4_MIN_W_SHARE": "0.06",
+        "KIMI_V7_KTR4_CROSS_PREFETCH": "1",
+        "KIMI_V7_KTR4_CROSS_PREFETCH_THREADS": "2",
+        "KIMI_V7_KTR4_CROSS_PREFETCH_MAX_JOBS": "32"
+      },
+      "gpu_mem_mib": {
+        "0": 12935,
+        "1": 12871,
+        "2": 12871,
+        "3": 12871,
+        "4": 23362,
+        "5": 0,
+        "6": 15377,
+        "7": 15377,
+        "8": 23366
+      },
+      "mean_e2e_tps": 2.083,
+      "log_stats": {
+        "last_ktr4_line": "[KIMI-KTR4] rounds=421 verified=88 (20.9%) chg_rounds=47/88 (53.4%) tok_disagree=47/88 avg_v=2652.1ms reason=hard_prose [T1-SURGICAL]",
+        "pf_banner": [
+          "[KIMI-KTR4-PF] Started Pass-1 Cross-Layer Full-SQ4 Prefetcher (threads=2)"
+        ],
+        "req_speed_lines": [],
+        "rounds": 421,
+        "verified": 88,
+        "verify_pct": 20.9,
+        "flips_repaired": 47,
+        "repair_pct": 53.4,
+        "avg_verify_ms": 2652.1
+      },
+      "prompts": [
+        {
+          "wall_s": 74.8,
+          "completion_tokens": 128,
+          "e2e_tps": 1.711,
+          "kimi_stats": {},
+          "text": "\nI need compute 7^20^26? User wrote \"Compute 7^2026 mod 100 step by step\" ambiguous. Should interpret likely 7^20^26? Could be 7^20 26? Should parse. \"Compute 7^2026 mod 100\" likely means 7^20^26? Or 7^{20^{26}? Should determine. Could be 7^20^26? User asks final two digits. Perhaps 7^20^26? Should analyze possibilities.\n\nUser might mean \\(7^{20^{26}\\) mod 100? Or \\(7^{20",
+          "id": "math_euler"
+        },
+        {
+          "wall_s": 69.219,
+          "completion_tokens": 128,
+          "e2e_tps": 1.849,
+          "kimi_stats": {},
+          "text": "\nI need respond concise CUDA warp reduction kernel using __shfl_down_sync and explain 0xffffffff mask. Should be careful: user typo _shfl_down_sync likely wants __shfl_down_sync. Should provide concise kernel and explanation mask. Should think details: mask 0xffffffff is 32-bit all ones, full warp active mask. __shfl_down_sync(unsigned mask, value, delta, width=warpSize). For full warp reduction within block, use laneMask? Kernel perhaps __device__ inline float warpReduce(float x) { for int offset=16,8,4,2,1; x += __shfl",
+          "id": "code_cuda"
+        },
+        {
+          "wall_s": 16.007,
+          "completion_tokens": 41,
+          "e2e_tps": 2.561,
+          "kimi_stats": {},
+          "text": "\n明治維新（1868年）から廃置県（1871年）に至る主要な政治改革を簡潔に3点にまとめてください。",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 95.559,
+          "completion_tokens": 128,
+          "e2e_tps": 1.339,
+          "kimi_stats": {},
+          "text": "\nI need respond concise clinical mechanism and management of warfarin clarithromycin interaction. Should be accurate. Warfarin metabol C2C9 S warfarin, R via C1C2 etc. Clarith C3A4 inhibitor and P? Macrolides inhibit warfarin metabolism, decrease clearance, increase INR/bleeding risk. Also gut flora? Clarith rarely antibiotic effect on vitamin K producing flora, but main C3A4. On onset days several days, can occur during and after stopping. Management avoid combo if possible alternative e e e e g doxy? Azith less? If need clarith,",
+          "id": "med_warfarin"
+        },
+        {
+          "wall_s": 60.226,
+          "completion_tokens": 128,
+          "e2e_tps": 2.125,
+          "kimi_stats": {},
+          "text": "\nI need respond to user: Write PostgreSQL query using DENSE_RANK() typo dense_rank to get top 2 salaries per department. Should interpret likely employee table with department and salary, top 2 salaries per department. Should provide query using dense_rank() over partition by department order by salary desc, where rank <=2. Should clarify \"top 2 salaries per department\" meaning top two salaries in each department, distinct salaries? Dense rank handles ties. PostgreSQL query. Could use subquery/CTE. Should mention typo DENSE_RANK() -> DENSE_RANK? Actually function DENSE_RANK? PostgreSQL dense_rank(). Should write generic",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 43.893,
+          "completion_tokens": 128,
+          "e2e_tps": 2.916,
+          "kimi_stats": {},
+          "text": "\n以下のような簡潔なビジネスメールを作成しました：\n\n件名：来週水曜日の打ち合わせ資料の送付\n\n〇〇様\n\nお世話になっております。\n来週水曜日のお打ち合わせ用資料を添付いたしますので、ご確認ください。\n当日はよろしくお願いいたします。\n\n××\n\n※実際のメールでは「来週水曜日」は「来週の水曜日」や「来週水曜日」とするなど、表",
+          "id": "ja_keigo"
+        }
+      ]
+    },
+    "3_spine_tp4_fast_ar_ktr4_off": {
+      "arm": "3_spine_tp4_fast_ar_ktr4_off",
+      "extra_env": {
+        "ENABLE_KTR4": "0",
+        "KTR4_VERIFY_FINE_M": "0",
+        "MOE_DRAM_FULL_SQ4_SLOTS": "0",
+        "KIMI_V7_KTR4_CROSS_PREFETCH": "0"
+      },
+      "gpu_mem_mib": {
+        "0": 12935,
+        "1": 12871,
+        "2": 12871,
+        "3": 12871,
+        "4": 23362,
+        "5": 0,
+        "6": 15377,
+        "7": 15377,
+        "8": 23366
+      },
+      "mean_e2e_tps": 4.952,
+      "log_stats": {
+        "last_ktr4_line": "",
+        "pf_banner": [],
+        "req_speed_lines": []
+      },
+      "prompts": [
+        {
+          "wall_s": 16.977,
+          "completion_tokens": 128,
+          "e2e_tps": 7.539,
+          "kimi_stats": {},
+          "text": "\nI need compute 7^20^26? User wrote \"Compute 7^2026 mod 100 step by step\" likely ambiguous notation. Should infer intended: 7^20^26? Could be 7^20 26? Should parse. \"7^2026\" could mean 7^20^26? Usually users write 7^20^26? Could be 7^20 26? Should parse. \"7^2026\" could mean 7^20^26? Could be 7^20^26? Could be \\(7^{20^{26}\\)? Could be \\(7",
+          "id": "math_euler"
+        },
+        {
+          "wall_s": 28.521,
+          "completion_tokens": 128,
+          "e2e_tps": 4.488,
+          "kimi_stats": {},
+          "text": "\nI need respond to user: \"Write a concise CUDA warp reduction kernel using _shfl_down_sync and explain the 0xffffffff mask.\" Should produce concise kernel and explanation mask. Should think carefully correctness. User likely typo _shfl_down_sync vs __shfl_down_sync. Should write CUDA warp reduction kernel using __shfl_down_sync and explain 0xffffffff mask. Should concise. I can provide code e.g __warp_reduce_sum? They want kernel. Should decide context: CUDA warp reduction with shuffle down sync, mask 0xffffffff. Should explain mask full warp active lanes all 1 bits, 32 lanes. 0",
+          "id": "code_cuda"
+        },
+        {
+          "wall_s": 37.435,
+          "completion_tokens": 128,
+          "e2e_tps": 3.419,
+          "kimi_stats": {},
+          "text": "\n以下、簡潔に3点にまとめます。\n\n1. **王政復古・五政の改革**  \n1868年の政変で朝権政治が終わり、太政官・左弁・右弁などの新体制がしかれた。五政は天皇中心の統一を目指した。\n\n2. **版籍奉還（1869年）**  \n諸藩が領地・領主を朝に還し、藩の支配を形式上は朝へ一元化。実質的な地方権の集",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 28.426,
+          "completion_tokens": 128,
+          "e2e_tps": 4.503,
+          "kimi_stats": {},
+          "text": "\nI need respond concise clinical mechanism and management warfarin clarithromycin. Should explain interaction: warfarin anticoagulant vitamin K antagonist, INR monitoring. Clarith macrolide C3 P3A4 inhibitor, P3A2? Warfarin S warfarin primarily C3 P2? R warfarin C3 P3A4? Should accurately. Warfarin racemic S and R. S warfarin metabol C3 P2? R warfarin C3 P3A4 and C3 P1? Clarith strong C3 P3A4 inhibitor and P3 P",
+          "id": "med_warfarin"
+        },
+        {
+          "wall_s": 25.586,
+          "completion_tokens": 128,
+          "e2e_tps": 5.003,
+          "kimi_stats": {},
+          "text": "\nI need respond to user: \"Write a PostgreSQL query using DENSE_RANK() to get top 2 salaries per department.\" Should infer typo DENSE_RANK() -> DENSE_RANK? Actually dense_rank(). Should provide SQL. Should clarify schema likely employees with department, salary. Query PostgreSQL. Should use DENSE_RANK? Correct function dense_rank() over partition by department order by salary desc. Top 2 salaries per department meaning distinct salaries? Dense rank handles ties and duplicates. Should choose where rank <= 2? \"top 2\" means rank <= 2? Wait: \"<= 2\" no. <= 2",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 26.883,
+          "completion_tokens": 128,
+          "e2e_tps": 4.761,
+          "kimi_stats": {},
+          "text": "\n以下、簡潔なビジネスメールの例です。\n\n件名：来週水曜日のお打ち合わせ資料の送付\n\n〇〇様\n\nお世話になっております。\n来週の水曜日に予定しておりますお打ち合わせの資料を送付いたします。\nご確認のほど、よろしくお願いいたします。\n\nなお、当日はよろしくお願いいたします。\n\n以上、簡潔で丁寧ながらも実務的な文です",
+          "id": "ja_keigo"
+        }
+      ]
+    }
+  }
+}

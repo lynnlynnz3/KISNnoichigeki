@@ -249,16 +249,22 @@ def reallocate_zero_sum(
         prom_cands = prom_cands[:max_promote_per_layer]
 
         # 2) 回収候補: 観測済み (routing >= min_safe_obs) + HARQ flip==0 + 無作為監査 flip==0 + 監査 KL 低い安全組のみ
-        dem_cands: list[tuple[float, int, int, tuple[int, ...], int]] = []
+        #    監査済み (a_c > 0) を未監査 (a_c == 0) より厳密に優先し、未監査を KL=0.0 扱いする抜け穴を塞ぐ
+        dem_cands: list[tuple[int, float, int, int, tuple[int, ...], int]] = []
         for e in range(n_experts):
             if flip_counts[il][e] != 0 or audit_flip_counts[il][e] != 0:
                 continue
             if routing_counts[il][e] < min_safe_obs:
                 continue
             a_c = audit_counts[il][e]
-            a_kl_mean = (audit_kl_weights[il][e] / float(a_c)) if a_c > 0 else 0.0
-            if a_kl_mean > max_audit_kl_for_demote:
-                continue
+            if a_c > 0:
+                a_kl_mean = audit_kl_weights[il][e] / float(a_c)
+                if a_kl_mean > max_audit_kl_for_demote:
+                    continue
+                audit_tier = 0  # 実監査で安全確認済み -> 最優先
+            else:
+                a_kl_mean = max_audit_kl_for_demote
+                audit_tier = 1  # 未監査 -> 監査済みが尽きた場合のフォールバックのみ
             cur = tuple(old_modes[il][e])
             if cur == kTier4:
                 tgt = kTier3
@@ -270,8 +276,8 @@ def reallocate_zero_sum(
                 continue
             saved = expert_bytes(cur, hidden_dim) - expert_bytes(tgt, hidden_dim)
             if saved > 0:
-                dem_cands.append((a_kl_mean, routing_counts[il][e], e, tgt, saved))
-        dem_cands.sort(key=lambda t: (t[0], t[1], t[2]))
+                dem_cands.append((audit_tier, a_kl_mean, routing_counts[il][e], e, tgt, saved))
+        dem_cands.sort(key=lambda t: (t[0], t[1], t[2], t[3]))
 
         layer_prom = 0
         layer_dem = 0
@@ -285,7 +291,7 @@ def reallocate_zero_sum(
             temp_credit = credit_bytes
             temp_idx = dem_idx
             while temp_credit < need and temp_idx < len(dem_cands):
-                _akl, _rc, e_dem, tgt_dem, saved = dem_cands[temp_idx]
+                _at, _akl, _rc, e_dem, tgt_dem, saved = dem_cands[temp_idx]
                 staged_dems.append((e_dem, tgt_dem, saved))
                 temp_credit += saved
                 temp_idx += 1
@@ -361,7 +367,35 @@ def run_gate1() -> int:
         for e_hi in range(6):
             assert avg_bits(new_modes[il][e_hi]) >= 1.50 - 1e-6, "safe expert dropped below 1.50b!"
     print(f"[GATE-1 PASS] reallocate_ktr3_from_harq v2 (6-stat): promoted={summ['total_promoted']} demoted={summ['total_demoted']} delta_bytes={summ['delta_bytes']}B kl_mass={summ['promoted_kl_mass_pct']}%")
+    flags_b = build_harq_expert_flags_bitmap(new_modes, fc, klw, base_max_bits=1.20)
+    assert len(flags_b) == (n_l * n_e + 7) // 8
+    # Promoted offender e=9 (now 1.50b > 1.20b!) MUST retain its 1-bit HARQ eligibility flag -> eliminates Middle-Tier Blind Spot!
+    bit_idx = 0 * n_e + 9
+    assert ((flags_b[bit_idx >> 3] >> (bit_idx & 7)) & 1) == 1, "promoted middle-tier offender lost HARQ flag!"
+    print(f"[GATE-1 PASS] 1-bit per-expert HARQ flag bitmap ({len(flags_b)} B) preserves promoted middle-tier offenders")
     return 0
+
+
+def build_harq_expert_flags_bitmap(
+    modes: list[list[list[int]]],
+    flip_counts: list[list[int]],
+    kl_gain_weights: list[list[float]],
+    base_max_bits: float = 1.20,
+) -> bytes:
+    """Pack 1-bit per-expert HARQ eligibility flags (15,360 experts -> 1,920 bytes).
+
+    Decouples static resident bit-width from dynamic HARQ eligibility, structurally
+    eliminating the Middle-Tier Blind Spot when offenders are promoted into 1.50b.
+    """
+    n_l = len(modes)
+    n_e = len(modes[0]) if n_l > 0 else 0
+    buf = bytearray((n_l * n_e + 7) // 8)
+    for il in range(n_l):
+        for e in range(n_e):
+            if avg_bits(modes[il][e]) <= base_max_bits + 1e-4 or flip_counts[il][e] > 0 or kl_gain_weights[il][e] >= 0.05:
+                b = il * n_e + e
+                buf[b >> 3] |= (1 << (b & 7))
+    return bytes(buf)
 
 
 def main() -> int:
@@ -371,6 +405,7 @@ def main() -> int:
     ap.add_argument("--routing-counts", type=Path, help="Calibration LLAMA_TRELLIS_DUMP_ROUTING_COUNTS file")
     ap.add_argument("--flip-stats", type=Path, help="Calibration LLAMA_KTR4_DUMP_FLIP_STATS file")
     ap.add_argument("--out-bitmap", type=Path, help="Output Round-1 bitmap JSON for encode_ktr3_from_bitmap.py")
+    ap.add_argument("--out-harq-flags", type=Path, help="Optional 1-bit per-expert HARQ flag bitmap (LLAMA_KTR4_EXPERT_FLAG_FILE)")
     ap.add_argument("--n-layers", type=int, default=40)
     ap.add_argument("--min-flips", type=int, default=1)
     ap.add_argument("--min-safe-obs", type=int, default=5)
@@ -420,6 +455,11 @@ def main() -> int:
         }
     args.out_bitmap.parent.mkdir(parents=True, exist_ok=True)
     args.out_bitmap.write_text(json.dumps(out_doc, indent=2) + "\n", encoding="utf-8")
+    if args.out_harq_flags:
+        fb = build_harq_expert_flags_bitmap(new_modes, fs["flip_count"], fs["kl_gain_weight"], base_max_bits=1.20)
+        args.out_harq_flags.parent.mkdir(parents=True, exist_ok=True)
+        args.out_harq_flags.write_bytes(fb)
+        print(f"[SAVED] {args.out_harq_flags} ({len(fb)} bytes)")
     print(json.dumps({k: v for k, v in summary.items() if k != "per_layer"}, indent=2))
     print(f"[SAVED] {args.out_bitmap}")
     return 0

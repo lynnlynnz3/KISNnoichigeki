@@ -739,6 +739,21 @@ struct GpuState {
     std::once_flag exact_init_once;
     std::atomic<bool> exact_ready{false};
 
+    // オプトイン: Expert 別 1-bit HARQ 補正対象フラグ (15,360 Expert で 1,920 B)
+    //   Middle-Tier Blind Spot を構造的に解消し、保存ビット幅と動的 HARQ 対象を完全分離する
+    std::vector<uint8_t> harq_expert_flags;
+    int32_t harq_flag_stride_experts = 0;
+
+    bool is_expert_harq_flagged(int32_t il, int32_t e, int32_t n_experts) const {
+        if (harq_expert_flags.empty() || il < 0 || e < 0) return false;
+        const int32_t stride = (harq_flag_stride_experts > 0) ? harq_flag_stride_experts : n_experts;
+        if (stride <= 0 || e >= stride) return false;
+        const size_t bit_idx = static_cast<size_t>(il) * static_cast<size_t>(stride) + static_cast<size_t>(e);
+        const size_t byte_idx = bit_idx >> 3;
+        if (byte_idx >= harq_expert_flags.size()) return false;
+        return ((harq_expert_flags[byte_idx] >> (bit_idx & 7u)) & 1u) != 0u;
+    }
+
     // Pass-1 ガイド型・層間非同期 HARQ プリフェッチ (LLAMA_KTR4_CROSS_PREFETCH=1)
     std::once_flag pf_workers_once;
     std::mutex pf_mu;
@@ -801,6 +816,22 @@ inline const kisn_ktr4::Ktr4EccConfig& config() {
         }
         if (const char* env_fp = std::getenv("LLAMA_KTR4_FLIP_PROMOTE")) {
             gs.flip_promote_enabled = (std::atoi(env_fp) != 0);
+        }
+        if (const char* env_ef = std::getenv("LLAMA_KTR4_EXPERT_FLAG_FILE")) {
+            if (env_ef[0] != '\0') {
+                if (FILE* fp = std::fopen(env_ef, "rb")) {
+                    std::fseek(fp, 0, SEEK_END);
+                    const long sz = std::ftell(fp);
+                    std::fseek(fp, 0, SEEK_SET);
+                    if (sz > 0 && sz <= (1L << 20)) {
+                        gs.harq_expert_flags.resize(static_cast<size_t>(sz));
+                        const size_t got = std::fread(gs.harq_expert_flags.data(), 1, static_cast<size_t>(sz), fp);
+                        gs.harq_expert_flags.resize(got);
+                        std::fprintf(stderr, "[KTR4_GPU] Loaded 1-bit per-expert HARQ flag bitmap: %s (%zu bytes)\n", env_ef, got);
+                    }
+                    std::fclose(fp);
+                }
+            }
         }
         if (gs.cfg.enabled) {
             std::fprintf(
@@ -1044,7 +1075,7 @@ inline void enqueue_pass1_cross_prefetch() {
                 if (raw <= 0) continue;
                 const int32_t e = raw - 1;
                 if (e < 0 || e >= s.n_experts) continue;
-                if (avg_bits[e] >= max_bits) continue;
+                if (avg_bits[e] > max_bits + 1e-4f && !gs.is_expert_harq_flagged(il, e, s.n_experts)) continue;
                 if (exact_layer_slots[e] >= 0) continue;
                 const int32_t key = (il << 12) | e;
                 if (s.exact_in_flight.count(key) != 0u) continue;
@@ -1229,10 +1260,11 @@ static uint64_t launch_layer_moe_selective(
         {
             std::unique_lock<std::mutex> plk(s.exact_pool_mu, std::defer_lock);
             if (use_exact_cache) plk.lock();
+            const auto& gs_fl = kisn_ktr4_gpu::gstate();
             for (int p = 0; p < n_pairs; ++p) {
                 const int e = h_ids[p];
                 if (e < 0 || e >= s.n_experts) continue;
-                if (h_avg_bits[e] >= max_bits) continue;
+                if (h_avg_bits[e] > max_bits + 1e-4f && !gs_fl.is_expert_harq_flagged(il, e, s.n_experts)) continue;
                 const bool is_cached = (use_exact_cache && exact_layer_slots[e] >= 0);
                 if (only_if_cached && !is_cached) continue;
                 if (have_w && !is_cached && h_rel_w[p] < min_router_share) continue;
@@ -2230,7 +2262,12 @@ extern "C" __attribute__((visibility("default"))) void llama_ktr4_update_policy_
                             if (stride > 0ULL) {
                                 static std::atomic<uint64_t> s_non_trig_cnt{0ULL};
                                 const uint64_t c = s_non_trig_cnt.fetch_add(1ULL, std::memory_order_relaxed) + 1ULL;
-                                if ((c % stride) == 0ULL) {
+                                // SplitMix64 決定的乱数サンプリング (周期サンプリングの位相バイアスを排除)
+                                uint64_t z = c + 0x9e3779b97f4a7c15ULL;
+                                z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+                                z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+                                z = z ^ (z >> 31);
+                                if ((z % stride) == 0ULL) {
                                     do_random_audit = true;
                                 }
                             }

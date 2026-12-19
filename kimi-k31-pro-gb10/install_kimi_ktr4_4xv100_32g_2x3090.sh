@@ -117,7 +117,7 @@ g++ -O3 -std=c++17 -shared -fPIC -Wall -Wextra -Werror \
   -I"${SRC_DIR}" "${SRC_DIR}/kimi_v7_automaton_drafter.cpp" \
   -o "${BUILD_DIR}/libkimi_v7_automaton_drafter.so"
 
-echo "[BUILD] 5/5 libkimi_v7_cpu_fastops.so & kimi_v7_pack_converter..."
+echo "[BUILD] 5/6 libkimi_v7_cpu_fastops.so & kimi_v7_pack_converter..."
 g++ -O3 -std=c++17 -shared -fPIC -Wall -Wextra -Werror -fopenmp \
   -I"${SRC_DIR}" "${SRC_DIR}/kimi_v7_cpu_fastops.cpp" \
   -o "${BUILD_DIR}/libkimi_v7_cpu_fastops.so"
@@ -125,6 +125,15 @@ g++ -O3 -std=c++17 -shared -fPIC -Wall -Wextra -Werror -fopenmp \
 g++ -O3 -std=c++17 -Wall -Wextra -Werror -fopenmp \
   -I"${SRC_DIR}" "${SRC_DIR}/kimi_v7_pack_converter.cpp" \
   -o "${BUILD_DIR}/kimi_v7_pack_converter"
+
+if [[ -f "${SRC_DIR}/kimi_v7_v100_spine_tp8.cu" ]]; then
+  echo "[BUILD] 6/6 libkimi_v7_v100_spine_tp8.so (SPINE-TP4/TP8 Posted-Push AllReduce)..."
+  "${NVCC}" "${NVCC_CCBIN_FLAGS[@]}" -O3 -std=c++17 "${GENCODE_FLAGS[@]}" --shared \
+    -Xcompiler "-fPIC -Wall -Wextra -Werror -fopenmp" \
+    -I"${SRC_DIR}" "${SRC_DIR}/kimi_v7_v100_spine_tp8.cu" \
+    -lpthread \
+    -o "${BUILD_DIR}/libkimi_v7_v100_spine_tp8.so"
+fi
 
 if [[ "${ENABLE_RDMA}" == "1" ]]; then
   echo "[BUILD] Optional kimi_v7_rdma_server (ENABLE_RDMA=1)..."

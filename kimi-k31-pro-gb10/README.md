@@ -24,6 +24,7 @@ All operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident in VRA
 |---|---|---:|---:|---|---|
 | **Lightweight `KTR4` + Auto-AR** *(Accuracy-First Default, `Full k=16`, `PREFILL_MAX_COLD=4`)* | **ON** | **JP Chat `5.09–5.18`** *(E2E `19.5–20.7s`)* · **GSM8K/Code `6.3–16.2`** | `1,116–1,306 ms` (`5–7%` rounds) | **Non-code 15Q `10/11 (90.9%)`** · **GSM8K `7/10`** · **Auditor `3/4`** (`B1` Keigo spotless, `B3` Python 7/7) · Exec Python `2/9` | [`eval15q`](results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) · [`autoar_4t`](results/orchestra_8gpu_kimi_ktr4_autoar_k16_fast_4t.json) |
 | **`V8MB` + `Fast-GEMV` + Top-4 Selective Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`, `VERIFY_MAX_COLD=0`) | **ON (Full-SQ4)** | **JP Chat `3.37–4.21`** · `B1/B2` `5.0` E2E | **`2,008 ms`** *(cut **`3.05×`** from `6,119 ms`, **`76.2%`** DRAM hit)* | **Official 15Q `12/15` (`11/11` [100%] non-code PASS — fixed `Q02/Q03/Q05/H03`!)** · `0` timeouts · GSM8K `6/10` · Auditor `2/4` · Exec Python `1/9` *(under `CODE_MAX_COLD=0` + `skip_v8mb=1`)* | [`fix4_15q`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
+| **Public Full-Stack `SPINE-TP4` × 4-GPU EP** (`run_kimi_ktr4_spine_tp4_full_stack.sh`, Bounded Cross-Layer Prefetch `2T / MAX_JOBS=32`) | **ON / OFF** *(3-Arm Cold E2E)* | **Lightweight `2.81` · Full-SQ4 `2.08` · Direct-AR OFF `4.95`** *(mean cold E2E; agg `2.26 / 1.89 / 4.69`)* | **`2,022 ms`** (Light) / **`2,652 ms`** (Full-SQ4, `-23.8%` vs unbounded 4T) | **`41/76 (54.0%)`** / **`47/88 (53.4%)`** flips repaired · `code_cuda 1.85` (**`4.20×`** vs unbounded 4T `0.44`) · `math_euler 7.54` (OFF) | [`spine_tp4_3arm`](results/bench_kimi_public_spine_tp4_full_stack.json) |
 | **`SPINE-TP4` × `8-GPU EP` Fast Direct-AR** (`4× V100 PHB TP4` Spine + `8-GPU EP`, `Full k=16`, `V8MB`, `Fast-GEMV T=1`, Exact `FP32` AR) | **OFF** *(Fast Mode)* | **`10.0–11.2`** *(93L `88.6–90.7 ms`, live JA `11.22`, HTTP `9.5–10.4`)*<br/>*(Ref `k=8`: **`13.1`** [`76.1 ms`])* | Exact `FP32` AR | Clean live EN/JA streaming chat (`9,843` VRAM MoE slots, `6,624` `V8MB`; breaks `10 tok/s` on 2.78T Direct-AR!) | — *(live Orchestra benchmark)* |
 | **`pipeline_3gpu` Fast Chat Direct-AR** (`Full k=16`, `V8MB` `6,624` 4-bit Top-1,024, `Fast-GEMV`) | **OFF** *(Fast Mode)* | **`8.15–8.85`** *(E2E `5.96–7.02`)*<br/>*(Ref `k=8`: `9.73`)* | `112 ms` VRAM HARQ | Clean Japanese & technical prose (`0 B` extra VRAM for `V8MB` 4-bit top-1,024) | — *(public turnkey option)* |
 
@@ -61,10 +62,13 @@ All operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident in VRA
 ```bash
 cd kimi-k31-pro-gb10
 
-# Build all 5 native C++/CUDA libraries + run Gate-1 CPU tests:
+# Build all 6 native C++/CUDA libraries (including public SPINE-TP4/TP8) + run Gate-1 CPU tests:
 ./install_kimi_ktr4_4xv100_32g_2x3090.sh
 
-# Launch (ALWAYS place your two 24GB RTX 3090 PCI IDs first in CUDA_VISIBLE_DEVICES!):
+# Launch public full-stack SPINE-TP4 + 4-GPU EP + V8MB + Fast-GEMV + ECC-KTR4 + Bounded Prefetch:
+./run_kimi_ktr4_spine_tp4_full_stack.sh
+
+# Or pipeline_3gpu standalone rigs (ALWAYS place two 24GB RTX 3090 PCI IDs first in CUDA_VISIBLE_DEVICES!):
 CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 ./run_kimi_ktr4_6xv100_16g_2x3090.sh
 # Other standalone rigs:
 # ./run_kimi_ktr4_8xv100_16g_2x3090.sh
