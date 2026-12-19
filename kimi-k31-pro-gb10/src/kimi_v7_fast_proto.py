@@ -98,7 +98,7 @@ kWeightKindF32 = 3
 kWeightKindNvfp4 = 4
 kWeightKindInt8 = 5
 kValidSpineQuantProfiles: tuple[str, ...] = ("balanced", "maxspeed")
-kValidTp8SpineQuantProfiles: tuple[str, ...] = ("none", "option_a", "balanced", "maxspeed")
+kValidTp8SpineQuantProfiles: tuple[str, ...] = ("none", "option_a", "balanced", "calibrated_v8", "calibrated_v8_dsa_int8", "maxspeed")
 # GB10 オプトイン Spine 量子化の保護ホワイトリスト (精度劣化の大きい層・吸収 MLA `kv_b_proj`・ルータを保護)
 kSpineQuantAlwaysProtectedSubstrings: tuple[str, ...] = (
     ".kv_b_proj.",

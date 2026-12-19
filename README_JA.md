@@ -1,6 +1,6 @@
 # KISNnoichigeki 日本語ガイド
 
-[🇬🇧 English](README.md) · **📄 [論文プレプリント PDF v3.2 (英語)](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)） · **📘 [なぜ動くか・ECC精度回復 図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **📊 [速度・精度の測定法と結果](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** · **[コード構造図解](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md) · 🎨 **[`kisn-visual-ep` (FP16 画像・動画エンジン)](kisn-visual-ep/README_JA.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA 行列オートマトン)](kisn-matrix-automaton/README_JA.md)**
+[🇬🇧 English](README.md) · **📄 [論文プレプリント PDF v3.3 (英語)](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)） · **📘 [なぜ動くか・ECC精度回復 図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **📊 [速度・精度の測定法と結果](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** · **[コード構造図解](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md) · 🎨 **[`kisn-visual-ep` (FP16 画像・動画エンジン)](kisn-visual-ep/README_JA.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA 行列オートマトン)](kisn-matrix-automaton/README_JA.md)**
 
 **KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1 台、または OCuLink 接続の中古 V100×6 ＋ RTX 3090×2 を組んだ約 5,000 ドル級の単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
 
@@ -88,6 +88,11 @@
 | **`2. Method B（spec・2-Pass 4並列 RAID バースト）`** | `7,608` | **`6.81 s`** (`1.85×`) | **`6.18 s`** (`2.62×`) | **`10.38 s`** (`8.1×`) | `5/6`（RAID バースト `1.26〜1.47s`・`ja_chat` エコー） |
 | `3. Hybrid`（`spec`＋`online`・4-GPU MoE） | `7,608` | `12.25 s` | `10.93 s` | `18.87 s` | `5/6`（Pass-1＋バースト＋Method A Pass-2） |
 | **`4. SPINE-TP4 Rev 2（8-GPU 共有 MoE ＋ Fused AR）`** | **`9,021`** (`+18.6%`) | `12.16 s` | `11.06 s` | `18.11 s` | **`6/6` 最高品質**（157t CoT 漏れ 0・Decode `+29%`・AR 0 bit 差） |
+
+#### マルチワード Attention 刷新（`KIMI_V7_ATTN_FAST=1`, v3.3）と運用ガードレール
+- **厳密 Split-KV マルチワード FlashDecoding DSA ＋ Split-V KDA（追加 VRAM `0 B`・[`kimi_v7_v100_spine_tp8.cu`](kimi-k31-pro-gb10/src/kimi_v7_v100_spine_tp8.cu)）**：`4× V100`（`ctx=3072, T=1`）で DSA が **`3.227 → 0.643 ms/層`（`5.02×`）**、93 層 Attention 合計が **`99.7 → 37.6 ms`（`2.65×`）** に短縮。`T=8`（マルチワード/ツリー検証）でも DSA **`3.708 → 1.444 ms`（`2.57×`）**・93 層 Attention **`146.8 → 92.7 ms`（`1.58×`）**。実重み 4 層 Gate-1（[`test_kimi_v7_attn_fast_gate1.py`](kimi-k31-pro-gb10/src/test_kimi_v7_attn_fast_gate1.py)）で `T=1` **`cos = 1.0000000`**（`max_diff = 1.43e-6`）、`T=8 / T=32 / Tree(n=8)` **`0.9999999`** を確認。
+- **93 層実機検証**：`~3,800` トークン長文の **Needle-in-a-Haystack で 100% 厳密抽出**（`ECC-KTR4` ON）、構造化 JSON でのマルチワード **`DSpark`（`tree_budget=12, pool_cap=24`）は `tau = 7.44` tok/round（デコード `17.6 tok/s` / E2E `13.20 tok/s`）** を達成。オプトインの 64 次元 **Crossword 多次元 DSA（`KIMI_V7_DSA_CROSSWORD=1`）** も実重みで KV ドリフト 0 のまま **`cos = 0.9985〜0.9991`** を実証。
+- **事実精度ガードレール（`--ktr4-verify-max-cold 2`）**：`verify_max_cold=0` では歴史固有名詞・年号の HARQ 修復が `0/48 (0%)` に落ち込む一方、`--ktr4-verify-max-cold 2`＋`--prose-spec-branch-pool-cap 0` を設定することで Open WebUI 実運用でも **`12/19 (63.2%)`** の Top-1 事実修復（`TTFT 3.43s`・`3.92 tok/s`）を回復することを確認。
 
 ---
 

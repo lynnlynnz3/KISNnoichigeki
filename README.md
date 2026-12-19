@@ -1,6 +1,6 @@
 # KISNnoichigeki
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 📄 **[Preprint PDF (v3.2)](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)) · 📘 **[How It Fits & ECC Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 📊 **[Benchmarks & Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md) · 🎨 **[`kisn-visual-ep` (FP16 Image/Video Engine)](kisn-visual-ep/README.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA Matrix Automaton)](kisn-matrix-automaton/README.md)**
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 📄 **[Preprint PDF (v3.3)](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)) · 📘 **[How It Fits & ECC Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 📊 **[Benchmarks & Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md) · 🎨 **[`kisn-visual-ep` (FP16 Image/Video Engine)](kisn-visual-ep/README.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA Matrix Automaton)](kisn-matrix-automaton/README.md)**
 
 Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `< 10 µs` Product-Automaton controllers, and turnkey kits for running frontier sparse MoE models (**`DeepSeek-V4.1-Flash-1214` 552B** & **`Kimi-K3.1-Pro` 2.78T**) on **single workstations (`1× DGX Spark`) or an around `$5,000` used-parts standalone PC (`6× V100 16GB via OCuLink + 2× RTX 3090 24GB`)** via **`KTR4` (`ECC-KTR4` — Adaptive Mixed-Precision MoE with Selective 4-Bit HARQ Re-Verification)**.
 
@@ -87,6 +87,11 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
 | **`2. Method B (spec, 2-Pass Parallel RAID Burst)`** | `7,608` | **`6.81 s`** (`1.85×`) | **`6.18 s`** (`2.62×`) | **`10.38 s`** (`8.1×`) | `5/6` (4-thread RAID burst `1.26–1.47s`; `ja_chat` echo) |
 | `3. Hybrid` (`spec` + `online`, 4-GPU MoE) | `7,608` | `12.25 s` | `10.93 s` | `18.87 s` | `5/6` (Pass-1 + RAID burst + Method A Pass-2) |
 | **`4. SPINE-TP4 Rev 2 (8-GPU Shared MoE + Fused AR)`** | **`9,021`** (`+18.6%`) | `12.16 s` | `11.06 s` | `18.11 s` | **`6/6` best quality** (`0` CoT leak on 157t; `+29%` decode; `0`-bit-diff fused AR) |
+
+#### Multi-Word Attention Overhaul (`KIMI_V7_ATTN_FAST=1`, v3.3) & Operational Guardrails
+- **Exact Split-KV Multi-Word FlashDecoding DSA + Split-V KDA (`+0 B` VRAM, [`kimi_v7_v100_spine_tp8.cu`](kimi-k31-pro-gb10/src/kimi_v7_v100_spine_tp8.cu))**: On `4× V100` (`ctx=3072, T=1`), DSA latency drops **`3.227 → 0.643 ms/layer` (`5.02×`)** and 93-layer Attention drops **`99.7 → 37.6 ms` (`2.65×`)**; at `T=8` (`tree`/multi-word), DSA drops **`3.708 → 1.444 ms` (`2.57×`)** (`93L Attn 146.8 → 92.7 ms`, `1.58×`). Real-weight 4-layer Gate-1 ([`test_kimi_v7_attn_fast_gate1.py`](kimi-k31-pro-gb10/src/test_kimi_v7_attn_fast_gate1.py)): **`cos = 1.0000000`** (`max_diff = 1.43e-6`) at `T=1` and **`0.9999999`** at `T=8 / T=32 / Tree(n=8)`.
+- **Full 93-Layer Operational Validation**: **`100%` exact Needle-in-a-Haystack extraction** from `~3,800` tokens (`ECC-KTR4` ON); structured JSON Multi-Word **`DSpark` (`tree_budget=12, pool_cap=24`)** reaches **`tau = 7.44` tok/round (`17.6 tok/s` decode / `13.20 tok/s` E2E)**; opt-in 64-dim **Multi-Word × Multi-Dim Crossword DSA (`KIMI_V7_DSA_CROSSWORD=1`)** retains **`cos = 0.9985–0.9991`** on real weights with zero KV cache drift.
+- **Honest Factual Guardrail (`--ktr4-verify-max-cold 2`)**: Setting `verify_max_cold=0` disables cold-expert HARQ recovery (`0/48` flips repaired on historical proper nouns/years), whereas `--ktr4-verify-max-cold 2` with `--prose-spec-branch-pool-cap 0` restores **`12/19 (63.2%)`** top-1 factual repair in live Open WebUI chat (`TTFT 3.43s`, `3.92 tok/s`).
 
 ---
 
