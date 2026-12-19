@@ -1,0 +1,226 @@
+{
+  "model": "LingSante-3.1-flash (560B, bailingmoe3)",
+  "hardware": "6x V100 16GB (OCuLink) + 2x RTX 3090 24GB (144 GiB VRAM, PCI GPU 5 excluded)",
+  "preset": "orchestra_106g_ep (100.22 GiB KTR3, 68 MoE layers L04..L71, 5/5 blocks zero-pruning)",
+  "arms": {
+    "ktr3_baseline": {
+      "arm": "ktr3_baseline",
+      "enable_ktr4": false,
+      "boot_s": 216.2,
+      "warm_s": 1.24,
+      "mean_decode_tok_s": 19.68,
+      "gpus_after_warm": [
+        "0, 00000000:01:00.0, 13933 MiB, 16384 MiB",
+        "1, 00000000:02:00.0, 13933 MiB, 16384 MiB",
+        "2, 00000000:03:00.0, 13933 MiB, 16384 MiB",
+        "3, 00000000:04:00.0, 13933 MiB, 16384 MiB",
+        "4, 00000000:21:00.0, 21296 MiB, 24576 MiB",
+        "5, 00000000:22:00.0, 0 MiB, 16384 MiB",
+        "6, 00000000:23:00.0, 13933 MiB, 16384 MiB",
+        "7, 00000000:41:00.0, 13933 MiB, 16384 MiB",
+        "8, 00000000:42:00.0, 18918 MiB, 24576 MiB"
+      ],
+      "ktr4_log_tail": [
+        "[KISN_TRELLIS_V3] Enabled KTR2/KTR3 unified runtime | dir=/mnt/nvme0/lingsante_ktr3_106g | layers=68 (L04..L71) | cache_gb=0.00 | ep=1 | automaton=0 | bus_prio=0 (p1_min_hits=2) | grouped_batch=1"
+      ],
+      "results": [
+        {
+          "id": "med_ja_chest_pain",
+          "prompt": "65歳男性、高血圧・喫煙歴あり。労作時胸痛と冷汗で受診しました。最初に鑑別すべき致死的疾患を4つ挙げ、初期検査の優先順位を日本語で簡潔にまとめてください。",
+          "content": "",
+          "reasoning": "We need answer in Japanese, concise. Need identify 4 lethal differential diagnoses for 65yo male hypertension smoking, exertional chest pain + cold sweat. Likely acute coronary syndrome (STEMI/unstable angina), aortic dissection, pulmonary embolism, tension pneumothorax? Also maybe esophageal rupture? Need \"最初に鑑別すべき致死的疾患を4つ挙げ\" and initial exam priority order. Need think carefully.\n\nClinical scenario: exertional chest pain and cold sweat (diaphoresis) in older male with HTN smoking. Classic ACS. But lethal differentials to consider initially: acute coronary syndrome (especially STEMI), aortic dissection (HTN, smoking, chest pain, can be tearing, but exertional? still), pulmonary embolism (chest pain, dyspnea, cold sweat? risk smoking? not necessarily), tension pneumothorax (if sudden chest pain, respiratory distress,",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 89,
+          "decode_tok_s": 19.45,
+          "prefill_tok_s": 76.29,
+          "wall_s": 11.37
+        },
+        {
+          "id": "med_en_anticoag_drug",
+          "prompt": "A 72-year-old patient with atrial fibrillation on warfarin starts clarithromycin for pneumonia. Explain the pharmacokinetic mechanism of the drug interaction and the clinical management steps concisely.",
+          "content": "",
+          "reasoning": "The question asks for a concise explanation of the pharmacokinetic mechanism of the warfarin-clarithromycin interaction and clinical management steps. Let me think through this carefully.\n\nWarfarin metabolism: Warfarin is a racemic mixture of R- and S-enantiomers. S-warfarin is the more potent enantiomer (3-5x more active) and is primarily metabolized by CYP2C9. R-warfarin is less potent and metabolized by CYP1A2, CYP3A4, and CYP2C19. So the classic teaching is that CYP2C9 inhibitors (like amiodarone, fluconazole, metronidazole) have the biggest effect. But CYP3A4 inhibitors also matter because they affect R-warfarin clearance, and R-warfarin still contributes to overall anticoagulant effect, plus R-warfarin inhibition can also indirectly affect... Actually",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 59,
+          "decode_tok_s": 19.58,
+          "prefill_tok_s": 66.22,
+          "wall_s": 11.05
+        },
+        {
+          "id": "med_en_dka_electrolyte",
+          "prompt": "In diabetic ketoacidosis (DKA), a patient has serum glucose 540 mg/dL, pH 7.12, and serum potassium 3.1 mEq/L. Should IV regular insulin be started immediately? Explain why and give the exact first-line management order.",
+          "content": "",
+          "reasoning": "We need answer medical question. Need be careful. DKA glucose 540 mg/dL, pH 7.12, K 3.1 mEq/L. Should IV regular insulin be started immediately? Explain why and give exact first-line management order. Need likely: In DKA, insulin should not be started immediately if potassium is low (<3.3? <3.5?) because insulin drives potassium intracellularly, can cause fatal hypokalemia/arrhythmia. Need first replete potassium and ensure K ≥3.3 mEq/L (some guidelines ≥3.5? ADA: if K <3.3, hold insulin and give potassium 20-30 mEq/hr until K ≥3.3; if K 3.3-4.5 add potassium to fluids; if K >4.5 no potassium but monitor). Also pH 7.12 severe DKA? Need bic",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 78,
+          "decode_tok_s": 19.85,
+          "prefill_tok_s": 87.19,
+          "wall_s": 10.89
+        },
+        {
+          "id": "med_ja_renal_dosing",
+          "prompt": "eGFR 22 mL/min/1.73m2 の慢性腎臓病患者に対して、メトホルミン・NSAIDs・ガドリニウム造影剤を使用する際の注意点をそれぞれ簡潔に説明してください。",
+          "content": "",
+          "reasoning": "We need answer in Japanese, concise, for CKD eGFR 22 mL/min/1.73m2 (stage G4 severe, roughly 15-29). Need discuss metformin, NSAIDs, gadolinium contrast each. Need be accurate, concise, maybe caveats: metformin contraindicated/avoid at eGFR <30 (per FDA/KDIGO? metformin contraindicated eGFR <30, not initiate; if already on and eGFR falls below 30 stop; risk lactic acidosis, especially acute kidney injury, hypoxia, liver disease, alcohol, sepsis, contrast? Also if eGFR 30-45 caution dose reduce, monitor renal every 3-6 months; at <30 contraindicated. For eGFR 22: do not use/stop; if acute illness hold; check lactate if symptoms; dialysis? metformin removed by dialysis?",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 81,
+          "decode_tok_s": 19.7,
+          "prefill_tok_s": 89.54,
+          "wall_s": 10.97
+        },
+        {
+          "id": "math_dosage_calc",
+          "prompt": "A 68 kg adult requires a continuous IV infusion at 5 mcg/kg/min. The infusion bag contains 200 mg of drug in 250 mL of D5W. Calculate the exact infusion pump rate in mL/hr step by step.",
+          "content": "",
+          "reasoning": "We need answer medical dosing calculation step by step. Need be careful. User asks calculate exact infusion pump rate mL/hr. Need compute.\n\nGiven: 68 kg adult, continuous IV infusion at 5 mcg/kg/min. Bag contains 200 mg drug in 250 mL D5W. Need pump rate mL/hr.\n\nStep by step:\n1 Dose per minute: 5 mcg/kg/min × 68 kg = 340 mcg/min.\n2 Convert to hourly dose: 340 mcg/min × 60 min/hr = 20,400 mcg/hr = 20.4 mg/hr (since 1000 mcg = 1 mg). Check: 20,400 mcg = 20.4 mg.\n3 Concentration: 200 mg in 250 mL =",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 74,
+          "decode_tok_s": 19.85,
+          "prefill_tok_s": 82.31,
+          "wall_s": 10.93
+        },
+        {
+          "id": "history_meiji_ja",
+          "prompt": "明治維新（1868年）をフランス革命（1789年）と比べて、歴史的特徴を3点に絞って日本語で簡潔に述べてください。",
+          "content": "",
+          "reasoning": "The user asks in Japanese: compare Meiji Restoration (1868) with French Revolution (1789), distill historical features into 3 points, concise Japanese. Need answer in Japanese, concise, 3 points. Need think about content.\n\nWe need produce final only after. Let's craft. Need compare: 1) 目的/動機: Meiji was top-down/state-led by domains (Satsuma/Choshu) and emperor, aimed at restoring imperial rule and national strength/avoiding colonization, not primarily social equality; French was bottom-up mass uprising against absolutism/feudal privileges, driven by Enlightenment, liberty/equality/fraternity, fiscal crisis. 2) 政治体制/暴力/秩序: Meiji relatively less bloody? There was civil war (Boshin war) but comparatively limited, ended with centralized constitutional monarchy, oligarchy, no mass terror/regicide",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 68,
+          "decode_tok_s": 19.64,
+          "prefill_tok_s": 79.73,
+          "wall_s": 10.94
+        }
+      ]
+    },
+    "ecc_ktr4": {
+      "arm": "ecc_ktr4",
+      "enable_ktr4": true,
+      "boot_s": 4.0,
+      "warm_s": 224.52,
+      "mean_decode_tok_s": 10.17,
+      "gpus_after_warm": [
+        "0, 00000000:01:00.0, 13981 MiB, 16384 MiB",
+        "1, 00000000:02:00.0, 13981 MiB, 16384 MiB",
+        "2, 00000000:03:00.0, 13981 MiB, 16384 MiB",
+        "3, 00000000:04:00.0, 13981 MiB, 16384 MiB",
+        "4, 00000000:21:00.0, 21466 MiB, 24576 MiB",
+        "5, 00000000:22:00.0, 0 MiB, 16384 MiB",
+        "6, 00000000:23:00.0, 13981 MiB, 16384 MiB",
+        "7, 00000000:41:00.0, 13981 MiB, 16384 MiB",
+        "8, 00000000:42:00.0, 19374 MiB, 24576 MiB"
+      ],
+      "ktr4_log_tail": [
+        "[KTR4_ECC] steps=606 verified=144 (23.8%) flips_repaired=41 ngram_hits=10 ngram_keys=41 avg_verify=186.7ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=10472 exps=54442 hit=36929 miss=17513 (hit=67.8%) io_ms=20767.1 ids_sync_ms=15425.2",
+        "[KTR4_ECC] steps=646 verified=152 (23.5%) flips_repaired=42 ngram_hits=12 ngram_keys=42 avg_verify=187.1ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=11016 exps=56538 hit=38584 miss=17954 (hit=68.2%) io_ms=21385.7 ids_sync_ms=16038.4",
+        "[KTR4_ECC] steps=666 verified=160 (24.0%) flips_repaired=42 ngram_hits=12 ngram_keys=42 avg_verify=187.4ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=11560 exps=58762 hit=40405 miss=18357 (hit=68.8%) io_ms=21967.2 ids_sync_ms=16674.0",
+        "[KTR4_ECC] steps=683 verified=168 (24.6%) flips_repaired=45 ngram_hits=12 ngram_keys=45 avg_verify=188.5ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=12104 exps=61084 hit=42440 miss=18644 (hit=69.5%) io_ms=22645.7 ids_sync_ms=17354.2",
+        "[KTR4_ECC] steps=715 verified=176 (24.6%) flips_repaired=49 ngram_hits=15 ngram_keys=48 avg_verify=189.9ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=12648 exps=63403 hit=44527 miss=18876 (hit=70.2%) io_ms=23328.0 ids_sync_ms=18099.5",
+        "[KTR4_ECC] steps=740 verified=184 (24.9%) flips_repaired=51 ngram_hits=15 ngram_keys=50 avg_verify=191.2ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=13192 exps=65775 hit=46679 miss=19096 (hit=71.0%) io_ms=24010.1 ids_sync_ms=18854.4",
+        "[KTR4_ECC] steps=768 verified=192 (25.0%) flips_repaired=54 ngram_hits=15 ngram_keys=53 avg_verify=191.8ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=13736 exps=68018 hit=48715 miss=19303 (hit=71.6%) io_ms=24585.7 ids_sync_ms=19620.5",
+        "[KTR4_ECC] steps=813 verified=200 (24.6%) flips_repaired=56 ngram_hits=16 ngram_keys=55 avg_verify=194.1ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=14416 exps=73510 hit=51525 miss=21985 (hit=70.1%) io_ms=29381.6 ids_sync_ms=21017.5",
+        "[KTR4_ECC] steps=869 verified=208 (23.9%) flips_repaired=57 ngram_hits=17 ngram_keys=56 avg_verify=196.0ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=14960 exps=75489 hit=53173 miss=22316 (hit=70.4%) io_ms=30361.7 ids_sync_ms=21658.3",
+        "[KTR4_ECC] steps=934 verified=216 (23.1%) flips_repaired=61 ngram_hits=18 ngram_keys=59 avg_verify=197.9ms avg_exp=0.474 skip_rb=0",
+        "[KTR4_PROF] layers=15504 exps=77696 hit=55131 miss=22565 (hit=71.0%) io_ms=31284.2 ids_sync_ms=22386.9",
+        "[KTR4_ECC] steps=1036 verified=224 (21.6%) flips_repaired=62 ngram_hits=20 ngram_keys=60 avg_verify=199.3ms avg_exp=0.473 skip_rb=0",
+        "[KTR4_PROF] layers=16184 exps=82784 hit=57773 miss=25011 (hit=69.8%) io_ms=36031.4 ids_sync_ms=23824.5",
+        "[KTR4_ECC] steps=1060 verified=232 (21.9%) flips_repaired=64 ngram_hits=20 ngram_keys=62 avg_verify=200.8ms avg_exp=0.473 skip_rb=0",
+        "[KTR4_PROF] layers=16728 exps=84892 hit=59650 miss=25242 (hit=70.3%) io_ms=36976.6 ids_sync_ms=24485.7",
+        "[KTR4_ECC] steps=1098 verified=240 (21.9%) flips_repaired=67 ngram_hits=20 ngram_keys=65 avg_verify=201.2ms avg_exp=0.473 skip_rb=0",
+        "[KTR4_PROF] layers=17272 exps=87007 hit=61572 miss=25435 (hit=70.8%) io_ms=37641.7 ids_sync_ms=25196.9",
+        "[KTR4_ECC] steps=1120 verified=248 (22.1%) flips_repaired=73 ngram_hits=20 ngram_keys=71 avg_verify=203.2ms avg_exp=0.473 skip_rb=0",
+        "[KTR4_PROF] layers=17816 exps=89224 hit=63623 miss=25601 (hit=71.3%) io_ms=38661.2 ids_sync_ms=25958.6",
+        "[KTR4_ECC] steps=1146 verified=256 (22.3%) flips_repaired=77 ngram_hits=21 ngram_keys=75 avg_verify=205.1ms avg_exp=0.473 skip_rb=0",
+        "[KTR4_PROF] layers=18360 exps=91305 hit=65520 miss=25785 (hit=71.8%) io_ms=39731.5 ids_sync_ms=26690.7"
+      ],
+      "results": [
+        {
+          "id": "med_ja_chest_pain",
+          "prompt": "65歳男性、高血圧・喫煙歴あり。労作時胸痛と冷汗で受診しました。最初に鑑別すべき致死的疾患を4つ挙げ、初期検査の優先順位を日本語で簡潔にまとめてください。",
+          "content": "",
+          "reasoning": "The user asks in Japanese: 65-year-old male, hypertension, smoking history, exertional chest pain with cold sweat. First list 4 lethal differential diagnoses, then initial test priority order, concise in Japanese.\n\nThis is a medical question — provide helpful clinical info, with caveat to seek emergency care / call 119. It's a clinical reasoning request; answer concisely.\n\n4 lethal causes of chest pain: ACS (acute coronary syndrome, esp. STEMI), aortic dissection, pulmonary embolism, tension pneumothorax. Also could include esophageal rupture (Boerhaave), cardiac tamponade, pericarditis? The classic \"致命性胸痛\" four: ACS, aortic dissection, PE, tension pneumothorax. Given exertional chest pain + cold sweat + risk factors, ACS most likely.\n\nInitial test priority:\n1. ABCs/vitals, ECG within 10",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 89,
+          "decode_tok_s": 9.27,
+          "prefill_tok_s": 16.06,
+          "wall_s": 26.15
+        },
+        {
+          "id": "med_en_anticoag_drug",
+          "prompt": "A 72-year-old patient with atrial fibrillation on warfarin starts clarithromycin for pneumonia. Explain the pharmacokinetic mechanism of the drug interaction and the clinical management steps concisely.",
+          "content": "",
+          "reasoning": "The user asks a clinical pharmacology question: warfarin + clarithromycin interaction, mechanism and management. Concise but accurate.\n\nMechanism: Clarithromycin is a strong CYP3A4 inhibitor (and also CYP2C9 inhibitor to a lesser degree, plus inhibits P-gp). Warfarin is a racemic mixture: S-warfarin (more potent, ~3-5x) metabolized mainly by CYP2C9; R-warfarin by CYP1A2/CYP3A4/CYP2C19. Clarithromycin inhibits CYP3A4 → reduced clearance of R-warfarin, and also inhibits CYP2C9 to some extent → reduced S-warfarin clearance; net effect increased INR/bleeding risk. Also clarithromycin can reduce gut flora vitamin K production (antibiotic effect) and reduce vitamin K absorption — additional INR rise. Also protein binding displacement minor. Also",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 59,
+          "decode_tok_s": 11.08,
+          "prefill_tok_s": 11.1,
+          "wall_s": 22.3
+        },
+        {
+          "id": "med_en_dka_electrolyte",
+          "prompt": "In diabetic ketoacidosis (DKA), a patient has serum glucose 540 mg/dL, pH 7.12, and serum potassium 3.1 mEq/L. Should IV regular insulin be started immediately? Explain why and give the exact first-line management order.",
+          "content": "",
+          "reasoning": "We need answer medical question. Need be careful. DKA with glucose 540, pH 7.12, K 3.1. Should IV regular insulin be started immediately? Explain why and give exact first-line management order. Need likely: No, do not start insulin immediately until potassium repleted/≥3.3? In DKA, insulin drives potassium intracellularly, can cause fatal hypokalemia/arrhythmias. If K <3.3 mEq/L, hold insulin and give potassium replacement first (and fluids). Need exact first-line management order: IV fluids (isotonic saline) and potassium replacement before insulin; if K <3.3, give KCl 20-30 mEq/h? Let's recall ADA DKA protocol: If serum K <3.3 mEq/L, hold insulin, give potassium 20-30 mEq/h until K ≥3.3",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 78,
+          "decode_tok_s": 10.56,
+          "prefill_tok_s": 13.22,
+          "wall_s": 23.88
+        },
+        {
+          "id": "med_ja_renal_dosing",
+          "prompt": "eGFR 22 mL/min/1.73m2 の慢性腎臓病患者に対して、メトホルミン・NSAIDs・ガドリニウム造影剤を使用する際の注意点をそれぞれ簡潔に説明してください。",
+          "content": "",
+          "reasoning": "The user asks in Japanese: for CKD patient with eGFR 22 mL/min/1.73m² (CKD stage 4, G4), explain precautions for metformin, NSAIDs, gadolinium contrast agents, each concisely.\n\nKey points:\n\nMetformin: eGFR <30 → contraindicated (do not initiate; discontinue if already on). eGFR 30–45: not recommended to initiate, if already on consider dose reduction (max 1000 mg/day per some guidance; FDA: contraindicated <30, not recommended to start 30–45, assess risk/benefit 45–60). At eGFR 22: contraindicated — stop. Risk: lactic acidosis, especially with AKI, dehydration, hypoxia, sepsis, liver disease, alcohol, iodinated contrast. If iodinated contrast imaging",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 81,
+          "decode_tok_s": 9.05,
+          "prefill_tok_s": 14.73,
+          "wall_s": 26.52
+        },
+        {
+          "id": "math_dosage_calc",
+          "prompt": "A 68 kg adult requires a continuous IV infusion at 5 mcg/kg/min. The infusion bag contains 200 mg of drug in 250 mL of D5W. Calculate the exact infusion pump rate in mL/hr step by step.",
+          "content": "",
+          "reasoning": "We need answer calculate exact infusion pump rate mL/hr step by step. Need be careful. Let's solve.\n\nPatient 68 kg, dose 5 mcg/kg/min. Total dose = 68*5 = 340 mcg/min. Convert to mg? 340 mcg/min = 0.34 mg/min? Since 1 mg = 1000 mcg, yes 340/1000=0.34 mg/min. Per hour = 0.34*60 = 20.4 mg/hr.\n\nConcentration: 200 mg in 250 mL = 0.8 mg/mL (200/250 = 0.8). Rate mL/hr = desired mg/hr / concentration mg/mL = 20.4 / 0.8 = 25.5 mL",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 74,
+          "decode_tok_s": 11.64,
+          "prefill_tok_s": 10.94,
+          "wall_s": 22.9
+        },
+        {
+          "id": "history_meiji_ja",
+          "prompt": "明治維新（1868年）をフランス革命（1789年）と比べて、歴史的特徴を3点に絞って日本語で簡潔に述べてください。",
+          "content": "",
+          "reasoning": "ユーザーは明治維新（1868年）とフランス革命（1789年）を比較し、歴史的特徴を3点に絞って日本語で簡潔に述べるよう求めている。\n\nまず、両革命の基本的な違いを整理する。\n\n1. **革命の主体と目的**\nフランス革命：第三身分（市民・農民）が封建特権（貴族・教会）と絶対王政（ルイ16世）を打倒。平等・自由・人民主権を掲げ、身分制そのものを廃止しようとした。下からの革命。\n明治維新：下級武士・藩主・豪農商らが「王政復古」を掲げ、幕府（徳川）を打倒して天皇中心の国家",
+          "finish_reason": "length",
+          "completion_tokens": 192,
+          "prompt_tokens": 68,
+          "decode_tok_s": 9.4,
+          "prefill_tok_s": 9.71,
+          "wall_s": 26.97
+        }
+      ]
+    }
+  }
+}
