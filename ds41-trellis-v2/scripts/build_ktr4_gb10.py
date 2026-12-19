@@ -1755,6 +1755,264 @@ extern "C" __attribute__((visibility("default"))) void kisn_ktr4_update_gpu_poli
     gs.dyn_exact_mode_full.store(exact_mode_full != 0 ? 1 : 0, std::memory_order_relaxed);
 }
 
+// ============================================================================
+// Opt-in GPU Matrix-Embedded Automaton Runtime (LLAMA_KTR4_MATRIX_AUTOMATON)
+//   Loads a `.kmab` opaque dense orthogonal weight binary compiled by `kmac`
+//   and executes branchless 1-CTA 3-GEMM + ReLU state transition & HARQ gating
+//   directly on the GPU inside `llama-server` / `llama-cli`.
+// ============================================================================
+namespace kisn_ktr4_kma {
+
+struct KmabHeader {
+    char magic[4];
+    uint32_t version;
+    int32_t num_states;
+    int32_t num_inputs;
+    int32_t num_routers;
+    int32_t d_h1;
+    int32_t d_h2;
+    int32_t reserved;
+};
+
+__global__ void kernel_kma_step_fp32(
+    const float* __restrict__ d_W1,
+    const float* __restrict__ d_b1,
+    const float* __restrict__ d_W2,
+    const float* __restrict__ d_b2,
+    const float* __restrict__ d_W3,
+    const float* __restrict__ d_b3,
+    float* __restrict__ d_state_rot,
+    int32_t input_class,
+    float margin_t,
+    float exposure_t,
+    int32_t ngram_hit,
+    int32_t num_states,
+    int32_t num_inputs,
+    int32_t d_in,
+    int32_t d_h1,
+    int32_t d_h2,
+    int32_t d_out,
+    int32_t* __restrict__ d_out_trigger,
+    float* __restrict__ d_out_score,
+    float* __restrict__ d_out_bias) {
+    extern __shared__ float smem[];
+    float* s_x  = smem;
+    float* s_h1 = s_x + d_in;
+    float* s_h2 = s_h1 + d_h1;
+
+    const int tid = threadIdx.x;
+    const int nthreads = blockDim.x;
+    for (int i = tid; i < d_in; i += nthreads) {
+        if (i < num_states) {
+            s_x[i] = d_state_rot[i];
+        } else if (i < num_states + num_inputs) {
+            s_x[i] = ((i - num_states) == input_class) ? 1.0f : 0.0f;
+        } else if (i == num_states + num_inputs) {
+            s_x[i] = margin_t;
+        } else if (i == num_states + num_inputs + 1) {
+            s_x[i] = exposure_t;
+        } else {
+            s_x[i] = (ngram_hit != 0) ? 1.0f : 0.0f;
+        }
+    }
+    __syncthreads();
+
+    for (int r = tid; r < d_h1; r += nthreads) {
+        const float* row1 = d_W1 + r * d_in;
+        float acc = d_b1[r];
+        for (int k = 0; k < d_in; ++k) acc = fmaf(row1[k], s_x[k], acc);
+        s_h1[r] = (acc > 0.0f) ? acc : 0.0f;
+    }
+    __syncthreads();
+
+    for (int r = tid; r < d_h2; r += nthreads) {
+        const float* row2 = d_W2 + r * d_h1;
+        float acc = d_b2[r];
+        for (int k = 0; k < d_h1; ++k) acc = fmaf(row2[k], s_h1[k], acc);
+        s_h2[r] = (acc > 0.0f) ? acc : 0.0f;
+    }
+    __syncthreads();
+
+    for (int r = tid; r < d_out; r += nthreads) {
+        const float* row3 = d_W3 + r * d_h2;
+        float acc = d_b3[r];
+        for (int k = 0; k < d_h2; ++k) acc = fmaf(row3[k], s_h2[k], acc);
+        if (r < num_states) {
+            d_state_rot[r] = acc;
+        } else if (r == num_states) {
+            if (d_out_score) *d_out_score = acc;
+            if (d_out_trigger) *d_out_trigger = (acc > 0.0f) ? 1 : 0;
+        } else if (d_out_bias) {
+            d_out_bias[r - (num_states + 1)] = acc;
+        }
+    }
+}
+
+struct Runtime {
+    std::once_flag init_once;
+    std::mutex mu;
+    bool loaded = false;
+    int32_t num_states = 0, num_inputs = 0, num_routers = 0;
+    int32_t d_in = 0, d_h1 = 0, d_h2 = 0, d_out = 0;
+    std::vector<float> h_s0_rot;
+    float *d_W1 = nullptr, *d_b1 = nullptr, *d_W2 = nullptr, *d_b2 = nullptr;
+    float *d_W3 = nullptr, *d_b3 = nullptr, *d_state_rot = nullptr;
+    int32_t* d_out_trigger = nullptr;
+    float* d_out_score = nullptr;
+    float* d_out_bias = nullptr;
+    cudaStream_t stream = nullptr;
+    cudaEvent_t ev0 = nullptr, ev1 = nullptr;
+    uint64_t total_steps = 0;
+    uint64_t total_triggers = 0;
+    double total_gpu_us = 0.0;
+
+    void ensure_init() {
+        std::call_once(init_once, [&]() {
+            const char* path = std::getenv("LLAMA_KTR4_MATRIX_AUTOMATON");
+            if (!path || !path[0]) return;
+            FILE* fp = std::fopen(path, "rb");
+            if (!fp) {
+                std::fprintf(stderr, "[KTR4_KMA_GPU] ERROR: cannot open %s\n", path);
+                return;
+            }
+            KmabHeader hdr{};
+            if (std::fread(&hdr, sizeof(hdr), 1, fp) != 1 ||
+                hdr.magic[0] != 'K' || hdr.magic[1] != 'M' || hdr.magic[2] != 'A' || hdr.magic[3] != 'B' ||
+                hdr.version != 1u || hdr.num_states < 2 || hdr.num_inputs < 1 || hdr.d_h1 < 16 || hdr.d_h2 < 16) {
+                std::fprintf(stderr, "[KTR4_KMA_GPU] ERROR: invalid .kmab header in %s\n", path);
+                std::fclose(fp);
+                return;
+            }
+            num_states = hdr.num_states;
+            num_inputs = hdr.num_inputs;
+            num_routers = hdr.num_routers;
+            d_in = num_states + num_inputs + 3;
+            d_h1 = hdr.d_h1;
+            d_h2 = hdr.d_h2;
+            d_out = num_states + 1 + num_routers;
+
+            const size_t n_w1 = static_cast<size_t>(d_h1) * static_cast<size_t>(d_in);
+            const size_t n_w2 = static_cast<size_t>(d_h2) * static_cast<size_t>(d_h1);
+            const size_t n_w3 = static_cast<size_t>(d_out) * static_cast<size_t>(d_h2);
+            std::vector<float> h_W1(n_w1), h_b1(d_h1), h_W2(n_w2), h_b2(d_h2), h_W3(n_w3), h_b3(d_out);
+            h_s0_rot.resize(num_states);
+            const bool ok_read =
+                std::fread(h_W1.data(), sizeof(float), n_w1, fp) == n_w1 &&
+                std::fread(h_b1.data(), sizeof(float), d_h1, fp) == static_cast<size_t>(d_h1) &&
+                std::fread(h_W2.data(), sizeof(float), n_w2, fp) == n_w2 &&
+                std::fread(h_b2.data(), sizeof(float), d_h2, fp) == static_cast<size_t>(d_h2) &&
+                std::fread(h_W3.data(), sizeof(float), n_w3, fp) == n_w3 &&
+                std::fread(h_b3.data(), sizeof(float), d_out, fp) == static_cast<size_t>(d_out) &&
+                std::fread(h_s0_rot.data(), sizeof(float), num_states, fp) == static_cast<size_t>(num_states);
+            std::fclose(fp);
+            if (!ok_read) {
+                std::fprintf(stderr, "[KTR4_KMA_GPU] ERROR: truncated .kmab payload in %s\n", path);
+                return;
+            }
+            const size_t n_rb = static_cast<size_t>(num_routers > 0 ? num_routers : 1);
+            cudaMalloc(&d_W1, n_w1 * sizeof(float));
+            cudaMalloc(&d_b1, d_h1 * sizeof(float));
+            cudaMalloc(&d_W2, n_w2 * sizeof(float));
+            cudaMalloc(&d_b2, d_h2 * sizeof(float));
+            cudaMalloc(&d_W3, n_w3 * sizeof(float));
+            cudaMalloc(&d_b3, d_out * sizeof(float));
+            cudaMalloc(&d_state_rot, num_states * sizeof(float));
+            cudaMalloc(&d_out_trigger, sizeof(int32_t));
+            cudaMalloc(&d_out_score, sizeof(float));
+            cudaMalloc(&d_out_bias, n_rb * sizeof(float));
+            cudaMemcpy(d_W1, h_W1.data(), n_w1 * sizeof(float), cudaMemcpyHostToDevice);
+            cudaMemcpy(d_b1, h_b1.data(), d_h1 * sizeof(float), cudaMemcpyHostToDevice);
+            cudaMemcpy(d_W2, h_W2.data(), n_w2 * sizeof(float), cudaMemcpyHostToDevice);
+            cudaMemcpy(d_b2, h_b2.data(), d_h2 * sizeof(float), cudaMemcpyHostToDevice);
+            cudaMemcpy(d_W3, h_W3.data(), n_w3 * sizeof(float), cudaMemcpyHostToDevice);
+            cudaMemcpy(d_b3, h_b3.data(), d_out * sizeof(float), cudaMemcpyHostToDevice);
+            cudaMemcpy(d_state_rot, h_s0_rot.data(), num_states * sizeof(float), cudaMemcpyHostToDevice);
+            cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking);
+            cudaEventCreate(&ev0);
+            cudaEventCreate(&ev1);
+            loaded = true;
+            std::fprintf(
+                stderr,
+                "[KTR4_KMA_GPU] Loaded opaque matrix automaton %s | dims=(%d->%d->%d->%d) | states=%d inputs=%d routers=%d\n",
+                path, d_in, d_h1, d_h2, d_out, num_states, num_inputs, num_routers);
+        });
+    }
+};
+
+static Runtime& runtime() {
+    static Runtime rt;
+    return rt;
+}
+
+}  // namespace kisn_ktr4_kma
+
+extern "C" __attribute__((visibility("default"))) int kisn_ktr4_kma_enabled_c(void) {
+    auto& rt = kisn_ktr4_kma::runtime();
+    rt.ensure_init();
+    return rt.loaded ? 1 : 0;
+}
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_kma_reset_c(void) {
+    auto& rt = kisn_ktr4_kma::runtime();
+    rt.ensure_init();
+    if (!rt.loaded) return;
+    std::lock_guard<std::mutex> lk(rt.mu);
+    cudaMemcpyAsync(
+        rt.d_state_rot, rt.h_s0_rot.data(),
+        static_cast<size_t>(rt.num_states) * sizeof(float),
+        cudaMemcpyHostToDevice, rt.stream);
+    cudaStreamSynchronize(rt.stream);
+}
+
+extern "C" __attribute__((visibility("default"))) int kisn_ktr4_kma_step_c(
+    int32_t input_class, float margin_t, float exposure_t, int32_t ngram_hit,
+    float* out_score, float* out_bias4) {
+    auto& rt = kisn_ktr4_kma::runtime();
+    rt.ensure_init();
+    if (!rt.loaded) return 0;
+    std::lock_guard<std::mutex> lk(rt.mu);
+    const int32_t cls = (input_class >= 0 && input_class < rt.num_inputs) ? input_class : 0;
+    int threads = 32;
+    while (threads < rt.d_h1 && threads < 256) threads *= 2;
+    const size_t smem_bytes = static_cast<size_t>(rt.d_in + rt.d_h1 + rt.d_h2) * sizeof(float);
+    cudaEventRecord(rt.ev0, rt.stream);
+    kisn_ktr4_kma::kernel_kma_step_fp32<<<1, threads, smem_bytes, rt.stream>>>(
+        rt.d_W1, rt.d_b1, rt.d_W2, rt.d_b2, rt.d_W3, rt.d_b3,
+        rt.d_state_rot, cls, margin_t, exposure_t, ngram_hit,
+        rt.num_states, rt.num_inputs, rt.d_in, rt.d_h1, rt.d_h2, rt.d_out,
+        rt.d_out_trigger, rt.d_out_score, rt.d_out_bias);
+    cudaEventRecord(rt.ev1, rt.stream);
+    int32_t h_trig = 0;
+    float h_score = 0.0f;
+    float h_bias[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    cudaMemcpyAsync(&h_trig, rt.d_out_trigger, sizeof(int32_t), cudaMemcpyDeviceToHost, rt.stream);
+    cudaMemcpyAsync(&h_score, rt.d_out_score, sizeof(float), cudaMemcpyDeviceToHost, rt.stream);
+    if (out_bias4 && rt.num_routers > 0) {
+        const int nr_copy = rt.num_routers < 4 ? rt.num_routers : 4;
+        cudaMemcpyAsync(h_bias, rt.d_out_bias, static_cast<size_t>(nr_copy) * sizeof(float), cudaMemcpyDeviceToHost, rt.stream);
+    }
+    cudaStreamSynchronize(rt.stream);
+    float ms = 0.0f;
+    cudaEventElapsedTime(&ms, rt.ev0, rt.ev1);
+    ++rt.total_steps;
+    if (h_trig != 0) ++rt.total_triggers;
+    rt.total_gpu_us += static_cast<double>(ms) * 1000.0;
+    if (out_score) *out_score = h_score;
+    if (out_bias4) {
+        for (int i = 0; i < 4; ++i) out_bias4[i] = h_bias[i];
+    }
+    return h_trig;
+}
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_kma_stats_c(
+    uint64_t* out_steps, uint64_t* out_triggers, double* out_total_gpu_us) {
+    auto& rt = kisn_ktr4_kma::runtime();
+    std::lock_guard<std::mutex> lk(rt.mu);
+    if (out_steps) *out_steps = rt.total_steps;
+    if (out_triggers) *out_triggers = rt.total_triggers;
+    if (out_total_gpu_us) *out_total_gpu_us = rt.total_gpu_us;
+}
+
 extern "C" __attribute__((visibility("default"))) void kisn_ktr4_profile_c(
     uint64_t* out_layers, uint64_t* out_exps_total, uint64_t* out_exps_hit, uint64_t* out_exps_miss,
     double* out_io_ms, double* out_ids_sync_ms) {
@@ -1936,6 +2194,10 @@ struct Ktr4RuntimeBridge {
     using FnPrefetchStat = void (*)(uint64_t*, uint64_t*, uint64_t*);
     using FnUpdateGpuPol = void (*)(float, float, int);
     using FnCommitFlip   = void (*)(int, double, double, int);
+    using FnKmaEnabled   = int (*)(void);
+    using FnKmaStep      = int (*)(int32_t, float, float, int32_t, float*, float*);
+    using FnKmaReset     = void (*)(void);
+    using FnKmaStats     = void (*)(uint64_t*, uint64_t*, double*);
 
     std::once_flag init_once;
     FnBeginStep    fn_begin_step    = nullptr;
@@ -1946,6 +2208,10 @@ struct Ktr4RuntimeBridge {
     FnPrefetchStat fn_prefetch_stat = nullptr;
     FnUpdateGpuPol fn_update_gpu    = nullptr;
     FnCommitFlip   fn_commit_flip   = nullptr;
+    FnKmaEnabled   fn_kma_enabled   = nullptr;
+    FnKmaStep      fn_kma_step      = nullptr;
+    FnKmaReset     fn_kma_reset     = nullptr;
+    FnKmaStats     fn_kma_stats     = nullptr;
 
     void resolve() {
         std::call_once(init_once, [&]() {
@@ -1957,6 +2223,10 @@ struct Ktr4RuntimeBridge {
             fn_prefetch_stat = reinterpret_cast<FnPrefetchStat>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_prefetch_stats_c"));
             fn_update_gpu    = reinterpret_cast<FnUpdateGpuPol>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_update_gpu_policy_c"));
             fn_commit_flip   = reinterpret_cast<FnCommitFlip>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_commit_verify_outcome_c"));
+            fn_kma_enabled   = reinterpret_cast<FnKmaEnabled>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_kma_enabled_c"));
+            fn_kma_step      = reinterpret_cast<FnKmaStep>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_kma_step_c"));
+            fn_kma_reset     = reinterpret_cast<FnKmaReset>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_kma_reset_c"));
+            fn_kma_stats     = reinterpret_cast<FnKmaStats>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_kma_stats_c"));
         });
     }
 
@@ -2255,7 +2525,61 @@ extern "C" __attribute__((visibility("default"))) void llama_ktr4_update_policy_
                     br.fn_get_exposure(0, &exposure, &n_calls, &n_lowbit, &n_ov_hits);
 
                     if (margin_ok && n_calls > 0) {
-                        const auto dec = ctrl.evaluate_step(margin_ktr3, exposure, prev2_tok, cur_tok);
+                        auto dec = ctrl.evaluate_step(margin_ktr3, exposure, prev2_tok, cur_tok);
+                        if (br.fn_kma_enabled != nullptr && br.fn_kma_step != nullptr && br.fn_kma_enabled()) {
+                            // Build 1D token_id -> input_class LUT once (O(1) lookup per decode step)
+                            static std::once_flag s_kma_lut_once;
+                            static std::vector<uint8_t> s_kma_lut;
+                            std::call_once(s_kma_lut_once, [&]() {
+                                s_kma_lut.assign(static_cast<size_t>(n_vocab), 0u);
+                                for (int32_t tid = 0; tid < static_cast<int32_t>(n_vocab); ++tid) {
+                                    const char* txt = model.vocab.token_get_text(tid);
+                                    if (!txt || !txt[0]) continue;
+                                    bool has_tick = false, has_digit_math = false, has_nl_punct = false, has_upper_ent = false;
+                                    int n_upper = 0;
+                                    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(txt); *p; ++p) {
+                                        const unsigned char ch = *p;
+                                        if (ch == '`') has_tick = true;
+                                        else if ((ch >= '0' && ch <= '9') || ch == '=' || ch == '+' || ch == '%' || ch == '^') has_digit_math = true;
+                                        else if (ch == '\n' || ch == '\r' || ch == '.' || ch == '!' || ch == '?') has_nl_punct = true;
+                                        else if (ch >= 'A' && ch <= 'Z') ++n_upper;
+                                    }
+                                    if (n_upper >= 2) has_upper_ent = true;
+                                    uint8_t cls = 0u;  // NORMAL_TEXT
+                                    if (has_tick) cls = 1u;            // BACKTICK
+                                    else if (has_digit_math) cls = 2u; // DIGIT_MATH
+                                    else if (has_nl_punct) cls = 3u;   // NEWLINE_PUNCT
+                                    else if (has_upper_ent) cls = 5u;  // CLINICAL_ENTITY / ACRONYM
+                                    s_kma_lut[static_cast<size_t>(tid)] = cls;
+                                }
+                            });
+                            if (i_out >= 1 && br.fn_kma_reset != nullptr) {
+                                br.fn_kma_reset();
+                            }
+                            int32_t cls = (cur_tok >= 0 && cur_tok < static_cast<int32_t>(s_kma_lut.size()))
+                                ? static_cast<int32_t>(s_kma_lut[static_cast<size_t>(cur_tok)]) : 0;
+                            if (cur_tok == prev2_tok) cls = 4;  // REPEAT_TOKEN
+                            const int32_t ng_hit = (dec.reason == kisn_ktr4::VerifyReason::kNgramBoosted) ? 1 : 0;
+                            float kma_score = 0.0f;
+                            float kma_bias[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                            const int kma_trig = br.fn_kma_step(cls, margin_ktr3, exposure, ng_hit, &kma_score, kma_bias);
+                            dec.should_verify = (kma_trig != 0);
+                            if (br.fn_kma_stats != nullptr) {
+                                uint64_t ks = 0, kt = 0;
+                                double k_us = 0.0;
+                                br.fn_kma_stats(&ks, &kt, &k_us);
+                                if (ks == 1u || (ks % 32u) == 0u) {
+                                    std::fprintf(
+                                        stderr,
+                                        "[KTR4_KMA_GPU] steps=%llu trig=%llu (%.1f%%) avg_gpu_us=%.2f last_cls=%d last_score=%.3f bias=(%.2f,%.2f,%.2f,%.2f)\n",
+                                        static_cast<unsigned long long>(ks),
+                                        static_cast<unsigned long long>(kt),
+                                        ks > 0 ? (100.0 * static_cast<double>(kt) / static_cast<double>(ks)) : 0.0,
+                                        ks > 0 ? (k_us / static_cast<double>(ks)) : 0.0,
+                                        cls, kma_score, kma_bias[0], kma_bias[1], kma_bias[2], kma_bias[3]);
+                                }
+                            }
+                        }
                         bool do_random_audit = false;
                         if (!dec.should_verify && ktr4_flip_dump_enabled()) {
                             const uint64_t stride = ktr4_random_audit_stride();

@@ -45,3 +45,8 @@ Compiled cleanly with `-Wall -Wextra -Werror` (`tests/test_matrix_automaton_gpu.
 |---|---:|---|---:|---:|---:|---:|---:|
 | `ecc_ktr4_default` (`17→64→32→13`) | `3,661` (`7.15 KiB`) | **100.0% / 100.0%** (204-step drift=0) | **`5.13 µs`** | `6.24 µs` | `6.15 µs` | **`4.06 µs`** | **`3.07 µs/tok`** |
 | `clinical_dosage_guard` (`13→48→16→9`) | `1,609` (`3.14 KiB`) | **100.0% / 100.0%** (204-step drift=0) | — | `4.16 µs` | `5.11 µs` | **`2.91 µs`** | **`1.54 µs/tok`** |
+
+### Live End-to-End 552B LLM Integration (`DeepSeek-V4.1-Flash` on `1× DGX Spark`, `Swap = 0 B`)
+Running `llama-server` with `LLAMA_KTR4_MATRIX_AUTOMATON=build/ecc_ktr4/kisn_kma_runtime.kmab` (`14.7 KiB` opaque binary, zero `Q_state` key in `llama-server`; raw log [`bench_ds41_552b_kma_gpu_dgx.json`](benchmarks/bench_ds41_552b_kma_gpu_dgx.json)):
+- **Live Decode Speed**: **`16.47 tok/s` mean** (`code_rust 18.40`, `clinical_dose 17.88`, `math_euler 16.70`, `ja_history 12.92` cold), **`Swap = 0 B`**.
+- **GPU Matrix Automaton HARQ Control**: `736` decode steps, **`32` triggers (`4.3%`)**, **`11` genuine Top-1 flips repaired (`34.4%` repair rate)**, `0` rollback skips, `96.5%` exact-cache hit, **`14.05 µs/step`** live GPU control latency — autonomously switching domain bias between `PROSE (0.25,0.00,0.00,0.05)` and `MATH_NUMERIC (0.00,0.10,0.50,0.05)` strictly via branchless 3-GEMM + ReLU!

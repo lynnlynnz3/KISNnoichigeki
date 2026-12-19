@@ -31,6 +31,7 @@ FPGA Hardware Target:
 from __future__ import annotations
 
 import json
+import struct
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -212,6 +213,25 @@ class CompiledMatrixAutomaton:
             s0_rot=self.s0_rot,
         )
         paths["npz"] = str(npz_path)
+
+        # 1b. Zero-dependency flat C/CUDA runtime binary (.kmab) — magic "KMAB", v1, dims, FP32 weights
+        kmab_path = od / "kisn_kma_runtime.kmab"
+        hdr = struct.pack(
+            "<4sIiiiiii",
+            b"KMAB",
+            1,
+            self.num_states,
+            self.num_inputs,
+            self.num_routers,
+            self.d_h1,
+            self.d_h2,
+            0,
+        )
+        with kmab_path.open("wb") as f:
+            f.write(hdr)
+            for arr in (self.W1, self.b1, self.W2, self.b2, self.W3, self.b3, self.s0_rot):
+                f.write(np.ascontiguousarray(arr, dtype="<f4").tobytes())
+        paths["kmab"] = str(kmab_path)
 
         # 2. Optional .safetensors binary if safetensors is installed
         try:

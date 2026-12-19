@@ -1,0 +1,69 @@
+{
+  "model": "DeepSeek-V4.1-Flash (552B) on 1x DGX Spark (GB10, 128 GB UMA)",
+  "automaton_binary": "/home/lynn/kisn-matrix-automaton/build/ecc_ktr4/kisn_kma_runtime.kmab",
+  "load_s": 0.02,
+  "swap_used_bytes": 0,
+  "mean_decode_tps": 16.473,
+  "prompts": [
+    {
+      "id": "ja_history",
+      "prompt": "明治維新（1868年）から廃藩置県（1871年）に至る主要な政治改革を簡潔に3点にまとめてください。",
+      "predicted_n": 192,
+      "decode_tps": 12.923,
+      "prefill_tps": 0.506,
+      "wall_s": 95.847,
+      "answer": "明治維新（1868年）から廃藩置県（1871年）までの主要な政治改革は、以下の3点にまとめられます。\n\n1. **中央集権体制の確立**  \n   王政復古により幕府を廃止し、天皇を中心とする新政府を樹立。太政官制を整備して、政策決定を中央で一元化する体制へ移行しました。\n\n2. **封建秩序の解体と身分・特権の廃止**  \n   藩主の支配権や武士の特権を段階的に廃止し、士族・平民の身分制度を再編。秩禄処分や藩の統廃合を通じて、旧来の封建的秩序を解体しました。\n\n3. **廃藩置県による地方行政の近代化**  \n   1871年に藩を廃"
+    },
+    {
+      "id": "code_rust",
+      "prompt": "Write a concise Rust function `fn fib_mod(n: u64, m: u64) -> u64` using fast doubling inside a fenced ```rust code block.",
+      "predicted_n": 164,
+      "decode_tps": 18.395,
+      "prefill_tps": 92.034,
+      "wall_s": 9.282,
+      "answer": "```rust\nfn fib_mod(n: u64, m: u64) -> u64 {\n    fn fd(n: u64, m: u64) -> (u64, u64) {\n        if n == 0 { return (0, 1 % m); }\n        let (a, b) = fd(n >> 1, m);\n        let c = (a * ((2 * b % m + m - a % m) % m)) % m;\n        let d = (a * a % m + b * b % m) % m;\n        if n & 1 == 0 { (c, d) } else { (d, (c + d) % m) }\n    }\n    fd(n, m).0\n}\n```"
+    },
+    {
+      "id": "math_euler",
+      "prompt": "Compute 7^2026 mod 100 step by step using Euler's totient theorem and state the final two digits.",
+      "predicted_n": 192,
+      "decode_tps": 16.697,
+      "prefill_tps": 80.317,
+      "wall_s": 11.78,
+      "answer": "Alright, let's go step-by-step.\n\nWe want \\( 7^{2026} \\bmod 100 \\).\n\n---\n\n**Step 1: Recognize that \\( \\gcd(7,100) = 1 \\)**  \nSince 7 and 100 are coprime, we can use Euler's totient theorem:  \n\\[\na^{\\phi(n)} \\equiv 1 \\pmod{n}\n\\]\nfor \\( \\gcd(a,n)=1 \\).\n\n---\n\n**Step 2: Compute \\( \\phi(100) \\)**  \n\\( 100 = 2^2 \\cdot 5^2 \\).  \n\\[\n\\phi(100) = 100 \\left(1 - \\frac{1}{2}\\right)\\left(1 - \\frac{1}{5}\\right) = 100 \\cdot \\frac{1}{2} \\cdot \\frac{4}{5} = 40.\n\\]\n\nSo \\( 7"
+    },
+    {
+      "id": "clinical_dose",
+      "prompt": "A patient weighs 68 kg and requires dopamine at 5 mcg/kg/min from a 400 mg in 250 mL bag. Compute the exact IV pump rate in mL/hr step by step.",
+      "predicted_n": 192,
+      "decode_tps": 17.878,
+      "prefill_tps": 97.656,
+      "wall_s": 11.12,
+      "answer": "Let's go step by step.\n\n**Step 1: Determine the required dose per minute**\n\nThe patient weighs **68 kg**, and the ordered dose is **5 mcg/kg/min**.\n\n\\[\n\\text{Dose per minute} = 68 \\text{ kg} \\times 5 \\text{ mcg/kg/min} = 340 \\text{ mcg/min}\n\\]\n\n**Step 2: Convert mcg/min to mcg/hr**\n\n\\[\n340 \\text{ mcg/min} \\times 60 \\text{ min/hr} = 20{,}400 \\text{ mcg/hr}\n\\]\n\n**Step 3: Convert mcg/hr to mg/hr**\n\nSince \\(1 \\text{ mg} = 1000 \\text{ mcg}\\):\n\n\\[\n20{,}400 \\text{ mcg/hr} \\div 1000 = 20.4 \\text{ mg/hr}\n\\]\n\n**Step 4: Determine the concentration of the dopamine bag**\n\nThe bag"
+    }
+  ],
+  "kma_gpu_logs": [
+    "[KTR4_KMA_GPU] steps=384 trig=10 (2.6%) avg_gpu_us=14.41 last_cls=0 last_score=-0.250 bias=(0.25,0.00,0.00,0.05)",
+    "[KTR4_KMA_GPU] steps=416 trig=15 (3.6%) avg_gpu_us=14.30 last_cls=0 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)",
+    "[KTR4_KMA_GPU] steps=448 trig=21 (4.7%) avg_gpu_us=14.27 last_cls=2 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)",
+    "[KTR4_KMA_GPU] steps=480 trig=22 (4.6%) avg_gpu_us=14.19 last_cls=2 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)",
+    "[KTR4_KMA_GPU] steps=512 trig=22 (4.3%) avg_gpu_us=14.30 last_cls=0 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)",
+    "[KTR4_KMA_GPU] steps=544 trig=23 (4.2%) avg_gpu_us=14.29 last_cls=3 last_score=-0.250 bias=(0.25,0.00,0.00,0.05)",
+    "[KTR4_KMA_GPU] steps=576 trig=27 (4.7%) avg_gpu_us=14.29 last_cls=0 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)",
+    "[KTR4_KMA_GPU] steps=608 trig=30 (4.9%) avg_gpu_us=14.18 last_cls=0 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)",
+    "[KTR4_KMA_GPU] steps=640 trig=31 (4.8%) avg_gpu_us=14.14 last_cls=0 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)",
+    "[KTR4_KMA_GPU] steps=672 trig=31 (4.6%) avg_gpu_us=14.06 last_cls=0 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)",
+    "[KTR4_KMA_GPU] steps=704 trig=32 (4.5%) avg_gpu_us=14.09 last_cls=0 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)",
+    "[KTR4_KMA_GPU] steps=736 trig=32 (4.3%) avg_gpu_us=14.05 last_cls=0 last_score=-0.250 bias=(0.00,0.10,0.50,0.05)"
+  ],
+  "ktr4_ecc_logs": [
+    "[KTR4_ECC] steps=88 verified=1 (1.1%) flips_repaired=0 ngram_hits=0 ngram_keys=0 avg_verify=1958.7ms avg_exp=0.393 skip_rb=0",
+    "[KTR4_ECC] steps=417 verified=16 (3.8%) flips_repaired=4 ngram_hits=0 ngram_keys=4 avg_verify=327.1ms avg_exp=0.390 skip_rb=0",
+    "[KTR4_ECC] steps=680 verified=32 (4.7%) flips_repaired=11 ngram_hits=2 ngram_keys=11 avg_verify=203.6ms avg_exp=0.400 skip_rb=0"
+  ],
+  "ktr4_prof_logs": [
+    "[KTR4_PROF] layers=40 exps=30 hit=28 miss=2 (hit=93.3%) io_ms=42.9 ids_sync_ms=50.9 pf=29 pf_hit=15 flip_boost=0",
+    "[KTR4_PROF] layers=640 exps=519 hit=498 miss=21 (hit=96.0%) io_ms=410.1 ids_sync_ms=769.9 pf=300 pf_hit=131 flip_boost=165",
+    "[KTR4_PROF] layers=1280 exps=958 hit=924 miss=34 (hit=96.5%) io_ms=482.7 ids_sync_ms=1506.6 pf=510 pf_hit=185 flip_boost=350"
+  ]
+}

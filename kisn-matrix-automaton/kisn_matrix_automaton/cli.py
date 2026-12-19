@@ -61,7 +61,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
         f"({bram_bytes / 1024:.2f} KiB Q8.8 = {bram_blocks}x 36Kb BRAM)"
     )
     print(f"[kmac] Output directory: {Path(args.out).resolve()}")
-    for k in ("npz", "safetensors", "c_header", "sv_header", "manifest"):
+    for k in ("kmab", "npz", "safetensors", "c_header", "sv_header", "manifest"):
         if k in paths:
             print(f"  - {k}: {paths[k]}")
     return 0
