@@ -678,7 +678,7 @@ def encode_layer_gpu(
                     l_w1 = l_layer_w1
                     l_w2 = l_ident_w2
 
-                blob = k3.encode_expert_ktr3(
+                blob = k3.encode_ktr3_expert(
                     w1=w1,
                     w3=w3,
                     w2=w2,
