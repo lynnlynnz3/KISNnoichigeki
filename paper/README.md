@@ -1,9 +1,12 @@
 # Technical Preprint: Joint Source-Channel MoE Inference (`ECC-KTR4`)
 
-- **PDF**: [KISN_ECC_KTR4_Preprint.pdf](KISN_ECC_KTR4_Preprint.pdf) (12 pages, 4 figures, 4 tables)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25402880.svg)](https://doi.org/10.5281/zenodo.25402880)
+
+- **Official DOI (Zenodo)**: [`10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880) ([Record Page](https://zenodo.org/records/25402880))
+- **PDF (GitHub mirror)**: [KISN_ECC_KTR4_Preprint.pdf](KISN_ECC_KTR4_Preprint.pdf) (12 pages, 4 figures, 4 tables)
 - **Author**: Rin Matsuda (`lynn@lynnlynn.org`)
 - **License**: CC BY 4.0 (preprint) / MIT (source code & CUDA kernels)
-- **Status**: Preprint published on GitHub (Zenodo DOI & arXiv `cs.LG` mirror pending; if you are an arXiv-endorsed CS researcher and would like to endorse `cs.LG` submission code `VNYNVX`, it is warmly appreciated!).
+- **arXiv Mirror**: `cs.LG` endorsement pending (endorsement code: `VNYNVX` — if you are an arXiv-endorsed CS researcher and would like to endorse this preprint, it is warmly appreciated!).
 
 ## Citation (BibTeX)
 
@@ -13,6 +16,8 @@
   author={Matsuda, Rin},
   year={2026},
   month={December},
-  url={https://github.com/lynnlynnz3/KISNnoichigeki}
+  publisher={Zenodo},
+  doi={10.5281/zenodo.25402880},
+  url={https://doi.org/10.5281/zenodo.25402880}
 }
 ```
