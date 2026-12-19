@@ -1,0 +1,136 @@
+{
+  "model": "Kimi-K3.1-Pro (2.78T) KISNV8MB Candidate-D + Full-SQ4 3072n Surgical HARQ",
+  "host": "Orchestra (6x V100-16G + 2x RTX 3090-24G, PCI GPU 5 excluded)",
+  "arms": {
+    "A_baseline": {
+      "arm": "A_baseline",
+      "extra_env": {
+        "KIMI_V7_KTR4_CROSS_PREFETCH": "0"
+      },
+      "gpu_mem_mib": {
+        "0": 14891,
+        "1": 15759,
+        "2": 15759,
+        "3": 15759,
+        "4": 23744,
+        "5": 0,
+        "6": 15759,
+        "7": 15759,
+        "8": 23744
+      },
+      "mean_e2e_tps": 1.143,
+      "ktr4_health": {},
+      "dram_full_sq4": {},
+      "prompts": [
+        {
+          "wall_s": 95.604,
+          "completion_tokens": 96,
+          "e2e_tps": 1.004,
+          "text": "\nI need compute 7^20^26? User wrote \"7^2026 mod 100\" ambiguous. Likely 7^{20^{26}}? Or 7^2026? Should inspect. \"Compute 7^2026 mod 100 step by step using Euler's totient theorem and state the final two digits.\" Could mean 7^2026 mod 100? They wrote 7^2026 maybe 7^{2026}? Should determine",
+          "id": "math_euler"
+        },
+        {
+          "wall_s": 101.633,
+          "completion_tokens": 96,
+          "e2e_tps": 0.945,
+          "text": "\nI need respond to user: \"Write a concise CUDA warp reduction kernel using _shfl_down_sync and explain the 0xffffffff mask.\" Should provide concise code and explanation. Should think about correctness, API, mask semantics. Should likely use __shfl_down_sync (two underscores? CUDA intrinsic is __shfl_down_sync(unsigned mask, var, delta, width=warpSize). User wrote _shfl_down_sync with single underscore perhaps typo. Should use correct __shfl",
+          "id": "code_cuda"
+        },
+        {
+          "wall_s": 74.318,
+          "completion_tokens": 96,
+          "e2e_tps": 1.292,
+          "text": "\n以下、簡潔に3点にまとめます。\n\n1. **王政復古・中央集権の樹立**  \n　1868年の明治維新で幕府が倒れ、天皇を中心とする新政府が樹立。版官奉還（1869年）を経て、諸藩の権限を政府へ集める基盤を作った。\n\n2. **兵制",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 122.901,
+          "completion_tokens": 96,
+          "e2e_tps": 0.781,
+          "text": "\nWarfarin and clarithromycin interaction: **clarithromycin inhibits CYP3A4 and to a lesser extent CYP1A2, reducing warfarin metabolism (especially the less potent R-warfarin), and possibly gut flora/ vitamin K antagon?** Need be accurate. I'll parse user: \"Explain the clinical mechanism and management of the drug interaction between warwarin and clarithromycin concisely.\" User likely wants concise explanation. Should have mechanism",
+          "id": "med_warfarin"
+        },
+        {
+          "wall_s": 81.304,
+          "completion_tokens": 96,
+          "e2e_tps": 1.181,
+          "text": "\nI need respond to user. Should understand request: \"Write a PostgreSQL query using DENSE_RANK() to get top 2 salaries per department.\" Typo DENSE_RANK likely DENSE? User intends DENSE_RANK? Actually PostgreSQL function is DENSE_RANK(), not DENSE_RANK. User asks top 2 salaries per department. Should provide query using DENSE_RANK() window partition by department order salary desc, filter rank <=2. Should clarify top 2 salaries per",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 57.938,
+          "completion_tokens": 96,
+          "e2e_tps": 1.657,
+          "text": "\n件名：来週水曜日のお打ち合わせ資料の送付\n\n〇〇株式会社\n〇〇様\n\nお世話になっております。\n△△の□□でございます。\n\n来週水曜日のお打ち合わせに向け、資料を添付いたしましたので、\nご確認いただけますと幸いです。\n\nなお、ご不明点やお気付きの",
+          "id": "ja_keigo"
+        }
+      ]
+    },
+    "B_cross_prefetch_4t": {
+      "arm": "B_cross_prefetch_4t",
+      "extra_env": {
+        "KIMI_V7_KTR4_CROSS_PREFETCH": "1",
+        "KIMI_V7_KTR4_CROSS_PREFETCH_THREADS": "4"
+      },
+      "gpu_mem_mib": {
+        "0": 14891,
+        "1": 15759,
+        "2": 15759,
+        "3": 15759,
+        "4": 23744,
+        "5": 0,
+        "6": 15759,
+        "7": 15759,
+        "8": 23744
+      },
+      "mean_e2e_tps": 1.15,
+      "ktr4_health": {},
+      "dram_full_sq4": {},
+      "prompts": [
+        {
+          "wall_s": 63.985,
+          "completion_tokens": 96,
+          "e2e_tps": 1.5,
+          "text": "\nI need compute 7^2026 mod 100 step by step using Eulers totient theorem and state final two digits. Should interpret exponent 2026 likely 2026? User wrote 7^2026, likely 7^2026? Should compute 7^2026 mod 100? User asks \"Compute 7^2026 mod 100 step by step using Euler's totient theorem and state the final two digits.\" Could be 7^",
+          "id": "math_euler"
+        },
+        {
+          "wall_s": 217.063,
+          "completion_tokens": 96,
+          "e2e_tps": 0.442,
+          "text": "\nI need respond to user: \"Write a concise CUDA warp reduction kernel using _shfl_down_sync and explain the 0xffffffff mask.\" Should provide concise code and explanation. Should think carefully technical correctness. User likely wants warp reduction sum using __shfl_down_sync (two underscores? CUDA intrinsic is __shfl_down_sync, user wrote _shfl_down_sync singular? Should use correct __shfl_down__sync? Actually CUDA intrinsic names: __shfl_sync? I'll",
+          "id": "code_cuda"
+        },
+        {
+          "wall_s": 68.18,
+          "completion_tokens": 96,
+          "e2e_tps": 1.408,
+          "text": "\n以下、明治維新（1868年）から廃藩置県（1871年）に至る主要な政治改革を簡潔に3点にまとめます。\n\n1. **王政復古（1868年）**：徳川幕府を倒し、天皇親政のもとで太政官制を復活させ、中央集権的な新政府を樹立。\n2. **版籍",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 82.736,
+          "completion_tokens": 73,
+          "e2e_tps": 0.882,
+          "text": "\nClarithromycin is a macrolide antibiotic that inhibits the CYP3A4 enzyme, which is responsible for the metabolism of warfarin. This inhibition leads to increased warfarin levels, enhancing its anticoagulant effect and risk of bleeding. Management includes monitoring INR levels closely, adjusting warfarin dosage, and considering alternative antibiotics if necessary.",
+          "id": "med_warfarin"
+        },
+        {
+          "wall_s": 91.497,
+          "completion_tokens": 96,
+          "e2e_tps": 1.049,
+          "text": "\nI need respond to user: \"Write a PostgreSQL query using DENSE_RANK() to get top 2 salaries per department.\" User misspells DENSE_RANK() likely DENSE_RANK(). Should provide SQL. Should infer schema likely employees(department_id, salary). Should query using dense_rank partition by department order by salary desc and filter rank <=2. Should explain dense_rank includes ties: top 2 salaries per department could mean top 2 distinct salaries vs top 2",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 59.261,
+          "completion_tokens": 96,
+          "e2e_tps": 1.62,
+          "text": "\n件名：来週水曜日の打ち合わせ資料の送付\n\n〇〇株式会社\n△△様\n\nお世話になっております。\n□□でございます。\n\n来週水曜日のお打ち合わせに向け、資料を添付いたしましたので、ご確認ください。\nご不明点やお気づきの点がございましたら、お知らせ",
+          "id": "ja_keigo"
+        }
+      ]
+    }
+  },
+  "exact_text_agreement": "0/6"
+}

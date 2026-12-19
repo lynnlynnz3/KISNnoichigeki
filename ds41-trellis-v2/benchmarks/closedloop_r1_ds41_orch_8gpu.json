@@ -1,0 +1,128 @@
+{
+  "reallocation_summary": {
+    "n_layers": 40,
+    "n_experts": 384,
+    "bytes_r0": 112482722816,
+    "bytes_r1": 112437751808,
+    "delta_bytes": -44971008,
+    "total_promoted": 937,
+    "total_demoted": 925,
+    "total_changed": 1862,
+    "changed_pct": 12.12,
+    "promoted_flip_mass_pct": 96.27,
+    "promoted_kl_mass_pct": 93.58,
+    "promoted_ms_mass_pct": 86.45
+  },
+  "delta_encode_wall_s": 393.6,
+  "gate1_reuse_lines": [
+    "[GATE-1 REUSE FULL] L00 E0 (9369856 B): max_dW=1.34e-04 max_dY=1.59e-03 PASS!",
+    "[GATE-1 REUSE PARTIAL] L00 E10 (reused 1/9 blks): max_dW=3.54e-06 max_dY=4.52e-04 PASS!"
+  ],
+  "disk_bytes_r0": 114854144000,
+  "disk_bytes_r1": 114821488640,
+  "disk_delta_bytes": -32655360,
+  "round1_heldout": {
+    "round": "r1_closedloop",
+    "trellis_dir": "/mnt/nvme0/ds41_1214_ktr3_107g_r1_closedloop",
+    "gpus": [
+      "0, 00000000:01:00.0, 13733 MiB, 16384 MiB",
+      "1, 00000000:02:00.0, 13749 MiB, 16384 MiB",
+      "2, 00000000:03:00.0, 13741 MiB, 16384 MiB",
+      "3, 00000000:04:00.0, 13743 MiB, 16384 MiB",
+      "4, 00000000:21:00.0, 20458 MiB, 24576 MiB",
+      "5, 00000000:22:00.0, 0 MiB, 16384 MiB",
+      "6, 00000000:23:00.0, 13739 MiB, 16384 MiB",
+      "7, 00000000:41:00.0, 13741 MiB, 16384 MiB",
+      "8, 00000000:42:00.0, 18230 MiB, 24576 MiB"
+    ],
+    "probes48_ktr3_standalone": "=== ACCURACY COMPARE: official_4bit_mxfp4_lossless (REF) vs r1_closedloop_ktr3 (CAND) | N=48 ===\n  Top-1 exact match : 38/48 (79.2%)\n  Top-5 containment : 47/48 (97.9%)\n  Top-10 containment: 47/48 (97.9%)\n  KL(Ref || Cand)   : mean=0.5036 nats | median=0.0591 | p90=0.6293 | exp(mean_KL)=1.655x\n  Per-category breakdown:\n    jp_nuance     : Top-1=7/8 ( 87.5%) | Top-5=8/8 | mean_KL=0.1701\n    jp_logic      : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0536\n    math          : Top-1=7/8 ( 87.5%) | Top-5=8/8 | mean_KL=0.1690\n    code          : Top-1=5/8 ( 62.5%) | Top-5=8/8 | mean_KL=0.2785\n    systems       : Top-1=6/8 ( 75.0%) | Top-5=8/8 | mean_KL=0.3027\n    clinical_sci  : Top-1=5/8 ( 62.5%) | Top-5=7/8 | mean_KL=2.0480\n  Top-1 mismatches (10):\n    jp_keigo_06 : REF='**'(0.55) vs CAND='謙'(0.82) | KL=0.343\n    math_02     : REF='1'(0.74) vs CAND='3'(0.70) | KL=0.616\n    code_03     : REF=' down'(0.34) vs CAND='...'(0.19) | KL=0.751\n    code_04     : REF=' customer'(0.77) vs CAND='1'(0.52) | KL=0.316\n    code_05     : REF=' log'(0.44) vs CAND='1'(0.65) | KL=0.666\n    sys_04      : REF='32'(0.82) vs CAND='128'(0.60) | KL=0.378\n    sys_08      : REF='\\u200b'(0.22) vs CAND=' overhead'(0.23) | KL=0.596\n    sci_04      : REF=' **'(0.33) vs CAND=' NaCl'(0.89) | KL=1.432\n    sci_05      : REF=' **'(0.54) vs CAND=' mitochondria'(0.48) | KL=0.804\n    sci_08      : REF='\\ufeff'(0.45) vs CAND='�'(0.92) | KL=13.207\n",
+    "probes48_ecc_ktr4": "=== ACCURACY COMPARE: official_4bit_mxfp4_lossless (REF) vs r1_closedloop_ktr4 (CAND) | N=48 ===\n  Top-1 exact match : 36/48 (75.0%)\n  Top-5 containment : 48/48 (100.0%)\n  Top-10 containment: 48/48 (100.0%)\n  KL(Ref || Cand)   : mean=0.2075 nats | median=0.0461 | p90=0.5705 | exp(mean_KL)=1.231x\n  Per-category breakdown:\n    jp_nuance     : Top-1=6/8 ( 75.0%) | Top-5=8/8 | mean_KL=0.1322\n    jp_logic      : Top-1=8/8 (100.0%) | Top-5=8/8 | mean_KL=0.0251\n    math          : Top-1=7/8 ( 87.5%) | Top-5=8/8 | mean_KL=0.1789\n    code          : Top-1=5/8 ( 62.5%) | Top-5=8/8 | mean_KL=0.2565\n    systems       : Top-1=5/8 ( 62.5%) | Top-5=8/8 | mean_KL=0.2426\n    clinical_sci  : Top-1=5/8 ( 62.5%) | Top-5=8/8 | mean_KL=0.4097\n  Top-1 mismatches (12):\n    jp_keigo_05 : REF='送'(0.46) vs CAND='ビ'(0.59) | KL=0.521\n    jp_keigo_06 : REF='**'(0.55) vs CAND='謙'(0.70) | KL=0.148\n    math_02     : REF='1'(0.74) vs CAND='3'(0.75) | KL=0.785\n    code_01     : REF='0'(0.47) vs CAND=' HashMap'(0.72) | KL=0.344\n    code_03     : REF=' down'(0.34) vs CAND='ud'(0.15) | KL=0.680\n    code_05     : REF=' log'(0.44) vs CAND='1'(0.71) | KL=0.827\n    sys_03      : REF='DS'(0.50) vs CAND='APP'(0.27) | KL=0.315\n    sys_04      : REF='32'(0.82) vs CAND='128'(0.58) | KL=0.338\n    sys_08      : REF='\\u200b'(0.22) vs CAND=' launch'(0.22) | KL=0.510\n    sci_04      : REF=' **'(0.33) vs CAND=' NaCl'(0.83) | KL=1.104\n    sci_05      : REF=' **'(0.54) vs CAND=' mitochondria'(0.45) | KL=0.570\n    sci_07      : REF='氮'(0.45) vs CAND=' nitrogen'(0.52) | KL=0.202\n",
+    "gen8_mean_tok_s": 26.202,
+    "gen8_ecc_stats": {
+      "steps": 730,
+      "verified": 72,
+      "verified_pct": 9.9,
+      "flips_repaired": 26,
+      "ngram_hits": 3,
+      "ngram_keys": 25,
+      "avg_verify_ms": 44.1,
+      "avg_exp": 0.366,
+      "skip_rb": 0,
+      "raw": "[KTR4_ECC] steps=730 verified=72 (9.9%) flips_repaired=26 ngram_hits=3 ngram_keys=25 avg_verify=44.1ms avg_exp=0.366 skip_rb=0"
+    },
+    "gen8_results": [
+      {
+        "name": "err_code_03_shfl",
+        "predicted_n": 64,
+        "predicted_per_second": 24.228048234582886,
+        "prompt_n": 35,
+        "prompt_per_second": 39.393165173290534,
+        "wall_s": 3.491,
+        "content": "ud`... wait, let me be precise: it's `__shfl_down_sync`.\n\nSpecifically:\n\n```cpp\n__shfl_down_sync(unsigned mask, T var, unsigned int delta, int width = warpSize)\n```\n\n- `mask` — a 32-bit bitmask indicating which lanes participate ("
+      },
+      {
+        "name": "err_math_02_deriv",
+        "predicted_n": 19,
+        "predicted_per_second": 28.97874087370904,
+        "prompt_n": 40,
+        "prompt_per_second": 63.41445627652508,
+        "wall_s": 1.255,
+        "content": "3x^2 = 3x^2(ln(x) + 1)."
+      },
+      {
+        "name": "err_code_04_sql",
+        "predicted_n": 53,
+        "predicted_per_second": 26.14914162928261,
+        "prompt_n": 37,
+        "prompt_per_second": 58.59845173388067,
+        "wall_s": 2.623,
+        "content": " customer_id;\n```\n\nThis query groups the `orders` table by `customer_id` and counts the number of orders for each customer. If you'd like to include customers with zero orders, you'd need to join against a `customers` table instead."
+      },
+      {
+        "name": "err_sys_04_coalesce",
+        "predicted_n": 49,
+        "predicted_per_second": 23.690460443840774,
+        "prompt_n": 36,
+        "prompt_per_second": 58.201006877418976,
+        "wall_s": 2.648,
+        "content": "128-byte transactions. If addresses are scattered, each thread may trigger its own transaction, multiplying the number of memory requests and wasting bandwidth. Since global memory latency is high and bandwidth is often the bottleneck, coalescing directly determines achieved throughput."
+      },
+      {
+        "name": "err_naktong_history",
+        "predicted_n": 160,
+        "predicted_per_second": 23.0796095568744,
+        "prompt_n": 31,
+        "prompt_per_second": 47.263158215709055,
+        "wall_s": 7.548,
+        "content": "- **Date and location:** Fought August 1–20, 1950, along the Naktong River near Yongsan, South Korea, as part of the larger Battle of the Naktong Bulge during the Korean War.\n- **Forces involved:** North Korean troops crossed the river to attack the U.S. 8th Army's defensive line; the U.S. 2nd Infantry Division bore the brunt of the assault, with the 1st Marine Division and other units later committed to the fight.\n- **Course of battle:** North Korean forces penetrated the U.S. line and established a bridgehead, threatening to break through toward Taegu; U.S. forces counterattacked repeatedly, eventually recapturing the crossing sites and restoring the defensive line.\n"
+      },
+      {
+        "name": "code_rust_sub",
+        "predicted_n": 160,
+        "predicted_per_second": 28.182594854815324,
+        "prompt_n": 27,
+        "prompt_per_second": 54.486235162590965,
+        "wall_s": 6.141,
+        "content": "```rust\nuse std::collections::HashMap;\n\n/// Returns the length of the longest substring of `s` without repeating characters.\n///\n/// Uses a sliding window: `left` marks the start of the current window, and\n/// `last_seen` records the most recent index of each character. When a repeat\n/// is found, `left` jumps past its previous occurrence.\npub fn longest_unique_substring(s: &str) -> usize {\n    let mut last_seen: HashMap<char, usize> = HashMap::new();\n    let mut left = 0;\n    let mut best = 0;\n\n    for (right, ch) in s.chars().enumerate() {\n        if let Some(&prev) = last_seen.get(&ch) {\n           "
+      },
+      {
+        "name": "ja_keigo_mail",
+        "predicted_n": 160,
+        "predicted_per_second": 28.21318450020876,
+        "prompt_n": 47,
+        "prompt_per_second": 69.48592244779685,
+        "wall_s": 6.318,
+        "content": "件名：見積書金額の訂正版送付とお詫び（[案件名]）\n\n[取引先名]  \n[部長名] 部長\n\nいつも大変お世話になっております。[自社名]の[自分の氏名]です。\n\n先日お送りいたしました[案件名]の見積書につきまして、金額に誤りがあることが判明いたしました。  \nご確認いただいた際にご迷惑をおかけしましたことを、深くお詫び申し上げます。\n\n正しい金額に修正した訂正版を、本メールに添付して再送いたします。  \n恐れ入りますが、こちらをご確認のうえ、先日の見"
+      },
+      {
+        "name": "math_euler_mod",
+        "predicted_n": 160,
+        "predicted_per_second": 27.090948402988595,
+        "prompt_n": 21,
+        "prompt_per_second": 50.94861468290553,
+        "wall_s": 6.285,
+        "content": "Alright, let's go step-by-step.\n\nWe want \\(7^{2026} \\bmod 100\\).\n\n---\n\n## Step 1: Check if Euler's theorem applies\nEuler's theorem says: if \\(\\gcd(a, n) = 1\\), then  \n\\[\na^{\\phi(n)} \\equiv 1 \\pmod{n}\n\\]\nwhere \\(\\phi(n)\\) is Euler's totient function.\n\nHere \\(a = 7\\), \\(n = 100\\).  \n\\(\\gcd(7, 100) = 1\\) since 7 is prime and doesn't divide 100. So we can use it.\n\n---\n\n## Step 2: Compute \\(\\phi(100)\\)\n\\(100 = 2^2 \\cdot 5^2\\).  \n\\[\n\\phi("
+      }
+    ]
+  }
+}

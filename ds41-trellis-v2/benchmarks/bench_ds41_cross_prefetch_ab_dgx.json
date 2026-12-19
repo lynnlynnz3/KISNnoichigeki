@@ -1,0 +1,322 @@
+{
+  "model": "DeepSeek-V4.1-Flash (552B) KTR3-97G + ECC-KTR4 (2.5 GiB Exact Cache)",
+  "host": "DGX Spark (NVIDIA GB10 sm_121a, 128 GB UMA, Swap = 0 B)",
+  "arms": {
+    "A_baseline_dgx": {
+      "arm": "A_baseline_dgx",
+      "extra_env": {
+        "LLAMA_KTR4_CROSS_PREFETCH": "0",
+        "LLAMA_KTR4_FLIP_PROMOTE": "0"
+      },
+      "swap_boot_bytes": 0,
+      "swap_end_bytes": 0,
+      "mean_pred_tps": 14.73,
+      "total_pred_tokens": 1536,
+      "total_wall_s": 188.898,
+      "ktr4_stats": {
+        "gpu_banner": [
+          "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=1 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=0(cap=256) | margin_hard=0.45 margin_soft=0.95 exp=0.48 | cross_prefetch=0(t=2) flip_promote=0"
+        ],
+        "last_ecc": "[KTR4_ECC] steps=1529 verified=85 (5.6%) flips_repaired=32 ngram_hits=4 ngram_keys=32 avg_verify=153.0ms avg_exp=0.369 skip_rb=0",
+        "last_prof": "[KTR4_PROF] layers=3400 exps=2792 hit=1233 miss=1559 (hit=44.2%) io_ms=7455.2 ids_sync_ms=3645.3 pf=0 pf_hit=0 flip_boost=0",
+        "prof_layers": 3400,
+        "prof_exps": 2792,
+        "prof_hit": 1233,
+        "prof_miss": 1559,
+        "prof_hit_pct": 44.2,
+        "io_ms": 7455.2,
+        "ids_sync_ms": 3645.3,
+        "prefetched": 0,
+        "prefetch_hits": 0,
+        "flip_boosts": 0
+      },
+      "prompts": [
+        {
+          "wall_s": 95.308,
+          "pred_n": 192,
+          "pred_tps": 13.661,
+          "prompt_n": 48,
+          "prompt_tps": 0.59,
+          "text": "\n```cuda\n__global__ void warp_reduce_sum(float* out, const float* in) {\n    int tid = threadIdx.x + blockIdx.x * blockDim.x;\n    float val = in[tid];\n\n    // Warp-level reduction using shuffle-down\n    for (int offset = 16; offset > 0; offset >>= 1) {\n        val += __shfl_down_sync(0xffffffff, val, offset);\n    }\n\n    // Lane 0 holds the sum of all 32 lanes\n    if ((threadIdx.x & 31) == 0) {\n        out[tid >> 5] = val;  // one output per warp\n    }\n}\n```\n\n**Why `0xffffffff` is required on Volta+:**\n\nOn Volta (SM 7.0) and newer architectures, independent thread scheduling allows threads within a warp to diverge and reconver",
+          "id": "code_cuda_shfl"
+        },
+        {
+          "wall_s": 13.361,
+          "pred_n": 192,
+          "pred_tps": 14.781,
+          "prompt_n": 40,
+          "prompt_tps": 92.934,
+          "text": "\nAlright, let's go step-by-step.\n\nWe have:\n\n\\[\nf(x) = \\ln(x^2 + 1) \\cdot \\arctan(x)\n\\]\n\n---\n\n### Step 1: Identify the rule\nThis is a product of two functions:\n\n- \\( u(x) = \\ln(x^2 + 1) \\)\n- \\( v(x) = \\arctan(x) \\)\n\nWe use the **product rule**:\n\n\\[\nf'(x) = u'(x) v(x) + u(x) v'(x)\n\\]\n\n---\n\n### Step 2: Differentiate \\(u(x)\\)\nFor \\(u(x) = \\ln(x^2 + 1)\\), use the chain rule:\n\n\\[\nu'(x) = \\frac{1}{x^2 + 1} \\cdot \\frac{d}{dx}(x^2 + 1) = \\frac{1}{x^2 + ",
+          "id": "math_deriv"
+        },
+        {
+          "wall_s": 12.787,
+          "pred_n": 192,
+          "pred_tps": 15.515,
+          "prompt_n": 44,
+          "prompt_tps": 93.328,
+          "text": "\n```sql\nSELECT\n    id,\n    name,\n    dept,\n    salary\nFROM (\n    SELECT\n        id,\n        name,\n        dept,\n        salary,\n        DENSE_RANK() OVER (\n            PARTITION BY dept\n            ORDER BY salary DESC\n        ) AS salary_rank\n    FROM employees\n) ranked\nWHERE salary_rank <= 2\nORDER BY dept, salary DESC, id;\n```\n\n**How it works:**\n\n- `PARTITION BY dept` resets the ranking for each department independently.\n- `ORDER BY salary DESC` ranks employees from highest to lowest salary within each department.\n- `DENSE_RANK()` assigns **1** to the highest salary, **2** to the next distinct salary level, etc. Unlike `RANK()`, it does **not** skip numbers after ties — so if three employees tie for the top salary, all three get rank `1`, and",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 14.155,
+          "pred_n": 192,
+          "pred_tps": 13.953,
+          "prompt_n": 41,
+          "prompt_tps": 88.983,
+          "text": "\n# GPU Global Memory Coalescing on Volta/Ampere: AoS vs. SoA\n\n## The Core Mechanism: Coalescing and Cache Lines\n\nOn NVIDIA Volta (SM 7.0) and Ampere (SM 8.0/8.6), global memory requests from a warp are coalesced at the **32-byte sector** granularity within **128-byte L2 cache lines**. When 32 threads in a warp issue loads/stores, the memory subsystem examines the addresses and merges them into as few sectors as possible. The efficiency of this merge depends entirely on **spatial locality across the warp's lanes** — i.e., whether consecutive threads touch consecutive addresses.\n\nThe key hardware facts:\n\n- **L1/L2 transaction granularity**: 32-byte sectors (4 sectors per 128-byte line).\n- **Coalescing rule**: a warp's 32 accesses are serviced by",
+          "id": "sys_coalesce"
+        },
+        {
+          "wall_s": 15.885,
+          "pred_n": 192,
+          "pred_tps": 12.406,
+          "prompt_n": 52,
+          "prompt_tps": 107.695,
+          "text": "\n明治維新（1868年）から廃藩置県（1871年）までの主要な政治・行政改革は、以下の3点にまとめられます。\n\n1. **版籍奉還（1869年）による藩主の権限剥奪**  \n   各藩主に領地（版）と人民（籍）の返還を命じ、藩主を知藩事として任命した。これにより土地・人民の支配権が朝廷（政府）に移り、藩主は政府の任命する行政官へと位置づけられたが、藩の財政・軍事力は依然として残り、中央集権化は不十分だった。\n\n2. **藩体制の解体と中央集権化の推進（1869〜1871年）**  \n   版籍奉還後、政府は藩主・藩士の身分や家禄を整理し",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 11.844,
+          "pred_n": 192,
+          "pred_tps": 16.639,
+          "prompt_n": 32,
+          "prompt_tps": 89.054,
+          "text": "\n```rust\nuse std::collections::HashMap;\n\n/// Finds the longest substring without repeating characters in O(n) time\n/// using a sliding window approach.\n///\n/// Returns the substring itself (not just its length).\npub fn longest_unique_substring(s: &str) -> String {\n    let chars: Vec<char> = s.chars().collect();\n    let mut last_seen: HashMap<char, usize> = HashMap::new();\n    let mut window_start = 0usize;\n    let mut best_start = 0usize;\n    let mut best_len = 0usize;\n\n    for (i, &c) in chars.iter().enumerate() {\n        if let Some(&prev) = last_seen.get(&c) {\n            // Move the window start past the previous occurrence of `c`.\n            if prev >= window_start {\n                window_start = prev + 1;\n            }\n        }\n        last_se",
+          "id": "code_rust_sub"
+        },
+        {
+          "wall_s": 12.192,
+          "pred_n": 192,
+          "pred_tps": 16.233,
+          "prompt_n": 43,
+          "prompt_tps": 102.269,
+          "text": "\n件名：【事前送付】来週水曜日打ち合わせ資料のご送付について\n\n〇〇株式会社\n△△様\n\nいつもお世話になっております。\n□□株式会社の□□でございます。\n\n来週水曜日に予定しております打ち合わせにつきまして、当日の議論を円滑に進められますよう、事前に資料を送付させていただきます。\n\n添付ファイルをご確認のうえ、事前にご意見やご質問がございましたら、打ち合わせ当日までにお知らせいただけますと幸いです。\n\nなお、当日の打ち合わせは下記のとおり予定しております。\n日時：〇月〇日（水）〇時〜〇時\n場所：〇〇（オンライン／対面）\n議題：〇〇について\n\nご多用のところ恐れ入りますが、ご確認のほどよ",
+          "id": "ja_keigo_mail"
+        },
+        {
+          "wall_s": 13.366,
+          "pred_n": 192,
+          "pred_tps": 14.649,
+          "prompt_n": 27,
+          "prompt_tps": 83.93,
+          "text": "\nAlright, let's go step-by-step.\n\nWe want \\( 7^{2026} \\bmod 100 \\).\n\n---\n\n**Step 1: Check if Euler's totient theorem applies**\n\nEuler's theorem says: if \\(\\gcd(a, n) = 1\\), then  \n\\[\na^{\\phi(n)} \\equiv 1 \\pmod{n}.\n\\]  \nHere \\(a = 7\\), \\(n = 100\\).  \n\\(\\gcd(7, 100) = 1\\) since 7 is prime and doesn't divide 100. So we can use it.\n\n---\n\n**Step 2: Compute \\(\\phi(100)\\)**\n\n\\(100 = 2^2 \\cdot 5^2\\).  \n\\[\n\\phi(100) = 100 \\left(1 - \\frac{1}{2}\\right)\\left(1 - \\frac{1}{5}\\right) = 100 \\cdot \\frac{",
+          "id": "math_euler_mod"
+        }
+      ]
+    },
+    "B_prefetch2_flip_dgx": {
+      "arm": "B_prefetch2_flip_dgx",
+      "extra_env": {
+        "LLAMA_KTR4_CROSS_PREFETCH": "1",
+        "LLAMA_KTR4_CROSS_PREFETCH_THREADS": "2",
+        "LLAMA_KTR4_FLIP_PROMOTE": "1"
+      },
+      "swap_boot_bytes": 0,
+      "swap_end_bytes": 0,
+      "mean_pred_tps": 15.062,
+      "total_pred_tokens": 1536,
+      "total_wall_s": 184.992,
+      "ktr4_stats": {
+        "gpu_banner": [
+          "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=1 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=0(cap=256) | margin_hard=0.45 margin_soft=0.95 exp=0.48 | cross_prefetch=1(t=2) flip_promote=1"
+        ],
+        "last_ecc": "[KTR4_ECC] steps=1490 verified=100 (6.7%) flips_repaired=31 ngram_hits=7 ngram_keys=31 avg_verify=112.4ms avg_exp=0.374 skip_rb=0",
+        "last_prof": "[KTR4_PROF] layers=4000 exps=3452 hit=3322 miss=130 (hit=96.2%) io_ms=789.1 ids_sync_ms=4596.0 pf=2109 pf_hit=937 flip_boost=1059",
+        "prof_layers": 4000,
+        "prof_exps": 3452,
+        "prof_hit": 3322,
+        "prof_miss": 130,
+        "prof_hit_pct": 96.2,
+        "io_ms": 789.1,
+        "ids_sync_ms": 4596.0,
+        "prefetched": 2109,
+        "prefetch_hits": 937,
+        "flip_boosts": 1059
+      },
+      "prompts": [
+        {
+          "wall_s": 95.053,
+          "pred_n": 192,
+          "pred_tps": 12.443,
+          "prompt_n": 48,
+          "prompt_tps": 0.602,
+          "text": "\n```cuda\n__device__ float warp_reduce_sum(float val) {\n    #pragma unroll\n    for (int offset = 16; offset > 0; offset >>= 1)\n        val += __shfl_down_sync(0xffffffff, val, offset);\n    return val;  // valid in lane 0\n}\n```\n\n**Why `0xffffffff` is required on Volta+:**\n\n- On Volta (SM70) and newer, `__shfl_down_sync` takes an explicit `mask` argument specifying which lanes participate in the shuffle. All 32 lanes must be named in the mask because the hardware executes the shuffle as a warp-wide collective operation — every lane in the mask must arrive at the same instruction.\n- If a lane is *not* in the mask but is still active at that instruction (e.g., due to divergent control flow), behavior is undefined: the",
+          "id": "code_cuda_shfl"
+        },
+        {
+          "wall_s": 13.206,
+          "pred_n": 192,
+          "pred_tps": 14.922,
+          "prompt_n": 40,
+          "prompt_tps": 101.092,
+          "text": "\nAlright, let's go step-by-step.\n\nWe have:\n\n\\[\nf(x) = \\ln(x^2 + 1) \\cdot \\arctan(x)\n\\]\n\n---\n\n### Step 1: Identify the rule\nThis is a product of two functions:\n\n- \\(u(x) = \\ln(x^2 + 1)\\)\n- \\(v(x) = \\arctan(x)\\)\n\nWe use the **product rule**:\n\n\\[\nf'(x) = u'(x) v(x) + u(x) v'(x)\n\\]\n\n---\n\n### Step 2: Differentiate \\(u(x)\\)\n\\[\nu(x) = \\ln(x^2 + 1)\n\\]\nUsing chain rule:\n\n\\[\nu'(x) = \\frac{1}{x^2 + 1} \\cdot \\frac{d}{dx}(x^2 + 1) = \\frac{1}{x^2 + 1",
+          "id": "math_deriv"
+        },
+        {
+          "wall_s": 13.164,
+          "pred_n": 192,
+          "pred_tps": 15.059,
+          "prompt_n": 44,
+          "prompt_tps": 92.48,
+          "text": "\n```sql\nSELECT\n    id,\n    name,\n    dept,\n    salary\nFROM (\n    SELECT\n        id,\n        name,\n        dept,\n        salary,\n        DENSE_RANK() OVER (\n            PARTITION BY dept\n            ORDER BY salary DESC\n        ) AS salary_rank\n    FROM employees\n) ranked\nWHERE salary_rank <= 2\nORDER BY dept, salary DESC, id;\n```\n\n**How it works:**\n\n- `PARTITION BY dept` resets the ranking for each department independently.\n- `ORDER BY salary DESC` ranks employees from highest to lowest salary within each department.\n- `DENSE_RANK()` assigns **1** to the highest salary, **2** to the next distinct salary level, etc. Employees tied at the same salary share the same rank — so if three people tie for #1, all three get rank 1, and the next salary level gets rank",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 13.513,
+          "pred_n": 192,
+          "pred_tps": 14.633,
+          "prompt_n": 41,
+          "prompt_tps": 90.155,
+          "text": "\n# GPU Global Memory Coalescing on Volta/Ampere: AoS vs. SoA\n\n## The Core Mechanism\n\nOn NVIDIA Volta (SM 7.0) and Ampere (SM 8.0/8.6), global memory requests are serviced at **32-byte sector granularity** within **128-byte cache lines** (L1/L2). When a warp (32 threads) issues a load, the memory subsystem coalesces accesses into as few sectors as possible. The key metric is **sectors per request** — ideally 4 sectors (128 B) for a fully coalesced 32-bit-per-thread load, or fewer if threads share data.\n\nThe hardware coalescer works on **per-instruction addresses across the warp**: it examines the 32 addresses generated by one load/store instruction and merges them into distinct 32-byte sectors. It does **not** merge across separate instructions or",
+          "id": "sys_coalesce"
+        },
+        {
+          "wall_s": 14.016,
+          "pred_n": 192,
+          "pred_tps": 14.094,
+          "prompt_n": 52,
+          "prompt_tps": 113.561,
+          "text": "\n明治維新期の政治・行政改革は、以下の3点に整理できます。\n\n1. **版籍奉還（1869年）**：薩摩・長州・土佐・肥前の4藩が先行して領地と人民を朝廷に返還し、藩主を知藩事に任命。藩は残るが、土地・人民の支配権が朝廷へ移り、中央集権化の第一歩となった。\n\n2. **藩体制の再編と中央集権化**：版籍奉還後も藩は存続したため、政府は藩主を東京に集め、藩政改革や藩兵の整理を進めた。同時に太政官制の整備、府県の設置、戸籍・徴税・教育などの制度整備を進め、藩を介さない行政の枠組みを拡大した。\n\n",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 11.248,
+          "pred_n": 192,
+          "pred_tps": 17.542,
+          "prompt_n": 32,
+          "prompt_tps": 90.424,
+          "text": "\n```rust\nuse std::collections::HashMap;\n\n/// Finds the longest substring without repeating characters in O(n) time\n/// using a sliding window approach.\n///\n/// Returns the substring itself (not just its length).\npub fn longest_unique_substring(s: &str) -> String {\n    let mut char_index: HashMap<char, usize> = HashMap::new();\n    let mut start = 0usize;\n    let mut best_start = 0usize;\n    let mut best_len = 0usize;\n\n    for (end, ch) in s.chars().enumerate() {\n        if let Some(&prev) = char_index.get(&ch) {\n            // Move the window start past the previous occurrence of `ch`.\n            if prev >= start {\n                start = prev + 1;\n            }\n        }\n        char_index.insert(ch, end);\n\n        let window_len = end - start + 1;\n        if",
+          "id": "code_rust_sub"
+        },
+        {
+          "wall_s": 12.141,
+          "pred_n": 192,
+          "pred_tps": 16.306,
+          "prompt_n": 43,
+          "prompt_tps": 101.873,
+          "text": "\n件名：【事前送付】来週水曜日打ち合わせ資料のご共有について\n\n〇〇株式会社\n△△様\n\nいつもお世話になっております。\n□□株式会社の□□でございます。\n\n来週水曜日に予定しております打ち合わせにつきまして、\n当日の議論をより充実したものとするため、事前に資料をお送りいたします。\n\n添付ファイルをご確認のうえ、当日までにご意見やご質問がございましたら、\nお気軽にお知らせいただけますと幸いです。\n\nなお、当日の打ち合わせは下記のとおり実施予定です。\n\n日時：〇月〇日（水）〇時〜〇時\n場所：〇〇（オンライン／対面）\n議題：〇〇について\n\nお忙しいところ恐れ入りますが、ご確認のほどよろしくお願",
+          "id": "ja_keigo_mail"
+        },
+        {
+          "wall_s": 12.651,
+          "pred_n": 192,
+          "pred_tps": 15.499,
+          "prompt_n": 27,
+          "prompt_tps": 83.917,
+          "text": "\nAlright, let's go step-by-step.\n\nWe want \\( 7^{2026} \\bmod 100 \\).\n\n---\n\n**Step 1: Check if Euler's theorem applies**\n\nEuler's totient theorem says: if \\(\\gcd(a, n) = 1\\), then  \n\\[\na^{\\phi(n)} \\equiv 1 \\pmod{n}.\n\\]\n\nHere \\(a = 7\\), \\(n = 100\\).  \n\\(\\gcd(7, 100) = 1\\) since 7 is prime and doesn't divide 100. So we can use it.\n\n---\n\n**Step 2: Compute \\(\\phi(100)\\)**\n\n\\(100 = 2^2 \\cdot 5^2\\).\n\n\\[\n\\phi(100) = 100 \\left(1 - \\frac{1}{2}\\right)\\left(1 - \\frac{1}{5}\\right) = 100 \\cdot \\frac{1}{",
+          "id": "math_euler_mod"
+        }
+      ]
+    },
+    "C_prefetch4_flip_dgx": {
+      "arm": "C_prefetch4_flip_dgx",
+      "extra_env": {
+        "LLAMA_KTR4_CROSS_PREFETCH": "1",
+        "LLAMA_KTR4_CROSS_PREFETCH_THREADS": "4",
+        "LLAMA_KTR4_FLIP_PROMOTE": "1"
+      },
+      "swap_boot_bytes": 0,
+      "swap_end_bytes": 0,
+      "mean_pred_tps": 15.085,
+      "total_pred_tokens": 1536,
+      "total_wall_s": 184.592,
+      "ktr4_stats": {
+        "gpu_banner": [
+          "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=1 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=0(cap=256) | margin_hard=0.45 margin_soft=0.95 exp=0.48 | cross_prefetch=1(t=4) flip_promote=1"
+        ],
+        "last_ecc": "[KTR4_ECC] steps=1501 verified=91 (6.1%) flips_repaired=34 ngram_hits=10 ngram_keys=34 avg_verify=115.9ms avg_exp=0.372 skip_rb=0",
+        "last_prof": "[KTR4_PROF] layers=3640 exps=3010 hit=2905 miss=105 (hit=96.5%) io_ms=1055.1 ids_sync_ms=4248.5 pf=1916 pf_hit=528 flip_boost=1243",
+        "prof_layers": 3640,
+        "prof_exps": 3010,
+        "prof_hit": 2905,
+        "prof_miss": 105,
+        "prof_hit_pct": 96.5,
+        "io_ms": 1055.1,
+        "ids_sync_ms": 4248.5,
+        "prefetched": 1916,
+        "prefetch_hits": 528,
+        "flip_boosts": 1243
+      },
+      "prompts": [
+        {
+          "wall_s": 93.516,
+          "pred_n": 192,
+          "pred_tps": 13.425,
+          "prompt_n": 48,
+          "prompt_tps": 0.605,
+          "text": "\n```cuda\n__device__ float warp_reduce_sum(float val) {\n    #pragma unroll\n    for (int offset = 16; offset > 0; offset >>= 1)\n        val += __shfl_down_sync(0xffffffff, val, offset);\n    return val;  // valid in lane 0\n}\n```\n\n**Why `0xffffffff` is required on Volta+:**\n\n- On Volta (SM 7.0) and newer, independent thread scheduling allows threads within a warp to diverge and reconverge at arbitrary points, so the hardware no longer guarantees that all 32 lanes execute a `__shfl` instruction simultaneously.\n- `__shfl_down_sync(mask, ...)` requires every lane named in `mask` to be *converged* at the shuffle instruction; otherwise behavior is undefined (and on pre-Volta it was merely implicit",
+          "id": "code_cuda_shfl"
+        },
+        {
+          "wall_s": 13.47,
+          "pred_n": 192,
+          "pred_tps": 14.649,
+          "prompt_n": 40,
+          "prompt_tps": 94.22,
+          "text": "\nAlright, let's go step-by-step.\n\nWe have:\n\n\\[\nf(x) = \\ln(x^2 + 1) \\cdot \\arctan(x)\n\\]\n\n---\n\n### Step 1: Identify the rule to use\nThis is a product of two functions:\n\n- \\( u(x) = \\ln(x^2 + 1) \\)\n- \\( v(x) = \\arctan(x) \\)\n\nWe use the **product rule**:\n\n\\[\nf'(x) = u'(x) v(x) + u(x) v'(x)\n\\]\n\n---\n\n### Step 2: Differentiate \\(u(x)\\)\n\\[\nu(x) = \\ln(x^2 + 1)\n\\]\nUsing chain rule:\n\n\\[\nu'(x) = \\frac{1}{x^2 + 1} \\cdot 2x = \\frac{2x}{x^2 + 1}\n\\]\n\n---\n\n### Step",
+          "id": "math_deriv"
+        },
+        {
+          "wall_s": 12.419,
+          "pred_n": 192,
+          "pred_tps": 16.004,
+          "prompt_n": 44,
+          "prompt_tps": 91.743,
+          "text": "\n```sql\nSELECT\n    id,\n    name,\n    dept,\n    salary\nFROM (\n    SELECT\n        id,\n        name,\n        dept,\n        salary,\n        DENSE_RANK() OVER (\n            PARTITION BY dept\n            ORDER BY salary DESC\n        ) AS salary_rank\n    FROM employees\n) ranked\nWHERE salary_rank <= 2\nORDER BY dept, salary DESC, id;\n```\n\n**How it works:**\n\n- `PARTITION BY dept` resets the ranking for each department independently.\n- `ORDER BY salary DESC` ranks employees from highest to lowest salary within each department.\n- `DENSE_RANK()` assigns the same rank to employees with equal salaries (e.g., two employees tied for 1st both get rank 1, and the next employee gets rank 2 — no gaps). This means ties at the cutoff are included cleanly: if three employees tie for ",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 14.005,
+          "pred_n": 192,
+          "pred_tps": 14.452,
+          "prompt_n": 41,
+          "prompt_tps": 52.325,
+          "text": "\n# GPU Global Memory Coalescing on Volta/Ampere: AoS vs. SoA\n\n## The Core Mechanism: Coalescing and Cache Lines\n\nOn NVIDIA Volta (SM 7.0) and Ampere (SM 8.0/8.6), global memory requests from a warp are coalesced at the **32-byte sector** granularity within **128-byte L2 cache lines**. When 32 threads in a warp issue loads/stores, the memory subsystem examines the addresses and merges them into as few sectors as possible. The efficiency of this merge depends entirely on **spatial locality across the warp's lane-indexed addresses**.\n\nThe key question is: *do the 32 lanes touch contiguous, densely packed bytes, or do they touch strided, sparsely populated bytes?*\n\n## Why AoS Hurts L2 Line Utilization\n\nConsider an AoS layout:\n\n```c\nstruct Vertex { float",
+          "id": "sys_coalesce"
+        },
+        {
+          "wall_s": 14.444,
+          "pred_n": 192,
+          "pred_tps": 13.684,
+          "prompt_n": 52,
+          "prompt_tps": 108.295,
+          "text": "\n明治維新期の政治・行政改革は、以下の3点に整理できます。\n\n1. **版籍奉還（1869年）による藩主の権限縮小**  \n   藩主が土地（版）と人民（籍）の支配権を朝廷に返還し、藩主は知藩事として任命される形に改められました。これにより藩は残りつつも、支配の正統性が朝廷に一元化され、中央集権化への第一歩となりました。\n\n2. **藩体制の解体と廃藩置県（1871年）**  \n   版籍奉還後も藩が行政単位として残っていたため、政府は藩を廃止して県を置き、知藩事を免じて府県知事を中央政府が任命する体制へ移行しました。これにより地方支配が中央政府直轄の府",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 11.176,
+          "pred_n": 192,
+          "pred_tps": 17.662,
+          "prompt_n": 32,
+          "prompt_tps": 89.568,
+          "text": "\n```rust\nuse std::collections::HashMap;\n\n/// Finds the longest substring without repeating characters in O(n) time\n/// using a sliding window approach.\n///\n/// Returns the substring itself (not just its length).\npub fn longest_unique_substring(s: &str) -> String {\n    let mut char_index: HashMap<char, usize> = HashMap::new();\n    let mut start = 0usize;\n    let mut best_start = 0usize;\n    let mut best_len = 0usize;\n\n    for (end, ch) in s.chars().enumerate() {\n        if let Some(&prev) = char_index.get(&ch) {\n            // Move the window start past the previous occurrence of `ch`.\n            if prev >= start {\n                start = prev + 1;\n            }\n        }\n        char_index.insert(ch, end);\n\n        let current_len = end - start + 1;\n        if",
+          "id": "code_rust_sub"
+        },
+        {
+          "wall_s": 12.785,
+          "pred_n": 192,
+          "pred_tps": 15.473,
+          "prompt_n": 43,
+          "prompt_tps": 98.786,
+          "text": "\n件名：【事前送付】来週水曜日打ち合わせ資料のご送付について\n\n〇〇株式会社\n△△様\n\nいつもお世話になっております。\n□□株式会社の◇◇でございます。\n\n来週水曜日に予定しております打ち合わせにつきまして、\n事前に資料を送付させていただきたく、本メールに添付しております。\n\nご多用のところ恐れ入りますが、\n当日の打ち合わせ前にご一読いただけますと幸いです。\n\nなお、資料の内容についてご不明な点やご意見がございましたら、\n事前にご連絡いただけますと助かります。\n\n当日はどうぞよろしくお願い申し上げます。\n\n――――――――――――――――――――――――――――\n□□株式会社\n◇◇（部署名）\n〒〇〇〇-〇〇〇",
+          "id": "ja_keigo_mail"
+        },
+        {
+          "wall_s": 12.777,
+          "pred_n": 192,
+          "pred_tps": 15.333,
+          "prompt_n": 27,
+          "prompt_tps": 85.478,
+          "text": "\nAlright, let's go step-by-step.\n\nWe want \\( 7^{2026} \\bmod 100 \\).\n\n---\n\n**Step 1: Check if Euler's theorem applies**\n\nEuler's theorem says: if \\(\\gcd(a, n) = 1\\), then  \n\\[\na^{\\phi(n)} \\equiv 1 \\pmod{n}\n\\]\nwhere \\(\\phi(n)\\) is Euler's totient function.\n\nHere \\(a = 7\\), \\(n = 100\\).  \n\\(\\gcd(7, 100) = 1\\) since 7 is prime and doesn't divide 100. So we can use it.\n\n---\n\n**Step 2: Compute \\(\\phi(100)\\)**\n\n\\(100 = 2^2 \\cdot 5^2\\).\n\n\\[\n\\phi(100) = 100 \\left(1 - \\frac{1}{2}\\right)\\left(1 - \\frac{1}{5}\\right",
+          "id": "math_euler_mod"
+        }
+      ]
+    }
+  },
+  "exact_text_agreement_vs_A": {
+    "A_baseline_dgx": "8/8",
+    "B_prefetch2_flip_dgx": "0/8",
+    "C_prefetch4_flip_dgx": "0/8"
+  }
+}

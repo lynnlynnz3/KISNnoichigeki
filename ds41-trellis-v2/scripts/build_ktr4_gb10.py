@@ -245,7 +245,12 @@ def patch_unit_gpu_ktr4(src: str) -> str:
         '#include "kisn_ktr4_ecc.h"\n'
         '#include "kimi_v7_rdma_client.h"\n'
         '#include <chrono>\n'
-        '#include <memory>\n',
+        '#include <condition_variable>\n'
+        '#include <deque>\n'
+        '#include <memory>\n'
+        '#include <mutex>\n'
+        '#include <thread>\n'
+        '#include <unordered_set>\n',
         "unit-gpu include kisn_ktr4_ecc.h and rdma client",
     )
 
@@ -269,12 +274,32 @@ def patch_unit_gpu_ktr4(src: str) -> str:
         "unit-gpu launch_layer_moe null-safe h_slot_of",
     )
 
-    # 2. Track per-layer ExactExpertPool residency counts on eviction
+    # 2. Track per-layer ExactExpertPool residency counts on eviction + multi-chance sticky CLOCK
     src = replace_once(
         src,
         "    int32_t try_allocate_or_evict(int32_t new_key, int32_t* slot_of_table, int n_experts, bool& did_evict) {",
         "    int32_t try_allocate_or_evict(int32_t new_key, int32_t* slot_of_table, int n_experts, bool& did_evict, std::atomic<int32_t>* layer_counts = nullptr) {",
         "unit-gpu try_allocate_or_evict signature",
+    )
+    src = replace_once(
+        src,
+        "        for (int pass = 0; pass < 4 * n_slots; ++pass) {\n"
+        "            int32_t sl = clock_hand;\n"
+        "            clock_hand = (clock_hand + 1) % n_slots;\n"
+        "            if (pinned[sl]) continue;\n"
+        "            if (ref_bit[sl] != 0) {\n"
+        "                ref_bit[sl] = 0;\n"
+        "                continue;\n"
+        "            }",
+        "        for (int pass = 0; pass < 16 * n_slots; ++pass) {\n"
+        "            int32_t sl = clock_hand;\n"
+        "            clock_hand = (clock_hand + 1) % n_slots;\n"
+        "            if (pinned[sl]) continue;\n"
+        "            if (ref_bit[sl] != 0) {\n"
+        "                --ref_bit[sl];\n"
+        "                continue;\n"
+        "            }",
+        "unit-gpu try_allocate_or_evict sticky CLOCK",
     )
     src = replace_once(
         src,
@@ -299,6 +324,13 @@ def patch_unit_gpu_ktr4(src: str) -> str:
         "    std::atomic<uint64_t> stat_ktr4_verify_exps_miss{0};\n"
         "    std::atomic<uint64_t> stat_ktr4_io_us{0};\n"
         "    std::atomic<uint64_t> stat_ktr4_ids_sync_us{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_prefetched{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_prefetch_hits{0};\n"
+        "    std::atomic<uint64_t> stat_ktr4_flip_boosts{0};\n"
+        "    std::atomic<int32_t>  ktr4_verify_cur_layer{0};\n"
+        "    std::mutex exact_pool_mu;\n"
+        "    std::condition_variable exact_in_flight_cv;\n"
+        "    std::unordered_set<int32_t> exact_in_flight;\n"
         "    std::atomic<int32_t>  exact_layer_count[kMaxLayersSupported]{};\n"
         "    int32_t* m_sorted_pairs_bank[kResidualBankCount] = {nullptr, nullptr};\n"
         "    int32_t* m_t1_desc_bank[kResidualBankCount] = {nullptr, nullptr};  // [pair_p, src_slot] * kMaxTopK\n"
@@ -480,6 +512,7 @@ def patch_unit_gpu_ktr4(src: str) -> str:
         "        s.res_bank_in_use[bank] = false;\n"
         "    }\n"
         "    if (!s.res_bank_pinned[bank].empty()) {\n"
+        "        std::lock_guard<std::mutex> plk(s.exact_pool_mu);\n"
         "        for (int32_t sl : s.res_bank_pinned[bank]) {\n"
         "            if (sl >= 0 && sl < s.exact_pool.n_slots && s.exact_pool.pinned[sl] > 0) {\n"
         "                --s.exact_pool.pinned[sl];\n"
@@ -507,13 +540,16 @@ def patch_unit_gpu_ktr4(src: str) -> str:
         "            std::memcpy(s.m_sorted_pairs_bank[bank], h_sorted_pairs, static_cast<size_t>(n_sorted_pairs) * sizeof(int32_t));\n"
         "        }\n"
         "        // このチャンクが参照する ExactExpertPool スロットをバンク解放イベント完了までピン留めする\n"
-        "        int32_t last_sl = -1;\n"
-        "        for (size_t k = 0; k < chunk_u; ++k) {\n"
-        "            const int32_t sl = units[emitted + k].src_slot;\n"
-        "            if (sl >= 0 && sl != last_sl && sl < s.exact_pool.n_slots) {\n"
-        "                ++s.exact_pool.pinned[sl];\n"
-        "                s.res_bank_pinned[bank].push_back(sl);\n"
-        "                last_sl = sl;\n"
+        "        {\n"
+        "            std::lock_guard<std::mutex> plk(s.exact_pool_mu);\n"
+        "            int32_t last_sl = -1;\n"
+        "            for (size_t k = 0; k < chunk_u; ++k) {\n"
+        "                const int32_t sl = units[emitted + k].src_slot;\n"
+        "                if (sl >= 0 && sl != last_sl && sl < s.exact_pool.n_slots) {\n"
+        "                    ++s.exact_pool.pinned[sl];\n"
+        "                    s.res_bank_pinned[bank].push_back(sl);\n"
+        "                    last_sl = sl;\n"
+        "                }\n"
         "            }\n"
         "        }\n"
         "        if (needs_nvme_read) {\n"
@@ -618,13 +654,16 @@ def patch_unit_gpu_ktr4(src: str) -> str:
         "    s.next_res_bank ^= 1;\n"
         "    wait_res_bank_ready(s, bank);\n"
         "    const int n_exps = static_cast<int>(pair_slot_list.size());\n"
-        "    for (int i = 0; i < n_exps; ++i) {\n"
-        "        s.m_t1_desc_bank[bank][i * 2 + 0] = pair_slot_list[static_cast<size_t>(i)].first;\n"
-        "        const int32_t sl = pair_slot_list[static_cast<size_t>(i)].second;\n"
-        "        s.m_t1_desc_bank[bank][i * 2 + 1] = sl;\n"
-        "        if (sl >= 0 && sl < s.exact_pool.n_slots) {\n"
-        "            ++s.exact_pool.pinned[sl];\n"
-        "            s.res_bank_pinned[bank].push_back(sl);\n"
+        "    {\n"
+        "        std::lock_guard<std::mutex> plk(s.exact_pool_mu);\n"
+        "        for (int i = 0; i < n_exps; ++i) {\n"
+        "            s.m_t1_desc_bank[bank][i * 2 + 0] = pair_slot_list[static_cast<size_t>(i)].first;\n"
+        "            const int32_t sl = pair_slot_list[static_cast<size_t>(i)].second;\n"
+        "            s.m_t1_desc_bank[bank][i * 2 + 1] = sl;\n"
+        "            if (sl >= 0 && sl < s.exact_pool.n_slots) {\n"
+        "                ++s.exact_pool.pinned[sl];\n"
+        "                s.res_bank_pinned[bank].push_back(sl);\n"
+        "            }\n"
         "        }\n"
         "    }\n"
         "    const int cta_threads = s.n_embd / kMxfp4BlockElems;\n"
@@ -668,7 +707,17 @@ struct StepSlot {
 };
 
 struct StepAccum {
+    static constexpr int kTraceMaxLayers = 128;
+    static constexpr int kTraceMaxTopK   = 16;
     StepSlot slots[kisn_ktr4::kMaxSpecBatchTokens];
+    // Pass-1 低ビット被曝トレース (0 = 空, それ以外は e_id + 1)。CPU 同期 0 回で全層記録する。
+    int32_t pass1_lowbit_plus1[kTraceMaxLayers * kTraceMaxTopK];
+};
+
+struct PrefetchJob {
+    int32_t il;
+    int32_t exp_id;
+    uint64_t gen;
 };
 
 struct GpuState {
@@ -677,14 +726,53 @@ struct GpuState {
     std::atomic<float> dyn_exact_max_bits{kisn_ktr4::kDefaultExactMaxBits};
     std::atomic<float> dyn_min_router_share{kisn_ktr4::kDefaultMinRouterShare};
     std::atomic<int>   dyn_exact_mode_full{1};
+    bool cross_prefetch_enabled = false;
+    int  cross_prefetch_threads = 2;
+    bool flip_promote_enabled   = false;
     std::once_flag accum_once;
     StepAccum* h_accum = nullptr;
     StepAccum* d_accum = nullptr;
     std::atomic<int> need_reset{0};
+    std::atomic<int> has_pass1_trace{0};
     std::atomic<int> exact_verify{0};
     std::atomic<int> tracked_tokens{1};
     std::once_flag exact_init_once;
     std::atomic<bool> exact_ready{false};
+
+    // Pass-1 ガイド型・層間非同期 HARQ プリフェッチ (LLAMA_KTR4_CROSS_PREFETCH=1)
+    std::once_flag pf_workers_once;
+    std::mutex pf_mu;
+    std::condition_variable pf_cv;
+    std::deque<PrefetchJob> pf_queue;
+    std::atomic<uint64_t> pf_gen{0};
+    std::atomic<bool> pf_stop{false};
+    std::vector<std::thread> pf_workers;
+
+    // オプトイン: HARQ フリップ・KL改善・時間コスト・無作為監査テレメトリ
+    //   (LLAMA_KTR4_DUMP_FLIP_STATS=/path/to/flips.txt)
+    struct EscalatedExp {
+        int32_t il;
+        int32_t exp_id;
+        float   rel_w;
+    };
+    std::string flip_dump_path;
+    std::mutex flip_mu;
+    std::vector<EscalatedExp> pending_verify_exps;
+    std::vector<double> verify_exp_weight;
+    std::vector<uint64_t> verify_exp_count;
+    std::vector<double> flip_exp_weight;
+    std::vector<uint64_t> flip_exp_count;
+    std::vector<double> kl_gain_weight;
+    std::vector<double> verify_ms_weight;
+    std::vector<uint64_t> audit_exp_count;
+    std::vector<uint64_t> audit_flip_count;
+    std::vector<double> audit_kl_weight;
+    int32_t flip_n_layers = 0;
+    int32_t flip_n_experts = 0;
+    uint64_t flip_verified_steps = 0u;
+    uint64_t flip_flipped_steps = 0u;
+    uint64_t audit_steps = 0u;
+    uint64_t audit_flipped_steps = 0u;
 };
 
 inline GpuState& gstate() {
@@ -699,10 +787,25 @@ inline const kisn_ktr4::Ktr4EccConfig& config() {
         gs.dyn_exact_max_bits.store(gs.cfg.exact_max_bits, std::memory_order_relaxed);
         gs.dyn_min_router_share.store(gs.cfg.min_router_share, std::memory_order_relaxed);
         gs.dyn_exact_mode_full.store(gs.cfg.exact_mode_full ? 1 : 0, std::memory_order_relaxed);
+        if (const char* env_fd = std::getenv("LLAMA_KTR4_DUMP_FLIP_STATS")) {
+            if (env_fd[0] != '\0') {
+                gs.flip_dump_path = env_fd;
+            }
+        }
+        if (const char* env_cp = std::getenv("LLAMA_KTR4_CROSS_PREFETCH")) {
+            gs.cross_prefetch_enabled = (std::atoi(env_cp) != 0);
+        }
+        if (const char* env_cpt = std::getenv("LLAMA_KTR4_CROSS_PREFETCH_THREADS")) {
+            const int nt = std::atoi(env_cpt);
+            if (nt >= 1 && nt <= 8) gs.cross_prefetch_threads = nt;
+        }
+        if (const char* env_fp = std::getenv("LLAMA_KTR4_FLIP_PROMOTE")) {
+            gs.flip_promote_enabled = (std::atoi(env_fp) != 0);
+        }
         if (gs.cfg.enabled) {
             std::fprintf(
                 stderr,
-                "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=%s | overlay_hot_use=%d | exact_max_bits=%.2f | min_w_share=%.2f | exact_prefill=%d(cap=%u) | margin_hard=%.2f margin_soft=%.2f exp=%.2f\n",
+                "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=%s | overlay_hot_use=%d | exact_max_bits=%.2f | min_w_share=%.2f | exact_prefill=%d(cap=%u) | margin_hard=%.2f margin_soft=%.2f exp=%.2f | cross_prefetch=%d(t=%d) flip_promote=%d\n",
                 gs.cfg.exact_mode_full ? "full" : "lowbit",
                 gs.cfg.overlay_hot_use ? 1 : 0,
                 gs.cfg.exact_max_bits,
@@ -711,7 +814,10 @@ inline const kisn_ktr4::Ktr4EccConfig& config() {
                 gs.cfg.exact_prefill_cap,
                 gs.cfg.margin_hard,
                 gs.cfg.margin_soft,
-                gs.cfg.exposure_thresh);
+                gs.cfg.exposure_thresh,
+                gs.cross_prefetch_enabled ? 1 : 0,
+                gs.cross_prefetch_threads,
+                gs.flip_promote_enabled ? 1 : 0);
         }
     });
     return gs.cfg;
@@ -814,16 +920,165 @@ inline void ensure_exact_engine_ready() {
     });
 }
 
-// 1 ブロック・極小 (< 0.5 us) のルータ重み付き静的被曝累積カーネル (CPU 同期 0 回・スケール不変)
+// スレッドセーフな O_DIRECT 対応 pread ヘルパー（共有 io_uring と競合させず裏スレッドで NVMe 読込）
+static bool pread_exact_expert_unlocked(int fd, uint8_t* dst, off_t file_off, size_t total_bytes) {
+    if (fd < 0 || dst == nullptr || total_bytes == 0u) return false;
+    size_t done = 0u;
+    const size_t chunk_max = 4u * 1024u * 1024u;
+    while (done < total_bytes) {
+        const size_t req = std::min(chunk_max, total_bytes - done);
+        const ssize_t n = ::pread(fd, dst + done, req, file_off + static_cast<off_t>(done));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (n == 0) return false;
+        done += static_cast<size_t>(n);
+    }
+    return true;
+}
+
+inline void ensure_prefetch_workers_started() {
+    auto& gs = gstate();
+    std::call_once(gs.pf_workers_once, [&]() {
+        const int n_thr = std::max(1, std::min(8, gs.cross_prefetch_threads));
+        gs.pf_workers.reserve(static_cast<size_t>(n_thr));
+        for (int t = 0; t < n_thr; ++t) {
+            gs.pf_workers.emplace_back([&gs]() {
+                while (true) {
+                    PrefetchJob job{};
+                    {
+                        std::unique_lock<std::mutex> lk(gs.pf_mu);
+                        gs.pf_cv.wait(lk, [&]() {
+                            return gs.pf_stop.load(std::memory_order_acquire) || !gs.pf_queue.empty();
+                        });
+                        if (gs.pf_stop.load(std::memory_order_acquire)) return;
+                        job = gs.pf_queue.front();
+                        gs.pf_queue.pop_front();
+                    }
+                    // 古い検証ステップや既にメインスレッドが通過済みの層は即スキップして先読みを維持
+                    if (job.gen != gs.pf_gen.load(std::memory_order_acquire)) continue;
+                    auto& s = kisn_v6::engine_state();
+                    if (!s.initialized || !s.pack_opened || s.exact_use_rdma || s.exact_pool.n_slots <= 0) continue;
+                    if (job.il < s.ktr4_verify_cur_layer.load(std::memory_order_relaxed)) continue;
+                    if (job.il < 0 || job.il >= s.n_layers_span || !s.layers[job.il].valid) continue;
+                    if (job.exp_id < 0 || job.exp_id >= s.n_experts) continue;
+                    const int fd = s.pack_fd[job.il];
+                    if (fd < 0) continue;
+
+                    const int32_t key = (job.il << 12) | job.exp_id;
+                    int32_t sl = -1;
+                    {
+                        std::lock_guard<std::mutex> plk(s.exact_pool_mu);
+                        int32_t* exact_layer_slots =
+                            s.h_exact_slot_of.data() + static_cast<size_t>(job.il) * static_cast<size_t>(s.n_experts);
+                        if (exact_layer_slots[job.exp_id] >= 0) continue;
+                        if (s.exact_in_flight.count(key) != 0u) continue;
+                        bool ev = false;
+                        sl = s.exact_pool.try_allocate_or_evict(
+                            key, s.h_exact_slot_of.data(), s.n_experts, ev, s.exact_layer_count);
+                        if (sl < 0) continue;
+                        ++s.exact_pool.pinned[sl];
+                        s.exact_in_flight.insert(key);
+                        if (ev) s.stat_exact_evictions.fetch_add(1, std::memory_order_relaxed);
+                    }
+
+                    uint8_t* exp_dst = s.exact_pool.base + static_cast<size_t>(sl) * s.exact_pool.slot_bytes;
+                    const off_t exp_file_off = static_cast<off_t>(job.exp_id) * s.n_ff * kisn_v6::kMxfp4RecordBytes;
+                    const size_t exp_bytes = static_cast<size_t>(s.n_ff) * kisn_v6::kMxfp4RecordBytes;
+                    const bool ok = pread_exact_expert_unlocked(fd, exp_dst, exp_file_off, exp_bytes);
+
+                    {
+                        std::lock_guard<std::mutex> plk(s.exact_pool_mu);
+                        int32_t* exact_layer_slots =
+                            s.h_exact_slot_of.data() + static_cast<size_t>(job.il) * static_cast<size_t>(s.n_experts);
+                        if (ok) {
+                            if (exact_layer_slots[job.exp_id] < 0) {
+                                s.exact_layer_count[job.il].fetch_add(1, std::memory_order_relaxed);
+                            }
+                            exact_layer_slots[job.exp_id] = sl;
+                            s.stat_ktr4_prefetched.fetch_add(1, std::memory_order_relaxed);
+                        } else {
+                            s.exact_pool.owner_key[sl] = -1;
+                            s.exact_pool.ref_bit[sl] = 0;
+                        }
+                        if (s.exact_pool.pinned[sl] > 0) --s.exact_pool.pinned[sl];
+                        s.exact_in_flight.erase(key);
+                    }
+                    s.exact_in_flight_cv.notify_all();
+                }
+            });
+            gs.pf_workers.back().detach();
+        }
+    });
+}
+
+inline void enqueue_pass1_cross_prefetch() {
+    auto& gs = gstate();
+    if (!gs.cross_prefetch_enabled || gs.h_accum == nullptr) return;
+    if (gs.has_pass1_trace.exchange(0, std::memory_order_acq_rel) == 0) return;
+    ensure_exact_engine_ready();
+    auto& s = kisn_v6::engine_state();
+    if (!s.initialized || !s.pack_opened || s.exact_use_rdma || s.exact_pool.n_slots <= 0) return;
+    ensure_prefetch_workers_started();
+
+    const float max_bits = gs.dyn_exact_max_bits.load(std::memory_order_relaxed);
+    const int n_span = std::min(s.n_layers_span, StepAccum::kTraceMaxLayers);
+    const size_t max_jobs = static_cast<size_t>(std::max(8, std::min(256, s.exact_pool.n_slots / 2)));
+    const uint64_t gen = gs.pf_gen.fetch_add(1, std::memory_order_acq_rel) + 1ULL;
+    s.ktr4_verify_cur_layer.store(0, std::memory_order_relaxed);
+
+    std::vector<PrefetchJob> jobs;
+    jobs.reserve(64);
+    {
+        std::lock_guard<std::mutex> plk(s.exact_pool_mu);
+        for (int il = 0; il < n_span && jobs.size() < max_jobs; ++il) {
+            if (!s.layers[il].valid || s.pack_fd[il] < 0) continue;
+            const float* avg_bits = kisn_trellis_rt::get_layer_ktr4_avg_bits_host(il);
+            if (avg_bits == nullptr) continue;
+            const int32_t* exact_layer_slots =
+                s.h_exact_slot_of.data() + static_cast<size_t>(il) * static_cast<size_t>(s.n_experts);
+            const int32_t* row = gs.h_accum->pass1_lowbit_plus1 + il * StepAccum::kTraceMaxTopK;
+            for (int j = 0; j < StepAccum::kTraceMaxTopK && jobs.size() < max_jobs; ++j) {
+                const int32_t raw = row[j];
+                if (raw <= 0) continue;
+                const int32_t e = raw - 1;
+                if (e < 0 || e >= s.n_experts) continue;
+                if (avg_bits[e] >= max_bits) continue;
+                if (exact_layer_slots[e] >= 0) continue;
+                const int32_t key = (il << 12) | e;
+                if (s.exact_in_flight.count(key) != 0u) continue;
+                bool dup = false;
+                for (size_t k = jobs.size(); k > 0 && jobs[k - 1].il == il; --k) {
+                    if (jobs[k - 1].exp_id == e) { dup = true; break; }
+                }
+                if (!dup) {
+                    jobs.push_back(PrefetchJob{il, e, gen});
+                }
+            }
+        }
+    }
+    if (jobs.empty()) return;
+    {
+        std::lock_guard<std::mutex> lk(gs.pf_mu);
+        gs.pf_queue.clear();
+        for (const auto& jb : jobs) gs.pf_queue.push_back(jb);
+    }
+    gs.pf_cv.notify_all();
+}
+
+// 1 ブロック・極小 (< 0.5 us) のルータ重み付き静的被曝累積カーネル (CPU 同期 0 回・スケール不変 + Pass-1 低ビット軌跡記録)
 __global__ void kernel_ktr4_accum_exposure(
     const int32_t* __restrict__ d_ids,
     const float* __restrict__ d_weights,
     const float* __restrict__ d_layer_sigma,
+    int il,
     int n_experts,
     int n_tokens,
     int top_k,
     int tracked_tokens,
     int tok_start,
+    float min_router_share,
     uint64_t upgraded_mask_tok0,
     StepAccum* __restrict__ accum) {
     const int j = threadIdx.x;
@@ -836,9 +1091,11 @@ __global__ void kernel_ktr4_accum_exposure(
     float sig = 0.0f;
     int is_low = 0;
     int is_ov = 0;
+    int32_t e_rec = -1;
     if (active) {
         w = (d_weights != nullptr) ? fabsf(d_weights[tok * top_k + j]) : 1.0f;
         const int32_t e = d_ids[tok * top_k + j];
+        e_rec = e;
         if (ti == 0 && j < 64 && (((upgraded_mask_tok0 >> j) & 1ULL) != 0ULL)) {
             sig = kisn_ktr4::kSigmaExact4b;
             is_ov = 1;
@@ -857,7 +1114,13 @@ __global__ void kernel_ktr4_accum_exposure(
     const float weighted_sig = rel_w * static_cast<float>(top_k) * sig;
     atomicAdd(&accum->slots[ti].sum_sigma, weighted_sig);
     atomicAdd(&accum->slots[ti].n_calls, 1);
-    if (is_low) atomicAdd(&accum->slots[ti].n_lowbit, 1);
+    if (is_low) {
+        atomicAdd(&accum->slots[ti].n_lowbit, 1);
+        if (ti == 0 && il >= 0 && il < StepAccum::kTraceMaxLayers && j < StepAccum::kTraceMaxTopK &&
+            e_rec >= 0 && rel_w >= min_router_share) {
+            accum->pass1_lowbit_plus1[il * StepAccum::kTraceMaxTopK + j] = e_rec + 1;
+        }
+    }
     if (is_ov) atomicAdd(&accum->slots[ti].n_overlay_hits, 1);
 }
 
@@ -937,6 +1200,7 @@ static uint64_t launch_layer_moe_selective(
         }
         V6_CUDA_CHECK(cudaStreamSynchronize(st));
         if (!only_if_cached) {
+            s.ktr4_verify_cur_layer.store(il, std::memory_order_relaxed);
             const uint64_t sync_us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - t_sync0).count());
             s.stat_ktr4_ids_sync_us.fetch_add(sync_us, std::memory_order_relaxed);
@@ -962,26 +1226,30 @@ static uint64_t launch_layer_moe_selective(
         sel_pairs_by_e.reserve(static_cast<size_t>(n_pairs));
         int sel_pair_count = 0;
 
-        for (int p = 0; p < n_pairs; ++p) {
-            const int e = h_ids[p];
-            if (e < 0 || e >= s.n_experts) continue;
-            if (h_avg_bits[e] >= max_bits) continue;
-            const bool is_cached = (use_exact_cache && exact_layer_slots[e] >= 0);
-            if (only_if_cached && !is_cached) continue;
-            if (have_w && !is_cached && h_rel_w[p] < min_router_share) continue;
-            int found = -1;
-            for (size_t i = 0; i < sel_exps.size(); ++i) {
-                if (sel_exps[i] == e) { found = static_cast<int>(i); break; }
-            }
-            if (found < 0) {
-                found = static_cast<int>(sel_exps.size());
-                sel_exps.push_back(e);
-                sel_pairs_by_e.emplace_back();
-            }
-            sel_pairs_by_e[static_cast<size_t>(found)].push_back(p);
-            ++sel_pair_count;
-            if (t0 == 0 && p < top_k && p < 64) {
-                upgraded_mask_tok0 |= (1ULL << p);
+        {
+            std::unique_lock<std::mutex> plk(s.exact_pool_mu, std::defer_lock);
+            if (use_exact_cache) plk.lock();
+            for (int p = 0; p < n_pairs; ++p) {
+                const int e = h_ids[p];
+                if (e < 0 || e >= s.n_experts) continue;
+                if (h_avg_bits[e] >= max_bits) continue;
+                const bool is_cached = (use_exact_cache && exact_layer_slots[e] >= 0);
+                if (only_if_cached && !is_cached) continue;
+                if (have_w && !is_cached && h_rel_w[p] < min_router_share) continue;
+                int found = -1;
+                for (size_t i = 0; i < sel_exps.size(); ++i) {
+                    if (sel_exps[i] == e) { found = static_cast<int>(i); break; }
+                }
+                if (found < 0) {
+                    found = static_cast<int>(sel_exps.size());
+                    sel_exps.push_back(e);
+                    sel_pairs_by_e.emplace_back();
+                }
+                sel_pairs_by_e[static_cast<size_t>(found)].push_back(p);
+                ++sel_pair_count;
+                if (t0 == 0 && p < top_k && p < 64) {
+                    upgraded_mask_tok0 |= (1ULL << p);
+                }
             }
         }
 
@@ -1029,6 +1297,20 @@ static uint64_t launch_layer_moe_selective(
 
         if (!only_if_cached) {
             s.stat_ktr4_verify_exps_total.fetch_add(static_cast<uint64_t>(sel_exps.size()), std::memory_order_relaxed);
+            auto& gs_flip = kisn_ktr4_gpu::gstate();
+            if (tc == 1 && (!gs_flip.flip_dump_path.empty() || gs_flip.flip_promote_enabled)) {
+                std::lock_guard<std::mutex> flk(gs_flip.flip_mu);
+                if (il + 1 > gs_flip.flip_n_layers) gs_flip.flip_n_layers = il + 1;
+                if (s.n_experts > gs_flip.flip_n_experts) gs_flip.flip_n_experts = s.n_experts;
+                for (size_t i = 0; i < sel_exps.size(); ++i) {
+                    const int32_t e_id = sel_exps[i];
+                    float rw = 1.0f / static_cast<float>(std::max(1, top_k));
+                    if (have_w && !sel_pairs_by_e[i].empty()) {
+                        rw = h_rel_w[sel_pairs_by_e[i][0]];
+                    }
+                    gs_flip.pending_verify_exps.push_back(kisn_ktr4_gpu::GpuState::EscalatedExp{il, e_id, rw});
+                }
+            }
         }
 
         // T=1 高速パス判定 (全選択エキスパートが 1 ペアかつ <= kMaxTopK なら 72x atomicAdd 削減カーネルを使用!)
@@ -1046,23 +1328,29 @@ static uint64_t launch_layer_moe_selective(
         std::vector<kisn_v6::ResidualUnitDesc> stream_units;
         layer_temp_pinned.reserve(sel_exps.size());
 
+        std::vector<uint8_t> sel_dispatched(sel_exps.size(), 0u);
+
         // 1) ヒット済みエキスパートを参照カウントピン留めして即座に GPU 投入 (KTR3 に続けて非同期実行!)
         if (use_exact_cache) {
-            for (size_t i = 0; i < sel_exps.size(); ++i) {
-                const int e = sel_exps[i];
-                const int32_t sl = exact_layer_slots[e];
-                if (sl >= 0) {
-                    ++s.exact_pool.pinned[sl];
-                    s.exact_pool.ref_bit[sl] = 1;
-                    layer_temp_pinned.push_back(sl);
-                    s.stat_exact_hits.fetch_add(1, std::memory_order_relaxed);
-                    if (!only_if_cached) s.stat_ktr4_verify_exps_hit.fetch_add(1, std::memory_order_relaxed);
-                    if (only_if_cached) s.stat_ktr4_hot_upgrades.fetch_add(1, std::memory_order_relaxed);
-                    if (use_t1_fast) {
-                        hit_t1_pairs.push_back({h_sorted_pairs[exp_start[i]], sl});
-                    } else {
-                        for (int u = 0; u < m_corr; ++u) {
-                            hit_units.push_back({e, u, exp_start[i], exp_count[i], sl});
+            {
+                std::lock_guard<std::mutex> plk(s.exact_pool_mu);
+                for (size_t i = 0; i < sel_exps.size(); ++i) {
+                    const int e = sel_exps[i];
+                    const int32_t sl = exact_layer_slots[e];
+                    if (sl >= 0) {
+                        sel_dispatched[i] = 1u;
+                        ++s.exact_pool.pinned[sl];
+                        if (s.exact_pool.ref_bit[sl] < 1u) s.exact_pool.ref_bit[sl] = 1u;
+                        layer_temp_pinned.push_back(sl);
+                        s.stat_exact_hits.fetch_add(1, std::memory_order_relaxed);
+                        if (!only_if_cached) s.stat_ktr4_verify_exps_hit.fetch_add(1, std::memory_order_relaxed);
+                        if (only_if_cached) s.stat_ktr4_hot_upgrades.fetch_add(1, std::memory_order_relaxed);
+                        if (use_t1_fast) {
+                            hit_t1_pairs.push_back({h_sorted_pairs[exp_start[i]], sl});
+                        } else {
+                            for (int u = 0; u < m_corr; ++u) {
+                                hit_units.push_back({e, u, exp_start[i], exp_count[i], sl});
+                            }
                         }
                     }
                 }
@@ -1075,38 +1363,93 @@ static uint64_t launch_layer_moe_selective(
             }
         }
 
-        // 2) 未キャッシュ分 (!only_if_cached のみ) を GPU (KTR3 + hit MXFP4) 実行の裏で並列読込して投入
+        // 2) 未キャッシュ分 (!only_if_cached のみ): 裏プリフェッチ進行中なら GPU 実行の裏で合流し、真のミスだけ並列読込
         if (!only_if_cached) {
-            for (size_t i = 0; i < sel_exps.size(); ++i) {
-                const int e = sel_exps[i];
-                if (use_exact_cache && exact_layer_slots[e] >= 0) continue;
-                if (use_exact_cache) {
+            std::vector<std::pair<int32_t, int32_t>> pf_hit_t1_pairs;
+            std::vector<kisn_v6::ResidualUnitDesc> pf_hit_units;
+            std::vector<int32_t> main_in_flight_keys;
+
+            if (use_exact_cache) {
+                std::unique_lock<std::mutex> plk(s.exact_pool_mu);
+                // 裏スレッドが現在読込中の (il, e) があれば重複読込を避けて完了を待つ
+                s.exact_in_flight_cv.wait(plk, [&]() {
+                    for (size_t i = 0; i < sel_exps.size(); ++i) {
+                        if (sel_dispatched[i]) continue;
+                        const int32_t key = (il << 12) | sel_exps[i];
+                        if (s.exact_in_flight.count(key) != 0u) return false;
+                    }
+                    return true;
+                });
+
+                for (size_t i = 0; i < sel_exps.size(); ++i) {
+                    if (sel_dispatched[i]) continue;
+                    const int e = sel_exps[i];
+                    const int32_t sl_now = exact_layer_slots[e];
+                    if (sl_now >= 0) {
+                        // 裏プリフェッチ合流ヒット! 0ms メインスレッド I/O で GPU 投入!
+                        sel_dispatched[i] = 1u;
+                        ++s.exact_pool.pinned[sl_now];
+                        if (s.exact_pool.ref_bit[sl_now] < 1u) s.exact_pool.ref_bit[sl_now] = 1u;
+                        layer_temp_pinned.push_back(sl_now);
+                        s.stat_exact_hits.fetch_add(1, std::memory_order_relaxed);
+                        s.stat_ktr4_verify_exps_hit.fetch_add(1, std::memory_order_relaxed);
+                        s.stat_ktr4_prefetch_hits.fetch_add(1, std::memory_order_relaxed);
+                        if (use_t1_fast) {
+                            pf_hit_t1_pairs.push_back({h_sorted_pairs[exp_start[i]], sl_now});
+                        } else {
+                            for (int u = 0; u < m_corr; ++u) {
+                                pf_hit_units.push_back({e, u, exp_start[i], exp_count[i], sl_now});
+                            }
+                        }
+                        continue;
+                    }
+
                     s.stat_exact_misses.fetch_add(1, std::memory_order_relaxed);
                     s.stat_ktr4_verify_exps_miss.fetch_add(1, std::memory_order_relaxed);
                     bool ev = false;
+                    const int32_t key = (il << 12) | e;
                     int32_t sl = s.exact_pool.try_allocate_or_evict(
-                        (il << 12) | e, s.h_exact_slot_of.data(), s.n_experts, ev, s.exact_layer_count);
+                        key, s.h_exact_slot_of.data(), s.n_experts, ev, s.exact_layer_count);
                     if (sl < 0) {
-                        // 全スロットが先行バンクでピン留め中ならバンクを回収して 1 回だけ再試行する
+                        // 全スロットが先行バンクでピン留め中ならロック外でバンクを回収して 1 回だけ再試行する
+                        plk.unlock();
                         kisn_v6::sync_all_res_banks(s);
+                        plk.lock();
                         sl = s.exact_pool.try_allocate_or_evict(
-                            (il << 12) | e, s.h_exact_slot_of.data(), s.n_experts, ev, s.exact_layer_count);
+                            key, s.h_exact_slot_of.data(), s.n_experts, ev, s.exact_layer_count);
                     }
                     if (sl >= 0) {
                         ++s.exact_pool.pinned[sl];
                         layer_temp_pinned.push_back(sl);
+                        s.exact_in_flight.insert(key);
+                        main_in_flight_keys.push_back(key);
                         if (ev) s.stat_exact_evictions.fetch_add(1, std::memory_order_relaxed);
                         cache_miss_jobs.push_back({static_cast<int32_t>(i), sl});
                         continue;
                     }
                     s.stat_exact_stream_fallbacks.fetch_add(1, std::memory_order_relaxed);
-                } else {
-                    s.stat_ktr4_verify_exps_miss.fetch_add(1, std::memory_order_relaxed);
+                    for (int u = 0; u < m_corr; ++u) {
+                        stream_units.push_back({e, u, exp_start[i], exp_count[i], -1});
+                    }
                 }
-                for (int u = 0; u < m_corr; ++u) {
-                    stream_units.push_back({e, u, exp_start[i], exp_count[i], -1});
+            } else {
+                for (size_t i = 0; i < sel_exps.size(); ++i) {
+                    if (sel_dispatched[i]) continue;
+                    const int e = sel_exps[i];
+                    s.stat_ktr4_verify_exps_miss.fetch_add(1, std::memory_order_relaxed);
+                    for (int u = 0; u < m_corr; ++u) {
+                        stream_units.push_back({e, u, exp_start[i], exp_count[i], -1});
+                    }
                 }
             }
+
+            if (use_t1_fast && !pf_hit_t1_pairs.empty()) {
+                kisn_v6::dispatch_exact_t1_async(s, pf_hit_t1_pairs, x_chunk, limit, out_chunk, st);
+            } else if (!pf_hit_units.empty()) {
+                kisn_v6::dispatch_exact_unit_list_async(
+                    s, fd, pf_hit_units, false, h_sorted_pairs, cursor, x_chunk, top_k, limit, out_chunk, st);
+            }
+
             if (!cache_miss_jobs.empty()) {
                 std::vector<std::pair<int32_t, int32_t>> io_jobs;
                 io_jobs.reserve(cache_miss_jobs.size());
@@ -1119,16 +1462,27 @@ static uint64_t launch_layer_moe_selective(
                     std::chrono::steady_clock::now() - t_io0).count());
                 s.stat_ktr4_io_us.fetch_add(io_us, std::memory_order_relaxed);
 
-                if (use_t1_fast) {
-                    std::vector<std::pair<int32_t, int32_t>> miss_t1_pairs;
-                    miss_t1_pairs.reserve(cache_miss_jobs.size());
+                {
+                    std::lock_guard<std::mutex> plk(s.exact_pool_mu);
                     for (const auto& j : cache_miss_jobs) {
                         const size_t idx = static_cast<size_t>(j.first);
                         const int e = sel_exps[idx];
                         const int32_t sl = j.second;
                         if (exact_layer_slots[e] < 0) s.exact_layer_count[il].fetch_add(1, std::memory_order_relaxed);
                         exact_layer_slots[e] = sl;
-                        miss_t1_pairs.push_back({h_sorted_pairs[exp_start[idx]], sl});
+                    }
+                    for (int32_t key : main_in_flight_keys) {
+                        s.exact_in_flight.erase(key);
+                    }
+                }
+                s.exact_in_flight_cv.notify_all();
+
+                if (use_t1_fast) {
+                    std::vector<std::pair<int32_t, int32_t>> miss_t1_pairs;
+                    miss_t1_pairs.reserve(cache_miss_jobs.size());
+                    for (const auto& j : cache_miss_jobs) {
+                        const size_t idx = static_cast<size_t>(j.first);
+                        miss_t1_pairs.push_back({h_sorted_pairs[exp_start[idx]], j.second});
                     }
                     kisn_v6::dispatch_exact_t1_async(s, miss_t1_pairs, x_chunk, limit, out_chunk, st);
                 } else {
@@ -1138,8 +1492,6 @@ static uint64_t launch_layer_moe_selective(
                         const size_t idx = static_cast<size_t>(j.first);
                         const int e = sel_exps[idx];
                         const int32_t sl = j.second;
-                        if (exact_layer_slots[e] < 0) s.exact_layer_count[il].fetch_add(1, std::memory_order_relaxed);
-                        exact_layer_slots[e] = sl;
                         for (int u = 0; u < m_corr; ++u) {
                             miss_units.push_back({e, u, exp_start[idx], exp_count[idx], sl});
                         }
@@ -1159,9 +1511,12 @@ static uint64_t launch_layer_moe_selective(
         }
 
         // 層ローカルの一時ピンだけ解放 (GPU 実行中のスロットは res_bank_pinned[bank] がイベント完了まで保持!)
-        for (int32_t sl : layer_temp_pinned) {
-            if (sl >= 0 && sl < s.exact_pool.n_slots && s.exact_pool.pinned[sl] > 0) {
-                --s.exact_pool.pinned[sl];
+        if (!layer_temp_pinned.empty()) {
+            std::lock_guard<std::mutex> plk(s.exact_pool_mu);
+            for (int32_t sl : layer_temp_pinned) {
+                if (sl >= 0 && sl < s.exact_pool.n_slots && s.exact_pool.pinned[sl] > 0) {
+                    --s.exact_pool.pinned[sl];
+                }
             }
         }
     }
@@ -1174,6 +1529,7 @@ extern "C" __attribute__((visibility("default"))) void kisn_ktr4_begin_step_c(in
     auto& gs = kisn_ktr4_gpu::gstate();
     const int tracked = (n_tokens >= 1 && n_tokens <= kisn_ktr4::kMaxSpecBatchTokens) ? n_tokens : 1;
     gs.tracked_tokens.store(tracked, std::memory_order_relaxed);
+    gs.has_pass1_trace.store(0, std::memory_order_relaxed);
     gs.need_reset.store(1, std::memory_order_release);
 }
 
@@ -1195,9 +1551,154 @@ extern "C" __attribute__((visibility("default"))) void kisn_ktr4_get_step_exposu
 }
 
 extern "C" __attribute__((visibility("default"))) void kisn_ktr4_set_exact_verify_c(int enabled) {
-    kisn_ktr4_gpu::gstate().exact_verify.store(enabled, std::memory_order_release);
-    if (enabled == 0 && kisn_ktr4_gpu::gstate().exact_ready.load(std::memory_order_acquire)) {
-        kisn_v6::sync_all_res_banks(kisn_v6::engine_state());
+    (void) kisn_ktr4_gpu::config();
+    auto& gs = kisn_ktr4_gpu::gstate();
+    if (enabled != 0 && (!gs.flip_dump_path.empty() || gs.flip_promote_enabled)) {
+        std::lock_guard<std::mutex> flk(gs.flip_mu);
+        gs.pending_verify_exps.clear();
+    }
+    gs.exact_verify.store(enabled, std::memory_order_release);
+    if (enabled == 1) {
+        kisn_ktr4_gpu::enqueue_pass1_cross_prefetch();
+    } else if (enabled == 0) {
+        if (gs.cross_prefetch_enabled) {
+            gs.pf_gen.fetch_add(1, std::memory_order_acq_rel);
+        }
+        if (gs.exact_ready.load(std::memory_order_acquire)) {
+            kisn_v6::sync_all_res_banks(kisn_v6::engine_state());
+        }
+    }
+}
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_commit_verify_outcome_c(
+    int flipped, double kl_nats, double verify_ms, int is_random_audit) {
+    auto& gs = kisn_ktr4_gpu::gstate();
+    if (gs.flip_dump_path.empty() && !gs.flip_promote_enabled) return;
+
+    // リアルタイム Flip-Aware Sticky Cache (LLAMA_KTR4_FLIP_PROMOTE=1):
+    //   Top-1 フリップを起こした昇格エキスパートだけ CLOCK-LRU の ref_bit を加点し、
+    //   DRAM キャッシュ残留時間を最大 12x 延ばして Pass-1 ホット昇格＋次回 HARQ 回避を促す。
+    if (gs.flip_promote_enabled && flipped != 0 && is_random_audit == 0 &&
+        gs.exact_ready.load(std::memory_order_acquire)) {
+        std::vector<std::pair<int32_t, int32_t>> boost_list;
+        {
+            std::lock_guard<std::mutex> flk(gs.flip_mu);
+            boost_list.reserve(gs.pending_verify_exps.size());
+            for (const auto& ent : gs.pending_verify_exps) {
+                boost_list.push_back({ent.il, ent.exp_id});
+            }
+        }
+        if (!boost_list.empty()) {
+            auto& s = kisn_v6::engine_state();
+            if (s.initialized && s.exact_pool.n_slots > 0) {
+                std::lock_guard<std::mutex> plk(s.exact_pool_mu);
+                for (const auto& kv : boost_list) {
+                    const int32_t ly = kv.first;
+                    const int32_t e = kv.second;
+                    if (ly < 0 || ly >= s.n_layers_span || e < 0 || e >= s.n_experts) continue;
+                    const int32_t sl = s.h_exact_slot_of[static_cast<size_t>(ly) * static_cast<size_t>(s.n_experts) + static_cast<size_t>(e)];
+                    if (sl >= 0 && sl < s.exact_pool.n_slots) {
+                        const int boosted = std::min<int>(12, static_cast<int>(s.exact_pool.ref_bit[sl]) + 4);
+                        s.exact_pool.ref_bit[sl] = static_cast<uint8_t>(boosted);
+                        s.stat_ktr4_flip_boosts.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }
+            }
+        }
+    }
+
+    if (gs.flip_dump_path.empty()) {
+        std::lock_guard<std::mutex> flk(gs.flip_mu);
+        gs.pending_verify_exps.clear();
+        return;
+    }
+    std::lock_guard<std::mutex> flk(gs.flip_mu);
+    const int32_t nl = std::max(gs.flip_n_layers, 1);
+    const int32_t ne = std::max(gs.flip_n_experts, 1);
+    const size_t total = static_cast<size_t>(nl) * static_cast<size_t>(ne);
+    if (gs.verify_exp_count.size() < total) {
+        gs.verify_exp_count.resize(total, 0ULL);
+        gs.verify_exp_weight.resize(total, 0.0);
+        gs.flip_exp_count.resize(total, 0ULL);
+        gs.flip_exp_weight.resize(total, 0.0);
+        gs.kl_gain_weight.resize(total, 0.0);
+        gs.verify_ms_weight.resize(total, 0.0);
+        gs.audit_exp_count.resize(total, 0ULL);
+        gs.audit_flip_count.resize(total, 0ULL);
+        gs.audit_kl_weight.resize(total, 0.0);
+    }
+    const double kl_safe = (std::isfinite(kl_nats) && kl_nats > 0.0) ? kl_nats : 0.0;
+    const double ms_safe = (std::isfinite(verify_ms) && verify_ms > 0.0) ? verify_ms : 0.0;
+    double sum_rw = 0.0;
+    for (const auto& ent : gs.pending_verify_exps) {
+        sum_rw += static_cast<double>(ent.rel_w);
+    }
+    const double inv_rw = (sum_rw > 1e-9) ? (1.0 / sum_rw) : 0.0;
+
+    if (is_random_audit != 0) {
+        ++gs.audit_steps;
+        if (flipped != 0) ++gs.audit_flipped_steps;
+        for (const auto& ent : gs.pending_verify_exps) {
+            if (ent.il < 0 || ent.il >= nl || ent.exp_id < 0 || ent.exp_id >= ne) continue;
+            const size_t idx = static_cast<size_t>(ent.il) * static_cast<size_t>(ne) + static_cast<size_t>(ent.exp_id);
+            ++gs.audit_exp_count[idx];
+            if (flipped != 0) ++gs.audit_flip_count[idx];
+            gs.audit_kl_weight[idx] += kl_safe * (static_cast<double>(ent.rel_w) * inv_rw);
+        }
+    } else {
+        ++gs.flip_verified_steps;
+        if (flipped != 0) ++gs.flip_flipped_steps;
+        for (const auto& ent : gs.pending_verify_exps) {
+            if (ent.il < 0 || ent.il >= nl || ent.exp_id < 0 || ent.exp_id >= ne) continue;
+            const size_t idx = static_cast<size_t>(ent.il) * static_cast<size_t>(ne) + static_cast<size_t>(ent.exp_id);
+            const double share = static_cast<double>(ent.rel_w) * inv_rw;
+            ++gs.verify_exp_count[idx];
+            gs.verify_exp_weight[idx] += static_cast<double>(ent.rel_w);
+            gs.kl_gain_weight[idx] += kl_safe * share;
+            gs.verify_ms_weight[idx] += ms_safe * share;
+            if (flipped != 0) {
+                ++gs.flip_exp_count[idx];
+                gs.flip_exp_weight[idx] += static_cast<double>(ent.rel_w);
+            }
+        }
+    }
+    gs.pending_verify_exps.clear();
+    const uint64_t total_ev = gs.flip_verified_steps + gs.audit_steps;
+    if (total_ev == 1u || (total_ev % 8u) == 0u) {
+        const std::string tmp_path = gs.flip_dump_path + ".tmp";
+        if (FILE* fp = std::fopen(tmp_path.c_str(), "w")) {
+            std::fprintf(
+                fp,
+                "# ktr4_flip_stats_v2 verified_steps=%llu flipped_steps=%llu audit_steps=%llu audit_flipped=%llu n_layers=%d n_experts=%d\n",
+                static_cast<unsigned long long>(gs.flip_verified_steps),
+                static_cast<unsigned long long>(gs.flip_flipped_steps),
+                static_cast<unsigned long long>(gs.audit_steps),
+                static_cast<unsigned long long>(gs.audit_flipped_steps),
+                nl,
+                ne);
+            for (int32_t ly = 0; ly < nl; ++ly) {
+                for (int32_t e = 0; e < ne; ++e) {
+                    const size_t idx = static_cast<size_t>(ly) * static_cast<size_t>(ne) + static_cast<size_t>(e);
+                    if (gs.verify_exp_count[idx] == 0ULL && gs.audit_exp_count[idx] == 0ULL) continue;
+                    std::fprintf(
+                        fp,
+                        "%d %d %llu %.6f %llu %.6f %.6f %.3f %llu %llu %.6f\n",
+                        ly,
+                        e,
+                        static_cast<unsigned long long>(gs.verify_exp_count[idx]),
+                        gs.verify_exp_weight[idx],
+                        static_cast<unsigned long long>(gs.flip_exp_count[idx]),
+                        gs.flip_exp_weight[idx],
+                        gs.kl_gain_weight[idx],
+                        gs.verify_ms_weight[idx],
+                        static_cast<unsigned long long>(gs.audit_exp_count[idx]),
+                        static_cast<unsigned long long>(gs.audit_flip_count[idx]),
+                        gs.audit_kl_weight[idx]);
+                }
+            }
+            std::fclose(fp);
+            std::rename(tmp_path.c_str(), gs.flip_dump_path.c_str());
+        }
     }
 }
 
@@ -1232,6 +1733,14 @@ extern "C" __attribute__((visibility("default"))) void kisn_ktr4_profile_c(
     if (out_exps_miss) *out_exps_miss = s.stat_ktr4_verify_exps_miss.load(std::memory_order_relaxed);
     if (out_io_ms) *out_io_ms = static_cast<double>(s.stat_ktr4_io_us.load(std::memory_order_relaxed)) / 1000.0;
     if (out_ids_sync_ms) *out_ids_sync_ms = static_cast<double>(s.stat_ktr4_ids_sync_us.load(std::memory_order_relaxed)) / 1000.0;
+}
+
+extern "C" __attribute__((visibility("default"))) void kisn_ktr4_prefetch_stats_c(
+    uint64_t* out_prefetched, uint64_t* out_prefetch_hits, uint64_t* out_flip_boosts) {
+    auto& s = kisn_v6::engine_state();
+    if (out_prefetched) *out_prefetched = s.stat_ktr4_prefetched.load(std::memory_order_relaxed);
+    if (out_prefetch_hits) *out_prefetch_hits = s.stat_ktr4_prefetch_hits.load(std::memory_order_relaxed);
+    if (out_flip_boosts) *out_flip_boosts = s.stat_ktr4_flip_boosts.load(std::memory_order_relaxed);
 }
 """
 
@@ -1284,7 +1793,8 @@ void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
         const int ktr4_verify_mode = ktr4_cfg.enabled
             ? ktr4_gs.exact_verify.load(std::memory_order_acquire) : 0;
         const bool ktr4_verify_now = (ktr4_verify_mode != 0);
-        const bool ktr4_force_full = (ktr4_verify_mode >= 2) || (ktr4_gs.dyn_exact_mode_full.load(std::memory_order_relaxed) != 0);
+        const bool ktr4_random_audit_all = (ktr4_verify_mode == 3);
+        const bool ktr4_force_full = (ktr4_verify_mode == 2) || (!ktr4_random_audit_all && ktr4_gs.dyn_exact_mode_full.load(std::memory_order_relaxed) != 0);
         const float ktr4_dyn_max_bits = ktr4_gs.dyn_exact_max_bits.load(std::memory_order_relaxed);
         const float ktr4_dyn_min_w = ktr4_gs.dyn_min_router_share.load(std::memory_order_relaxed);
 
@@ -1320,11 +1830,13 @@ void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
                 kisn_v6::launch_layer_moe(il, x_ptr, ids_ptr, out_ptr, T, top_k, limit, st);
                 return;
             }
-            // EXACT_MODE=lowbit: GPU (KTR3 + UMA ヒット T=1集約カーネル) と CPU (4.5 MiB io_uring NVMe) を完全オーバーラップ実行
+            // EXACT_MODE=lowbit (または verify_mode==3 無作為全エキスパート監査):
             const float* avg_bits_host = kisn_trellis_rt::get_layer_ktr4_avg_bits_host(il);
+            const float eff_max_bits = ktr4_random_audit_all ? 99.0f : ktr4_dyn_max_bits;
+            const float eff_min_w = ktr4_random_audit_all ? 0.0f : ktr4_dyn_min_w;
             kisn_ktr4_gpu::launch_layer_moe_selective(
                 ctx.device, il, x_ptr, ids_ptr, w_ptr, out_ptr, T, top_k, limit, st, phase,
-                avg_bits_host, ktr4_dyn_max_bits, ktr4_dyn_min_w,
+                avg_bits_host, eff_max_bits, eff_min_w,
                 /*only_if_cached=*/false, /*launch_trellis_overlapped=*/true);
             return;
         }
@@ -1359,7 +1871,9 @@ void ggml_cuda_unit_moe(ggml_backend_cuda_context& ctx, ggml_tensor* dst) {
                 const int tok_start = (T > kisn_ktr4::kMaxSpecBatchTokens) ? (T - 1) : 0;
                 // ワープ全体 (32 threads) で __shfl_xor_sync 正規化を行うため常に 32 スレッドで起動する
                 kisn_ktr4_gpu::kernel_ktr4_accum_exposure<<<tracked, 32, 0, st>>>(
-                    ids_ptr, w_ptr, d_sig, n_exp, T, top_k, tracked, tok_start, upgraded_mask_tok0, gs.d_accum);
+                    ids_ptr, w_ptr, d_sig, il, n_exp, T, top_k, tracked, tok_start,
+                    ktr4_dyn_min_w, upgraded_mask_tok0, gs.d_accum);
+                gs.has_pass1_trace.store(1, std::memory_order_release);
             }
         }
         return;
@@ -1387,7 +1901,9 @@ struct Ktr4RuntimeBridge {
     using FnSetVerify    = void (*)(int);
     using FnOverlayStats = void (*)(uint64_t*, uint64_t*, uint64_t*);
     using FnProfile      = void (*)(uint64_t*, uint64_t*, uint64_t*, uint64_t*, double*, double*);
+    using FnPrefetchStat = void (*)(uint64_t*, uint64_t*, uint64_t*);
     using FnUpdateGpuPol = void (*)(float, float, int);
+    using FnCommitFlip   = void (*)(int, double, double, int);
 
     std::once_flag init_once;
     FnBeginStep    fn_begin_step    = nullptr;
@@ -1395,7 +1911,9 @@ struct Ktr4RuntimeBridge {
     FnSetVerify    fn_set_verify    = nullptr;
     FnOverlayStats fn_overlay_stats = nullptr;
     FnProfile      fn_profile       = nullptr;
+    FnPrefetchStat fn_prefetch_stat = nullptr;
     FnUpdateGpuPol fn_update_gpu    = nullptr;
+    FnCommitFlip   fn_commit_flip   = nullptr;
 
     void resolve() {
         std::call_once(init_once, [&]() {
@@ -1404,7 +1922,9 @@ struct Ktr4RuntimeBridge {
             fn_set_verify    = reinterpret_cast<FnSetVerify>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_set_exact_verify_c"));
             fn_overlay_stats = reinterpret_cast<FnOverlayStats>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_overlay_stats_c"));
             fn_profile       = reinterpret_cast<FnProfile>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_profile_c"));
+            fn_prefetch_stat = reinterpret_cast<FnPrefetchStat>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_prefetch_stats_c"));
             fn_update_gpu    = reinterpret_cast<FnUpdateGpuPol>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_update_gpu_policy_c"));
+            fn_commit_flip   = reinterpret_cast<FnCommitFlip>(::dlsym(RTLD_DEFAULT, "kisn_ktr4_commit_verify_outcome_c"));
         });
     }
 
@@ -1414,17 +1934,24 @@ struct Ktr4RuntimeBridge {
         uint64_t layers = 0, exps = 0, hit = 0, miss = 0;
         double io_ms = 0.0, sync_ms = 0.0;
         fn_profile(&layers, &exps, &hit, &miss, &io_ms, &sync_ms);
+        uint64_t pf = 0, pf_hit = 0, flip_boost = 0;
+        if (fn_prefetch_stat != nullptr) {
+            fn_prefetch_stat(&pf, &pf_hit, &flip_boost);
+        }
         const double hit_pct = (exps > 0) ? (100.0 * static_cast<double>(hit) / static_cast<double>(exps)) : 0.0;
         std::fprintf(
             stderr,
-            "[KTR4_PROF] layers=%llu exps=%llu hit=%llu miss=%llu (hit=%.1f%%) io_ms=%.1f ids_sync_ms=%.1f\n",
+            "[KTR4_PROF] layers=%llu exps=%llu hit=%llu miss=%llu (hit=%.1f%%) io_ms=%.1f ids_sync_ms=%.1f pf=%llu pf_hit=%llu flip_boost=%llu\n",
             static_cast<unsigned long long>(layers),
             static_cast<unsigned long long>(exps),
             static_cast<unsigned long long>(hit),
             static_cast<unsigned long long>(miss),
             hit_pct,
             io_ms,
-            sync_ms);
+            sync_ms,
+            static_cast<unsigned long long>(pf),
+            static_cast<unsigned long long>(pf_hit),
+            static_cast<unsigned long long>(flip_boost));
     }
 
     bool ready() const {
@@ -1462,6 +1989,50 @@ static Ktr4SeqHistory& ktr4_seq_history() {
 }
 
 static thread_local bool g_in_ktr4_verify = false;
+
+static double ktr4_compute_kl_nats(const float* logits_exact, const float* logits_approx, int64_t n_vocab) {
+    if (!logits_exact || !logits_approx || n_vocab <= 0) return 0.0;
+    double max_p = -1e30, max_q = -1e30;
+    for (int64_t i = 0; i < n_vocab; ++i) {
+        if (logits_exact[i] > max_p) max_p = logits_exact[i];
+        if (logits_approx[i] > max_q) max_q = logits_approx[i];
+    }
+    double sum_p = 0.0, sum_q = 0.0;
+    for (int64_t i = 0; i < n_vocab; ++i) {
+        sum_p += std::exp(static_cast<double>(logits_exact[i]) - max_p);
+        sum_q += std::exp(static_cast<double>(logits_approx[i]) - max_q);
+    }
+    if (sum_p <= 0.0 || sum_q <= 0.0) return 0.0;
+    const double lse_p = max_p + std::log(sum_p);
+    const double lse_q = max_q + std::log(sum_q);
+    double kl = 0.0;
+    for (int64_t i = 0; i < n_vocab; ++i) {
+        const double lp = static_cast<double>(logits_exact[i]) - lse_p;
+        const double p = std::exp(lp);
+        if (p > 1e-12) {
+            const double lq = static_cast<double>(logits_approx[i]) - lse_q;
+            kl += p * (lp - lq);
+        }
+    }
+    return kl > 0.0 ? kl : 0.0;
+}
+
+static bool ktr4_flip_dump_enabled() {
+    static const bool enabled = []() {
+        const char* v = std::getenv("LLAMA_KTR4_DUMP_FLIP_STATS");
+        return v != nullptr && v[0] != '\0';
+    }();
+    return enabled;
+}
+
+static uint64_t ktr4_random_audit_stride() {
+    static const uint64_t stride = []() {
+        const char* v = std::getenv("LLAMA_KTR4_RANDOM_AUDIT_EVERY");
+        const int n = (v != nullptr && v[0] != '\0') ? std::atoi(v) : 0;
+        return n > 0 ? static_cast<uint64_t>(n) : 0ULL;
+    }();
+    return stride;
+}
 
 }  // namespace
 
@@ -1653,9 +2224,24 @@ extern "C" __attribute__((visibility("default"))) void llama_ktr4_update_policy_
 
                     if (margin_ok && n_calls > 0) {
                         const auto dec = ctrl.evaluate_step(margin_ktr3, exposure, prev2_tok, cur_tok);
-                        if (dec.should_verify) {
+                        bool do_random_audit = false;
+                        if (!dec.should_verify && ktr4_flip_dump_enabled()) {
+                            const uint64_t stride = ktr4_random_audit_stride();
+                            if (stride > 0ULL) {
+                                static std::atomic<uint64_t> s_non_trig_cnt{0ULL};
+                                const uint64_t c = s_non_trig_cnt.fetch_add(1ULL, std::memory_order_relaxed) + 1ULL;
+                                if ((c % stride) == 0ULL) {
+                                    do_random_audit = true;
+                                }
+                            }
+                        }
+                        if (dec.should_verify || do_random_audit) {
                             const llama_pos last_pos = memory->seq_pos_max(seq_id);
                             if (last_pos >= 0 && memory->seq_rm(seq_id, last_pos, -1)) {
+                                std::vector<float> saved_ktr3_logits;
+                                if (ktr4_flip_dump_enabled()) {
+                                    saved_ktr3_logits.assign(logits.data, logits.data + n_vocab);
+                                }
                                 const auto t_v0 = std::chrono::steady_clock::now();
                                 const auto saved_output_ids    = output_ids;
                                 const auto saved_output_swaps  = output_swaps;
@@ -1677,7 +2263,7 @@ extern "C" __attribute__((visibility("default"))) void llama_ktr4_update_policy_
                                 b1.logits   = &lg1;
 
                                 g_in_ktr4_verify = true;
-                                br.fn_set_verify(1);
+                                br.fn_set_verify(do_random_audit ? 3 : 1);
                                 const int rc_v = this->decode(b1);
                                 if (rc_v == 0) {
                                     synchronize();
@@ -1697,12 +2283,20 @@ extern "C" __attribute__((visibility("default"))) void llama_ktr4_update_policy_
                                         logits.data, static_cast<int32_t>(n_vocab), top1_exact, margin_exact);
                                     const double v_ms = std::chrono::duration<double, std::milli>(
                                         std::chrono::steady_clock::now() - t_v0).count();
-                                    ctrl.record_verify_result(
-                                        prev2_tok, cur_tok, top1_ktr3, top1_exact,
-                                        margin_ktr3, exposure, dec.reason, v_ms);
-                                    br.maybe_log_profile(ctrl.stats().verified_steps, ctrl.config().log_every_tokens);
+                                    const double kl_nats = saved_ktr3_logits.empty()
+                                        ? 0.0
+                                        : ktr4_compute_kl_nats(logits.data, saved_ktr3_logits.data(), n_vocab);
+                                    if (!do_random_audit) {
+                                        ctrl.record_verify_result(
+                                            prev2_tok, cur_tok, top1_ktr3, top1_exact,
+                                            margin_ktr3, exposure, dec.reason, v_ms);
+                                        br.maybe_log_profile(ctrl.stats().verified_steps, ctrl.config().log_every_tokens);
+                                    }
+                                    if (br.fn_commit_flip != nullptr) {
+                                        br.fn_commit_flip(top1_ktr3 != top1_exact ? 1 : 0, kl_nats, v_ms, do_random_audit ? 1 : 0);
+                                    }
                                 }
-                            } else {
+                            } else if (!do_random_audit) {
                                 ctrl.record_rollback_skipped();
                             }
                         }

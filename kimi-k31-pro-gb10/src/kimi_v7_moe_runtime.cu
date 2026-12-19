@@ -6134,6 +6134,291 @@ static void partition_ktr4_full_sq4_experts(
     *out_has_tail = has_tail;
 }
 
+// ============================================================================
+// Opt-In Pass-1 Guided Cross-Layer Full-SQ4 HARQ Prefetcher (KIMI_V7_KTR4_CROSS_PREFETCH=1)
+// ============================================================================
+//   - Pass 1 (`m_active == 0`, `n_tok == 1`) の全 92 MoE 層のルータ軌跡をホスト側で < 0.1 us/層 で記録。
+//   - Pass 2 (`m_active == kFullSq4OverlaySentinelM`, `n_tok == 1`) の Layer 1 突入と同時に、
+//     Layer 2..92 で昇格予定の未キャッシュ Full-SQ4 エキスパートを裏スレッド群が並列 pread + 無損失パックし、
+//     Host DRAM Full-SQ4 プール (`HostDramSq2Cache::full_sq4_instance()`) へ先読み投入する。
+//   - GPU が先行層の Attention + V8MB + Full-SQ4 を計算している裏に NVMe 読込と CPU パックを隠蔽する。
+class Ktr4FullSq4CrossPrefetcher {
+public:
+    static Ktr4FullSq4CrossPrefetcher& instance() {
+        static Ktr4FullSq4CrossPrefetcher g_pf;
+        return g_pf;
+    }
+
+    static bool is_enabled() {
+        static const bool enabled = []() {
+            const char* env = std::getenv("KIMI_V7_KTR4_CROSS_PREFETCH");
+            return (env != nullptr && std::atoi(env) != 0);
+        }();
+        return enabled;
+    }
+
+    static int32_t num_threads() {
+        static const int32_t nt = []() {
+            const char* env = std::getenv("KIMI_V7_KTR4_CROSS_PREFETCH_THREADS");
+            const int v = (env != nullptr && env[0] != '\0') ? std::atoi(env) : 2;
+            return std::max<int32_t>(1, std::min<int32_t>(8, v));
+        }();
+        return nt;
+    }
+
+    static size_t max_jobs_per_step() {
+        static const size_t cap = []() {
+            const char* env = std::getenv("KIMI_V7_KTR4_CROSS_PREFETCH_MAX_JOBS");
+            const int v = (env != nullptr && env[0] != '\0') ? std::atoi(env) : 32;
+            return static_cast<size_t>(std::max<int>(4, std::min<int>(256, v)));
+        }();
+        return cap;
+    }
+
+    ~Ktr4FullSq4CrossPrefetcher() {
+        stop_.store(true, std::memory_order_release);
+        cv_.notify_all();
+        for (auto& th : workers_) {
+            if (th.joinable()) th.join();
+        }
+        std::lock_guard<std::mutex> flk(fd_mu_);
+        for (auto& kv : fds_) {
+            if (kv.second >= 0) ::close(kv.second);
+        }
+        fds_.clear();
+    }
+
+    // Pass 1 の通常推論 (`m_active == 0`, `n_tok == 1`) で呼ばれる超軽量記録 (< 0.1 us/層)。
+    void record_pass1_layer(
+        int32_t layer_idx,
+        const char* sq2_path,
+        const char* fine_path,
+        const int32_t* exp_ids,
+        const float* route_w,
+        int32_t top_k) {
+        if (!is_enabled() || layer_idx < 1 || layer_idx >= kNumLayersTotal || !sq2_path || !exp_ids || !route_w) {
+            return;
+        }
+        if (layer_idx == 1) {
+            // 新しい Pass-1 ステップ開始: 前回の残存プリフェッチがあれば即座に無効化する
+            gen_.fetch_add(1ULL, std::memory_order_acq_rel);
+            ++pass1_step_id_;
+        }
+        auto& tr = trace_[static_cast<size_t>(layer_idx)];
+        const int32_t k_clamped = std::min<int32_t>(top_k, kMaxRuntimeK);
+        tr.top_k = k_clamped;
+        for (int32_t j = 0; j < k_clamped; ++j) {
+            tr.exp_ids[j] = exp_ids[j];
+            tr.route_w[j] = route_w[j];
+        }
+        if (tr.sq2_path.empty()) {
+            tr.sq2_path = sq2_path;
+        }
+        if (tr.fine_path.empty() && fine_path != nullptr && fine_path[0] != '\0') {
+            tr.fine_path = fine_path;
+        }
+        tr.step_id = pass1_step_id_;
+    }
+
+    // Pass 2 (`m_active == kFullSq4OverlaySentinelM`, `n_tok == 1`) の各層入口で呼ぶ。
+    void on_verify_layer_enter(KimiV7MoeRuntime* rt_ref, int32_t layer_idx) {
+        if (!is_enabled() || !rt_ref || layer_idx < 1 || layer_idx >= kNumLayersTotal) return;
+        cur_verify_layer_.store(layer_idx, std::memory_order_relaxed);
+        if (layer_idx != 1) return;
+        if (rt_ref->rdma_client != nullptr && rt_ref->rdma_client->is_connected()) return;
+        HostDramSq2Cache& full_dram = HostDramSq2Cache::full_sq4_instance();
+        if (!full_dram.enabled()) return;
+
+        ensure_workers_started();
+        const uint64_t step_id = pass1_step_id_;
+        if (step_id == 0ULL) return;
+        const int32_t top_j = get_ktr4_full_sq4_top_j();
+        const int32_t skip_v8mb = get_ktr4_full_sq4_skip_v8mb();
+        const float min_w_share = get_ktr4_full_sq4_min_w_share();
+        const bool use_filter = (top_j > 0) || (skip_v8mb != 0) || (min_w_share > 0.0f);
+        const uint64_t gen = gen_.fetch_add(1ULL, std::memory_order_acq_rel) + 1ULL;
+
+        std::vector<Job> jobs;
+        jobs.reserve(256);
+        int32_t e_top[kMaxRuntimeK];
+        float   w_top[kMaxRuntimeK];
+        int32_t e_tail[kMaxRuntimeK];
+        float   w_tail[kMaxRuntimeK];
+
+        const size_t job_cap = max_jobs_per_step();
+        for (int32_t il = 2; il < kNumLayersTotal && jobs.size() < job_cap; ++il) {
+            auto& tr = trace_[static_cast<size_t>(il)];
+            if (tr.step_id != step_id || tr.top_k <= 0 || tr.sq2_path.empty()) continue;
+            if (tr.fine_path.empty()) {
+                tr.fine_path = derive_fine_path_from_sq2(rt_ref, tr.sq2_path.c_str(), nullptr, il);
+            }
+            if (tr.fine_path.empty()) continue;
+
+            const int32_t* cand_e = tr.exp_ids;
+            if (use_filter) {
+                bool has_top = false, has_tail = false;
+                partition_ktr4_full_sq4_experts(
+                    rt_ref, il, tr.exp_ids, tr.route_w, 1, tr.top_k,
+                    top_j, skip_v8mb, min_w_share,
+                    e_top, w_top, e_tail, w_tail, &has_top, &has_tail);
+                if (!has_top) continue;
+                cand_e = e_top;
+            }
+            for (int32_t j = 0; j < tr.top_k; ++j) {
+                const int32_t eid = cand_e[j];
+                if (eid < 0 || eid >= kNumExpertsTotal) continue;
+                const uint64_t dkey = make_sq2_cache_key(il, eid);
+                if (full_dram.contains(dkey)) continue;
+                bool dup = false;
+                for (size_t k = jobs.size(); k > 0 && jobs[k - 1].layer_idx == il; --k) {
+                    if (jobs[k - 1].exp_id == eid) { dup = true; break; }
+                }
+                if (!dup) {
+                    jobs.push_back(Job{il, eid, dkey, tr.sq2_path, tr.fine_path, gen});
+                }
+            }
+        }
+        if (jobs.empty()) return;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            queue_.clear();
+            for (auto& jb : jobs) queue_.push_back(std::move(jb));
+        }
+        stat_enqueued_.fetch_add(static_cast<uint64_t>(jobs.size()), std::memory_order_relaxed);
+        cv_.notify_all();
+    }
+
+    // メインスレッドが NVMe 読込に入る直前に、同一キーが裏プリフェッチ進行中なら合流して重複読込を防ぐ。
+    bool wait_if_in_flight(uint64_t dkey) {
+        if (!is_enabled()) return false;
+        std::unique_lock<std::mutex> lk(inflight_mu_);
+        if (in_flight_.count(dkey) == 0u) return false;
+        inflight_cv_.wait(lk, [&]() { return in_flight_.count(dkey) == 0u; });
+        stat_joined_.fetch_add(1ULL, std::memory_order_relaxed);
+        return true;
+    }
+
+    void get_stats(uint64_t* out_enqueued, uint64_t* out_prefetched, uint64_t* out_joined) const {
+        if (out_enqueued) *out_enqueued = stat_enqueued_.load(std::memory_order_relaxed);
+        if (out_prefetched) *out_prefetched = stat_prefetched_.load(std::memory_order_relaxed);
+        if (out_joined) *out_joined = stat_joined_.load(std::memory_order_relaxed);
+    }
+
+private:
+    struct Pass1Row {
+        int32_t exp_ids[kMaxRuntimeK] = {};
+        float   route_w[kMaxRuntimeK] = {};
+        int32_t top_k = 0;
+        uint64_t step_id = 0ULL;
+        std::string sq2_path;
+        std::string fine_path;
+    };
+
+    struct Job {
+        int32_t layer_idx = 0;
+        int32_t exp_id = 0;
+        uint64_t dkey = 0ULL;
+        std::string sq2_path;
+        std::string fine_path;
+        uint64_t gen = 0ULL;
+    };
+
+    int get_fd(const std::string& path) {
+        std::lock_guard<std::mutex> flk(fd_mu_);
+        auto it = fds_.find(path);
+        if (it != fds_.end()) return it->second;
+        const int fd = ::open(path.c_str(), O_RDONLY);
+        if (fd >= 0) {
+            fds_.emplace(path, fd);
+        }
+        return fd;
+    }
+
+    void ensure_workers_started() {
+        std::call_once(workers_once_, [&]() {
+            const int32_t nt = num_threads();
+            workers_.reserve(static_cast<size_t>(nt));
+            std::fprintf(stderr, "[KIMI-KTR4-PF] Started Pass-1 Cross-Layer Full-SQ4 Prefetcher (threads=%d)\n", nt);
+            for (int32_t t = 0; t < nt; ++t) {
+                workers_.emplace_back([this]() { worker_loop(); });
+            }
+        });
+    }
+
+    void worker_loop() {
+        std::vector<uint8_t> sq2_buf(kSq2ExpertStrideBytes);
+        std::vector<uint8_t> fine_buf(kFineExpertStrideBytes);
+        std::vector<uint8_t> full_buf(kFullSq4ExpertStrideBytes);
+        HostDramSq2Cache& full_dram = HostDramSq2Cache::full_sq4_instance();
+
+        while (true) {
+            Job job{};
+            {
+                std::unique_lock<std::mutex> lk(mu_);
+                cv_.wait(lk, [&]() { return stop_.load(std::memory_order_acquire) || !queue_.empty(); });
+                if (stop_.load(std::memory_order_acquire)) return;
+                job = std::move(queue_.front());
+                queue_.pop_front();
+            }
+            if (job.gen != gen_.load(std::memory_order_acquire)) continue;
+            if (job.layer_idx < cur_verify_layer_.load(std::memory_order_relaxed)) continue;
+            if (!full_dram.enabled() || full_dram.contains(job.dkey)) continue;
+
+            {
+                std::lock_guard<std::mutex> ilk(inflight_mu_);
+                if (in_flight_.count(job.dkey) != 0u) continue;
+                in_flight_.insert(job.dkey);
+            }
+
+            const int fd_sq2 = get_fd(job.sq2_path);
+            const int fd_fine = get_fd(job.fine_path);
+            if (fd_sq2 >= 0 && fd_fine >= 0) {
+                const off_t sq2_off = static_cast<off_t>(
+                    kHeaderBytes + static_cast<size_t>(job.exp_id) * kSq2ExpertStrideBytes);
+                const off_t fine_off = static_cast<off_t>(
+                    kHeaderBytes + static_cast<size_t>(job.exp_id) * kFineExpertStrideBytes);
+                if (pread_exact(fd_sq2, sq2_buf.data(), kSq2ExpertStrideBytes, sq2_off) &&
+                    pread_exact(fd_fine, fine_buf.data(), kFineExpertStrideBytes, fine_off)) {
+                    advise_dontneed_slice(fd_sq2, sq2_off, kSq2ExpertStrideBytes);
+                    advise_dontneed_slice(fd_fine, fine_off, kFineExpertStrideBytes);
+                    pack_sq2_and_fine_to_full_sq4(sq2_buf.data(), fine_buf.data(), full_buf.data());
+                    if (full_dram.insert_copy(job.dkey, full_buf.data(), kFullSq4ExpertStrideBytes)) {
+                        stat_prefetched_.fetch_add(1ULL, std::memory_order_relaxed);
+                    }
+                }
+            }
+
+            {
+                std::lock_guard<std::mutex> ilk(inflight_mu_);
+                in_flight_.erase(job.dkey);
+            }
+            inflight_cv_.notify_all();
+        }
+    }
+
+    Pass1Row trace_[kNumLayersTotal];
+    uint64_t pass1_step_id_ = 0ULL;
+    std::atomic<int32_t> cur_verify_layer_{0};
+    std::atomic<uint64_t> gen_{0ULL};
+    std::atomic<bool> stop_{false};
+    std::atomic<uint64_t> stat_enqueued_{0ULL};
+    std::atomic<uint64_t> stat_prefetched_{0ULL};
+    std::atomic<uint64_t> stat_joined_{0ULL};
+
+    std::once_flag workers_once_;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::deque<Job> queue_;
+    std::vector<std::thread> workers_;
+
+    std::mutex inflight_mu_;
+    std::condition_variable inflight_cv_;
+    std::unordered_set<uint64_t> in_flight_;
+
+    std::mutex fd_mu_;
+    std::unordered_map<std::string, int> fds_;
+};
+
 // Full-SQ4 ミスエントリ群を Host DRAM Full-SQ4 キャッシュ -> (SQ2+Fine 並列 pread + 無損失パック) ->
 // 結合 Async H2D の順で VRAM (`dst_vram_base`) へ転送する。
 // 失敗条件: RDMA 接続中は未対応のため `-5` を返す。`sq2` open 失敗 `-3`, `fine` open 失敗 `-4`, pread 失敗 `-5`, CUDA 失敗 `-8`。
@@ -6202,6 +6487,17 @@ static int32_t fetch_full_sq4_entries_to_vram(
         int32_t n_disk_misses = 0;
         for (int32_t k = 0; k < c_len; ++k) {
             if (!dram_hit[k]) {
+                if (use_dram && Ktr4FullSq4CrossPrefetcher::is_enabled()) {
+                    const int32_t idx = c_beg + k;
+                    const uint64_t dkey = make_sq2_cache_key(layer_idx, items[idx].exp_id);
+                    if (Ktr4FullSq4CrossPrefetcher::instance().wait_if_in_flight(dkey)) {
+                        uint8_t* dst_ptr = rt->h_full_sq4_pinned + static_cast<size_t>(k) * kFullSq4ExpertStrideBytes;
+                        if (full_dram.lookup_copy(dkey, dst_ptr, kFullSq4ExpertStrideBytes)) {
+                            dram_hit[k] = 1u;
+                            continue;
+                        }
+                    }
+                }
                 disk_miss_k[n_disk_misses++] = k;
             }
         }
@@ -8437,6 +8733,15 @@ int32_t kimi_v7_moe_forward_layer(
         return -1;
     }
     auto* rt = static_cast<KimiV7MoeRuntime*>(handle);
+    if (rt->full_sq4_mode == 0 && n_tokens == 1 && Ktr4FullSq4CrossPrefetcher::is_enabled()) {
+        const int32_t pf_il = parse_layer_idx_from_path(sq2_path);
+        if (m_active == 0) {
+            Ktr4FullSq4CrossPrefetcher::instance().record_pass1_layer(
+                pf_il, sq2_path, fine_path, exp_ids, route_w, k_active);
+        } else if (m_active == kFullSq4OverlaySentinelM) {
+            Ktr4FullSq4CrossPrefetcher::instance().on_verify_layer_enter(rt, pf_il);
+        }
+    }
     if (m_active == kFullSq4OverlaySentinelM && rt->full_sq4_mode == 0) {
         const int32_t top_j = get_ktr4_full_sq4_top_j();
         const int32_t skip_v8mb = get_ktr4_full_sq4_skip_v8mb();
@@ -8823,7 +9128,16 @@ int32_t kimi_v7_moe_multi_gpu_forward(
         n_tok <= 0 || n_tok > kMaxRuntimeTokens || top_k <= 0 || top_k > kMaxRuntimeK) {
         return -1;
     }
-    const auto* rt0 = static_cast<const KimiV7MoeRuntime*>(handles[0]);
+    auto* rt0 = static_cast<KimiV7MoeRuntime*>(handles[0]);
+    if (rt0->full_sq4_mode == 0 && n_tok == 1 && Ktr4FullSq4CrossPrefetcher::is_enabled()) {
+        const int32_t pf_il = parse_layer_idx_from_path(sq2_path);
+        if (m_active == 0) {
+            Ktr4FullSq4CrossPrefetcher::instance().record_pass1_layer(
+                pf_il, sq2_path, fine_path, exp_ids, route_w, top_k);
+        } else if (m_active == kFullSq4OverlaySentinelM) {
+            Ktr4FullSq4CrossPrefetcher::instance().on_verify_layer_enter(rt0, pf_il);
+        }
+    }
     if (m_active == kFullSq4OverlaySentinelM && rt0->full_sq4_mode == 0) {
         const int32_t top_j = get_ktr4_full_sq4_top_j();
         const int32_t skip_v8mb = get_ktr4_full_sq4_skip_v8mb();
@@ -10098,6 +10412,14 @@ int32_t kimi_v7_moe_get_ktr4_full_sq4_skip_v8mb() {
 
 float kimi_v7_moe_get_ktr4_full_sq4_min_w_share() {
     return get_ktr4_full_sq4_min_w_share();
+}
+
+int32_t kimi_v7_moe_get_ktr4_cross_prefetch_stats(
+    uint64_t* out_enqueued,
+    uint64_t* out_prefetched,
+    uint64_t* out_joined) {
+    Ktr4FullSq4CrossPrefetcher::instance().get_stats(out_enqueued, out_prefetched, out_joined);
+    return 0;
 }
 
 }  // extern "C"

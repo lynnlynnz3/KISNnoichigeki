@@ -1,0 +1,581 @@
+{
+  "model": "DeepSeek-V4.1-Flash (552B) KTR3-107G Round-0 + ECC-KTR4",
+  "host": "Orchestra (6x V100-16G + 2x RTX 3090-24G, PCI GPU 5 excluded)",
+  "arms": {
+    "A_baseline_24g": {
+      "arm": "A_baseline_24g",
+      "cache_gb": 24,
+      "extra_env": {
+        "LLAMA_KTR4_CROSS_PREFETCH": "0",
+        "LLAMA_KTR4_FLIP_PROMOTE": "0"
+      },
+      "gpu_mem_mib": {
+        "0": 309,
+        "1": 309,
+        "2": 309,
+        "3": 309,
+        "4": 6690,
+        "5": 0,
+        "6": 309,
+        "7": 309,
+        "8": 262
+      },
+      "mean_pred_tps": 24.139,
+      "total_pred_tokens": 1507,
+      "total_wall_s": 294.129,
+      "ktr4_stats": {
+        "gpu_banner": [
+          "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=1 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=0(cap=256) | margin_hard=0.55 margin_soft=1.10 exp=0.45 | cross_prefetch=0(t=2) flip_promote=0"
+        ],
+        "last_ecc": "[KTR4_ECC] steps=1499 verified=79 (5.3%) flips_repaired=14 ngram_hits=10 ngram_keys=14 avg_verify=260.4ms avg_exp=0.324 skip_rb=0",
+        "last_prof": "[KTR4_PROF] layers=3160 exps=1178 hit=724 miss=454 (hit=61.5%) io_ms=998.9 ids_sync_ms=1161.6 pf=0 pf_hit=0 flip_boost=0",
+        "prof_layers": 3160,
+        "prof_exps": 1178,
+        "prof_hit": 724,
+        "prof_miss": 454,
+        "prof_hit_pct": 61.5,
+        "io_ms": 998.9,
+        "ids_sync_ms": 1161.6,
+        "prefetched": 0,
+        "prefetch_hits": 0,
+        "flip_boosts": 0
+      },
+      "prompts": [
+        {
+          "wall_s": 236.101,
+          "pred_n": 192,
+          "pred_tps": 22.468,
+          "prompt_n": 66,
+          "prompt_tps": 0.29,
+          "text": "\n```cuda\n__global__ void warp_reduce_sum(const float* __restrict__ input, float* __restrict__ output, int n) {\n    int tid = blockIdx.x * blockDim.x + threadIdx.x;\n    float val = (tid < n) ? input[tid] : 0.0f;\n\n    // Warp-level reduction using shuffle-down\n    unsigned mask = 0xffffffffu;\n    for (int offset = 16; offset > 0; offset >>= 1) {\n        val += __shfl_down_sync(mask, val, offset);\n    }\n\n    // Lane 0 holds the warp sum\n    if ((threadIdx.x & 31) == 0) {\n        atomicAdd(output, val);\n    }\n}\n```\n\nExplanation: On Volta (SM 7.0) and newer architectures, independent thread scheduling allows threads within a warp to diver",
+          "id": "code_cuda_shfl"
+        },
+        {
+          "wall_s": 8.419,
+          "pred_n": 192,
+          "pred_tps": 24.116,
+          "prompt_n": 59,
+          "prompt_tps": 119.21,
+          "text": "\nLet's find the derivative of \\( f(x) = \\ln(x^2 + 1) \\cdot \\arctan(x) \\) step by step.\n\nWe use the product rule:\n\\[\nf'(x) = \\frac{d}{dx}[\\ln(x^2+1)] \\cdot \\arctan(x) + \\ln(x^2+1) \\cdot \\frac{d}{dx}[\\arctan(x)].\n\\]\n\nFirst derivative:\n\\[\n\\frac{d}{dx}[\\ln(x^2+1)] = \\frac{1}{x^2+1} \\cdot 2x = \\frac{2x}{x^2+1}.\n\\]\n\nSecond derivative:\n\\[\n\\frac{d}{dx}[\\arctan(x)] = \\frac{1}{x^2+1}.\n\\]\n\nThus:\n\\[\nf'(x) = \\frac{2x}{x^2+1} \\arctan(x",
+          "id": "math_deriv"
+        },
+        {
+          "wall_s": 8.546,
+          "pred_n": 191,
+          "pred_tps": 23.758,
+          "prompt_n": 63,
+          "prompt_tps": 115.693,
+          "text": "\n```sql\nSELECT id, name, dept, salary\nFROM (\n    SELECT \n        id, \n        name, \n        dept, \n        salary,\n        DENSE_RANK() OVER (PARTITION BY dept ORDER BY salary DESC) AS salary_rank\n    FROM employees\n) ranked\nWHERE salary_rank <= 2;\n```\n\nExplanation:\n- `PARTITION BY dept` resets the ranking for each department.\n- `ORDER BY salary DESC` ranks salaries from highest to lowest.\n- `DENSE_RANK()` handles ties cleanly: employees with equal salaries receive the same rank, so tied top salaries are included without gaps.\n- Filtering `salary_rank <= 2` returns the top 2 highest-paid employees per department, including ties at rank 2.\n- The outer query selects only the required columns (`id, name, dept, salary`).<|im_end|>",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 6.704,
+          "pred_n": 192,
+          "pred_tps": 31.012,
+          "prompt_n": 61,
+          "prompt_tps": 112.834,
+          "text": "\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im",
+          "id": "sys_coalesce"
+        },
+        {
+          "wall_s": 8.615,
+          "pred_n": 164,
+          "pred_tps": 20.489,
+          "prompt_n": 71,
+          "prompt_tps": 108.616,
+          "text": "\n1. **版籍奉還（1869年）**：藩主から土地（版籍）と人民（籍）の返還を求め、藩主を知藩事に任命して中央集権化を進めた。\n2. **廃藩置県（1871年）**：藩を廃止して県を設置し、知藩事を免職して府県知事を任命。中央集権体制を確立した。\n3. **明治維新の政治改革**：1868年の政体書に基づく太政官制の整備、版籍奉還、廃藩置県を通じて、封建体制から中央集権国家への移行を段階的に進めた。<|im_end|>",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 8.73,
+          "pred_n": 192,
+          "pred_tps": 23.138,
+          "prompt_n": 51,
+          "prompt_tps": 108.234,
+          "text": "\nHere's a Rust function that finds the longest substring without repeating characters in O(n) time using a sliding window, along with 2 unit tests:\n\n```rust\nuse std::collections::HashMap;\n\nfn longest_substring_without_repeating(s: &str) -> String {\n    let chars: Vec<char> = s.chars().collect();\n    let mut char_index: HashMap<char, usize> = HashMap::new();\n    let mut start = 0;\n    let mut max_len = 0;\n    let mut max_start = 0;\n\n    for (end, &ch) in chars.iter().enumerate() {\n        if let Some(&prev_index) = char_index.get(&ch) {\n            if prev_index >= start {\n                start = prev_index + 1;\n            }\n        }\n        char_index.insert(ch, end);\n        let current_len = end - start + 1;\n        if current_len > max_len",
+          "id": "code_rust_sub"
+        },
+        {
+          "wall_s": 7.751,
+          "pred_n": 192,
+          "pred_tps": 26.522,
+          "prompt_n": 62,
+          "prompt_tps": 113.643,
+          "text": "\n件名：【事前送付】来週水曜日打ち合わせ資料のご送付について（〇〇株式会社 〇〇様）\n\n〇〇株式会社\n〇〇部 〇〇様\n\nいつもお世話になっております。\n△△株式会社の□□でございます。\n\nさて、来週水曜日に予定しております打ち合わせに関連し、当日使用する資料を事前にご送付申し上げます。\nご多用のところ恐れ入りますが、ご確認のほどよろしくお願い申し上げます。\n\nなお、内容にご不明な点がございましたら、何なりとお申し付けくださいませ。\n\n引き続き、どうぞよろしくお願い申し上げます。\n\n――――――――――――――――――――――――――――――――――――――――\n△△株式会社\n□□部 □□\nTEL：",
+          "id": "ja_keigo_mail"
+        },
+        {
+          "wall_s": 9.263,
+          "pred_n": 192,
+          "pred_tps": 21.608,
+          "prompt_n": 46,
+          "prompt_tps": 109.536,
+          "text": "\nWe need compute \\(7^{2026} \\mod 100\\). Let's proceed step-by-step using Euler's totient theorem where applicable.\n\nFirst, note that \\(100 = 4 \\times 25\\), and \\(\\gcd(7,100)=1\\), so Euler's theorem applies modulo 100 with \\(\\phi(100)=40\\). But exponent 2026 is large; we can reduce exponent modulo 40 for mod 100? Wait Euler's theorem says \\(a^{\\phi(n)} \\equiv 1 \\mod n\\) if gcd(a,n)=1. So \\(7^{40} \\equiv 1 \\mod 100\\). Then \\(7^{2026} = 7^{2026 \\mod 40} \\times (7^{40})^{\\lfloor 2026/40 \\rfloor} \\equiv 7^{2026 \\mod 40} \\mod 100\\). Compute 2026 mod 40: ",
+          "id": "math_euler_mod"
+        }
+      ]
+    },
+    "B_prefetch2_flip_24g": {
+      "arm": "B_prefetch2_flip_24g",
+      "cache_gb": 24,
+      "extra_env": {
+        "LLAMA_KTR4_CROSS_PREFETCH": "1",
+        "LLAMA_KTR4_CROSS_PREFETCH_THREADS": "2",
+        "LLAMA_KTR4_FLIP_PROMOTE": "1"
+      },
+      "gpu_mem_mib": {
+        "0": 309,
+        "1": 309,
+        "2": 309,
+        "3": 309,
+        "4": 6690,
+        "5": 0,
+        "6": 309,
+        "7": 309,
+        "8": 262
+      },
+      "mean_pred_tps": 24.362,
+      "total_pred_tokens": 1517,
+      "total_wall_s": 295.158,
+      "ktr4_stats": {
+        "gpu_banner": [
+          "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=1 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=0(cap=256) | margin_hard=0.55 margin_soft=1.10 exp=0.45 | cross_prefetch=1(t=2) flip_promote=1"
+        ],
+        "last_ecc": "[KTR4_ECC] steps=1424 verified=81 (5.7%) flips_repaired=20 ngram_hits=7 ngram_keys=20 avg_verify=250.7ms avg_exp=0.322 skip_rb=0",
+        "last_prof": "[KTR4_PROF] layers=3240 exps=1145 hit=1127 miss=18 (hit=98.4%) io_ms=42.6 ids_sync_ms=1206.9 pf=415 pf_hit=37 flip_boost=299",
+        "prof_layers": 3240,
+        "prof_exps": 1145,
+        "prof_hit": 1127,
+        "prof_miss": 18,
+        "prof_hit_pct": 98.4,
+        "io_ms": 42.6,
+        "ids_sync_ms": 1206.9,
+        "prefetched": 415,
+        "prefetch_hits": 37,
+        "flip_boosts": 299
+      },
+      "prompts": [
+        {
+          "wall_s": 237.257,
+          "pred_n": 192,
+          "pred_tps": 22.558,
+          "prompt_n": 66,
+          "prompt_tps": 0.288,
+          "text": "\n```cuda\n__global__ void warp_reduce_sum(const float* __restrict__ input, float* __restrict__ output, int n) {\n    int tid = blockIdx.x * blockDim.x + threadIdx.x;\n    float val = (tid < n) ? input[tid] : 0.0f;\n\n    // Warp-level reduction using shuffle-down\n    unsigned mask = 0xffffffffu;\n    for (int offset = 16; offset > 0; offset >>= 1) {\n        val += __shfl_down_sync(mask, val, offset);\n    }\n\n    // Lane 0 holds the warp sum\n    if ((threadIdx.x & 31) == 0) {\n        atomicAdd(output, val);\n    }\n}\n```\n\nExplanation of full mask requirement:\nOn Volta (SM 7.0) and newer architectures, independent thread scheduling allows threads within",
+          "id": "code_cuda_shfl"
+        },
+        {
+          "wall_s": 8.75,
+          "pred_n": 192,
+          "pred_tps": 23.184,
+          "prompt_n": 59,
+          "prompt_tps": 116.443,
+          "text": "\nLet's find the derivative of \\( f(x) = \\ln(x^2 + 1) \\cdot \\arctan(x) \\) step by step.\n\nWe use the product rule:\n\\[\nf'(x) = \\frac{d}{dx}[\\ln(x^2+1)] \\cdot \\arctan(x) + \\ln(x^2+1) \\cdot \\frac{d}{dx}[\\arctan(x)].\n\\]\n\nFirst, compute derivatives:\n\\[\n\\frac{d}{dx}[\\ln(x^2+1)] = \\frac{2x}{x^2+1},\n\\]\n\\[\n\\frac{d}{dx}[\\arctan(x)] = \\frac{1}{x^2+1}.\n\\]\n\nThus:\n\\[\nf'(x) = \\frac{2x}{x^2+1} \\arctan(x) + \\ln(x^2+1) \\cdot \\frac{1}{",
+          "id": "math_deriv"
+        },
+        {
+          "wall_s": 8.384,
+          "pred_n": 192,
+          "pred_tps": 24.369,
+          "prompt_n": 63,
+          "prompt_tps": 116.34,
+          "text": "\n```sql\nSELECT id, name, dept, salary\nFROM (\n    SELECT \n        id, \n        name, \n        dept, \n        salary,\n        DENSE_RANK() OVER (PARTITION BY dept ORDER BY salary DESC) AS salary_rank\n    FROM employees\n) ranked\nWHERE salary_rank <= 2;\n```\n\nExplanation:\n- `PARTITION BY dept` groups employees by department.\n- `ORDER BY salary DESC` ranks salaries within each department.\n- `DENSE_RANK()` handles ties cleanly (e.g., if two employees share the same salary, they get the same rank, and the next rank is not skipped).\n- The outer query filters to `salary_rank <= 2`, returning the top 2 highest-paid employees per department (including ties if applicable).\n- This approach ensures no gaps in ranking due to ties, unlike `ROW_NUMBER()` which would arbitrarily break ties.<",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 6.597,
+          "pred_n": 192,
+          "pred_tps": 31.462,
+          "prompt_n": 61,
+          "prompt_tps": 116.814,
+          "text": "\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im",
+          "id": "sys_coalesce"
+        },
+        {
+          "wall_s": 8.848,
+          "pred_n": 173,
+          "pred_tps": 20.98,
+          "prompt_n": 71,
+          "prompt_tps": 110.156,
+          "text": "\n1. **版籍奉還（1869年）**：藩主から土地（版籍）と人民（籍）の返還を求め、藩主を知藩事に任命して中央集権化を進めた。\n2. **廃藩置県（1871年）**：藩を廃止して県を設置し、知藩事を免職して府県知事を任命。中央集権体制を確立した。\n3. **明治維新の政治改革**：1868年の政体書による五箇条の御誓文・太政官制の整備、1871年の廃藩置県まで、中央集権化と身分制度の再編（四民平等）を段階的に進めた。<|im_end|>",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 8.659,
+          "pred_n": 192,
+          "pred_tps": 23.321,
+          "prompt_n": 51,
+          "prompt_tps": 109.814,
+          "text": "\nHere's a Rust function that finds the longest substring without repeating characters in O(n) time using a sliding window, along with 2 unit tests:\n\n```rust\nuse std::collections::HashMap;\n\nfn longest_substring_without_repeating(s: &str) -> String {\n    let chars: Vec<char> = s.chars().collect();\n    let mut char_index: HashMap<char, usize> = HashMap::new();\n    let mut start = 0;\n    let mut max_len = 0;\n    let mut max_start = 0;\n\n    for (end, &ch) in chars.iter().enumerate() {\n        if let Some(&prev_index) = char_index.get(&ch) {\n            if prev_index >= start {\n                start = prev_index + 1;\n            }\n        }\n        char_index.insert(ch, end);\n        if end - start + 1 > max_len {\n            max_len = end - start",
+          "id": "code_rust_sub"
+        },
+        {
+          "wall_s": 7.783,
+          "pred_n": 192,
+          "pred_tps": 26.44,
+          "prompt_n": 62,
+          "prompt_tps": 111.446,
+          "text": "\n件名：【事前送付】来週水曜日打ち合わせ資料のご送付について（ご案内）\n\n〇〇株式会社\n△△部 課長 □□様\n\nいつもお世話になっております。\n〇〇株式会社の××（あなたの名前）でございます。\n\nさて、来週水曜日に予定しております打ち合わせに関連する資料を、事前にご送付申し上げます。\nご多用のところ恐れ入りますが、ご確認のほどよろしくお願い申し上げます。\n\nなお、内容にご不明な点がございましたら、何なりとお申し付けくださいませ。\n引き続き、どうぞよろしくお願い申し上げます。\n\n――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――",
+          "id": "ja_keigo_mail"
+        },
+        {
+          "wall_s": 8.88,
+          "pred_n": 192,
+          "pred_tps": 22.583,
+          "prompt_n": 46,
+          "prompt_tps": 109.801,
+          "text": "\nAlright, let's break this down step by step.\n\nWe want to compute \\( 7^{2026} \\mod 100 \\).\n\n---\n\n### Step 1: Recognize that \\( \\gcd(7, 100) = 1 \\)\n\nSince 7 and 100 are coprime, Euler's totient theorem applies:\n\n\\[\n7^{\\phi(100)} \\equiv 1 \\mod 100\n\\]\n\n---\n\n### Step 2: Compute \\( \\phi(100) \\)\n\n\\( 100 = 2^2 \\cdot 5^2 \\).\n\n\\[\n\\phi(100) = 100 \\left(1 - \\frac{1}{2}\\right)\\left(1 - \\frac{1}{5}\\right) = 100 \\cdot \\frac{1}{2} \\cdot \\frac{4}{5} = 40\n\\]\n\nSo:\n\n\\[\n7^{40} \\equiv 1 \\mod 100",
+          "id": "math_euler_mod"
+        }
+      ]
+    },
+    "C_prefetch4_flip_24g": {
+      "arm": "C_prefetch4_flip_24g",
+      "cache_gb": 24,
+      "extra_env": {
+        "LLAMA_KTR4_CROSS_PREFETCH": "1",
+        "LLAMA_KTR4_CROSS_PREFETCH_THREADS": "4",
+        "LLAMA_KTR4_FLIP_PROMOTE": "1"
+      },
+      "gpu_mem_mib": {
+        "0": 309,
+        "1": 309,
+        "2": 309,
+        "3": 309,
+        "4": 6690,
+        "5": 0,
+        "6": 309,
+        "7": 309,
+        "8": 262
+      },
+      "mean_pred_tps": 24.172,
+      "total_pred_tokens": 1508,
+      "total_wall_s": 290.918,
+      "ktr4_stats": {
+        "gpu_banner": [
+          "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=1 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=0(cap=256) | margin_hard=0.55 margin_soft=1.10 exp=0.45 | cross_prefetch=1(t=4) flip_promote=1"
+        ],
+        "last_ecc": "[KTR4_ECC] steps=1502 verified=81 (5.4%) flips_repaired=14 ngram_hits=7 ngram_keys=14 avg_verify=245.8ms avg_exp=0.323 skip_rb=0",
+        "last_prof": "[KTR4_PROF] layers=3240 exps=1275 hit=1253 miss=22 (hit=98.3%) io_ms=54.4 ids_sync_ms=1316.4 pf=454 pf_hit=40 flip_boost=237",
+        "prof_layers": 3240,
+        "prof_exps": 1275,
+        "prof_hit": 1253,
+        "prof_miss": 22,
+        "prof_hit_pct": 98.3,
+        "io_ms": 54.4,
+        "ids_sync_ms": 1316.4,
+        "prefetched": 454,
+        "prefetch_hits": 40,
+        "flip_boosts": 237
+      },
+      "prompts": [
+        {
+          "wall_s": 232.523,
+          "pred_n": 192,
+          "pred_tps": 22.515,
+          "prompt_n": 66,
+          "prompt_tps": 0.295,
+          "text": "\n```cuda\n__global__ void warp_reduce_sum(const float* __restrict__ input, float* __restrict__ output, int n) {\n    int tid = blockIdx.x * blockDim.x + threadIdx.x;\n    float val = (tid < n) ? input[tid] : 0.0f;\n\n    // Warp-level reduction using shuffle-down\n    unsigned mask = 0xffffffffu;\n    for (int offset = 16; offset > 0; offset >>= 1) {\n        val += __shfl_down_sync(mask, val, offset);\n    }\n\n    // Lane 0 holds the warp sum\n    if ((threadIdx.x & 31) == 0) {\n        atomicAdd(output, val);\n    }\n}\n```\n\nExplanation: On Volta (SM 7.0) and newer architectures, independent thread scheduling means threads in a warp can diver",
+          "id": "code_cuda_shfl"
+        },
+        {
+          "wall_s": 8.37,
+          "pred_n": 192,
+          "pred_tps": 24.294,
+          "prompt_n": 59,
+          "prompt_tps": 117.127,
+          "text": "\nLet's find the derivative of \\( f(x) = \\ln(x^2 + 1) \\cdot \\arctan(x) \\) step by step.\n\nWe use the product rule:\n\\[\nf'(x) = \\frac{d}{dx}[\\ln(x^2+1)] \\cdot \\arctan(x) + \\ln(x^2+1) \\cdot \\frac{d}{dx}[\\arctan(x)].\n\\]\n\nFirst derivative:\n\\[\n\\frac{d}{dx}[\\ln(x^2+1)] = \\frac{1}{x^2+1} \\cdot 2x = \\frac{2x}{x^2+1}.\n\\]\n\nSecond derivative:\n\\[\n\\frac{d}{dx}[\\arctan(x)] = \\frac{1}{x^2+1}.\n\\]\n\nThus:\n\\[\nf'(x) = \\frac{2x}{x^2+1} \\arctan(x",
+          "id": "math_deriv"
+        },
+        {
+          "wall_s": 8.508,
+          "pred_n": 192,
+          "pred_tps": 23.951,
+          "prompt_n": 63,
+          "prompt_tps": 119.048,
+          "text": "\n```sql\nWITH ranked AS (\n    SELECT\n        id,\n        name,\n        dept,\n        salary,\n        DENSE_RANK() OVER (PARTITION BY dept ORDER BY salary DESC) AS salary_rank\n    FROM employees\n)\nSELECT\n    id,\n    name,\n    dept,\n    salary\nFROM ranked\nWHERE salary_rank <= 2\nORDER BY dept, salary DESC, id;\n```\n\nNotes:\n- `DENSE_RANK()` handles ties cleanly: if multiple employees share the same salary, they receive the same rank, so all tied top salaries are included when `salary_rank <= 2`.\n- `PARTITION BY dept` computes ranks independently per department.\n- `ORDER BY salary DESC` ensures highest salaries get rank 1.\n- Final `ORDER BY dept, salary DESC, id` gives deterministic output.\n- If you want exactly 2 rows per department even with ties,",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 6.749,
+          "pred_n": 192,
+          "pred_tps": 30.785,
+          "prompt_n": 61,
+          "prompt_tps": 112.666,
+          "text": "\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im",
+          "id": "sys_coalesce"
+        },
+        {
+          "wall_s": 9.22,
+          "pred_n": 164,
+          "pred_tps": 19.865,
+          "prompt_n": 71,
+          "prompt_tps": 70.39,
+          "text": "\n1. **版籍奉還（1869年）**：藩主から土地（版籍）と人民（籍）の返還を求め、藩主を知藩事に任命して中央集権化を進めた。\n2. **廃藩置県（1871年）**：藩を廃止して県を設置し、知藩事を免職して府県知事を任命。中央集権体制を確立した。\n3. **明治維新の政治改革**：1868年の政体書に基づく太政官制の整備、版籍奉還、廃藩置県を通じて、封建体制から中央集権国家への移行を段階的に進めた。<|im_end|>",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 8.511,
+          "pred_n": 192,
+          "pred_tps": 23.745,
+          "prompt_n": 51,
+          "prompt_tps": 110.138,
+          "text": "\nHere's a Rust function that finds the longest substring without repeating characters in O(n) time using a sliding window, along with 2 unit tests:\n\n```rust\nuse std::collections::HashMap;\n\nfn longest_substring_without_repeating(s: &str) -> String {\n    let chars: Vec<char> = s.chars().collect();\n    let mut char_index: HashMap<char, usize> = HashMap::new();\n    let mut start = 0;\n    let mut max_len = 0;\n    let mut max_start = 0;\n\n    for (end, &ch) in chars.iter().enumerate() {\n        if let Some(&prev_index) = char_index.get(&ch) {\n            if prev_index >= start {\n                start = prev_index + 1;\n            }\n        }\n        char_index.insert(ch, end);\n        if end - start + 1 > max_len {\n            max_len = end - start",
+          "id": "code_rust_sub"
+        },
+        {
+          "wall_s": 7.633,
+          "pred_n": 192,
+          "pred_tps": 26.919,
+          "prompt_n": 62,
+          "prompt_tps": 115.979,
+          "text": "\n件名：【事前送付】来週水曜日打ち合わせ資料のご送付について（〇〇株式会社 〇〇様）\n\n〇〇株式会社\n〇〇部 〇〇様\n\nいつもお世話になっております。\n△△株式会社の□□でございます。\n\nさて、来週水曜日に予定しております打ち合わせに関連する資料を、事前にご送付申し上げます。\nご多用のところ恐れ入りますが、ご確認のほどよろしくお願い申し上げます。\n\nなお、内容にご不明な点がございましたら、何なりとお申し付けくださいませ。\n引き続き、どうぞよろしくお願い申し上げます。\n\n――――――――――――――――――――――――――――――――――――――――\n【添付資料】\n・来週水曜日打ち合わせ資料",
+          "id": "ja_keigo_mail"
+        },
+        {
+          "wall_s": 9.404,
+          "pred_n": 192,
+          "pred_tps": 21.303,
+          "prompt_n": 46,
+          "prompt_tps": 106.049,
+          "text": "\nAlright, let's break this down step by step.\n\nWe want to compute \\( 7^{2026} \\mod 100 \\).\n\n---\n\n### Step 1: Recognize that 100 is not prime, but Euler's theorem applies if gcd(7, 100) = 1.\n\nYes, gcd(7, 100) = 1, so Euler's theorem applies:\n\n\\[\n7^{\\phi(100)} \\equiv 1 \\mod 100\n\\]\n\n---\n\n### Step 2: Compute \\(\\phi(100)\\).\n\n\\(100 = 2^2 \\cdot 5^2\\).\n\n\\[\n\\phi(100) = 100 \\left(1 - \\frac{1}{2}\\right)\\left(1 - \\frac{1}{5}\\right) = 100 \\cdot \\frac{1}{2} \\cdot \\frac{4}{5} = 40\n\\]\n\nSo:\n\n\\[\n7^{40}",
+          "id": "math_euler_mod"
+        }
+      ]
+    },
+    "D_baseline_6g": {
+      "arm": "D_baseline_6g",
+      "cache_gb": 6,
+      "extra_env": {
+        "LLAMA_KTR4_CROSS_PREFETCH": "0",
+        "LLAMA_KTR4_FLIP_PROMOTE": "0"
+      },
+      "gpu_mem_mib": {
+        "0": 309,
+        "1": 309,
+        "2": 309,
+        "3": 309,
+        "4": 6690,
+        "5": 0,
+        "6": 309,
+        "7": 309,
+        "8": 262
+      },
+      "mean_pred_tps": 23.704,
+      "total_pred_tokens": 1518,
+      "total_wall_s": 282.525,
+      "ktr4_stats": {
+        "gpu_banner": [
+          "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=1 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=0(cap=256) | margin_hard=0.55 margin_soft=1.10 exp=0.45 | cross_prefetch=0(t=2) flip_promote=0"
+        ],
+        "last_ecc": "[KTR4_ECC] steps=1512 verified=96 (6.3%) flips_repaired=21 ngram_hits=17 ngram_keys=21 avg_verify=99.1ms avg_exp=0.324 skip_rb=0",
+        "last_prof": "[KTR4_PROF] layers=3840 exps=1479 hit=982 miss=497 (hit=66.4%) io_ms=1164.3 ids_sync_ms=1449.2 pf=0 pf_hit=0 flip_boost=0",
+        "prof_layers": 3840,
+        "prof_exps": 1479,
+        "prof_hit": 982,
+        "prof_miss": 497,
+        "prof_hit_pct": 66.4,
+        "io_ms": 1164.3,
+        "ids_sync_ms": 1449.2,
+        "prefetched": 0,
+        "prefetch_hits": 0,
+        "flip_boosts": 0
+      },
+      "prompts": [
+        {
+          "wall_s": 222.3,
+          "pred_n": 192,
+          "pred_tps": 21.885,
+          "prompt_n": 66,
+          "prompt_tps": 0.309,
+          "text": "\n```cuda\n__global__ void warp_reduce_sum(const float* __restrict__ input, float* __restrict__ output, int n) {\n    int tid = blockIdx.x * blockDim.x + threadIdx.x;\n    float val = (tid < n) ? input[tid] : 0.0f;\n\n    // Warp-level reduction using shuffle-down\n    unsigned mask = 0xffffffffu;\n    for (int offset = 16; offset > 0; offset >>= 1) {\n        val += __shfl_down_sync(mask, val, offset);\n    }\n\n    // Lane 0 holds the warp sum\n    if ((threadIdx.x & 31) == 0) {\n        atomicAdd(output, val);\n    }\n}\n```\n\nExplanation of full mask requirement:\n- On Volta (sm_70) and newer architectures, independent thread scheduling allows threads within a",
+          "id": "code_cuda_shfl"
+        },
+        {
+          "wall_s": 8.744,
+          "pred_n": 192,
+          "pred_tps": 23.168,
+          "prompt_n": 59,
+          "prompt_tps": 119.023,
+          "text": "\nLet's find the derivative of \\( f(x) = \\ln(x^2 + 1) \\cdot \\arctan(x) \\) step by step.\n\nWe use the product rule:\n\\[\nf'(x) = \\frac{d}{dx}[\\ln(x^2+1)] \\cdot \\arctan(x) + \\ln(x^2+1) \\cdot \\frac{d}{dx}[\\arctan(x)].\n\\]\n\nFirst, compute derivatives:\n\\[\n\\frac{d}{dx}[\\ln(x^2+1)] = \\frac{2x}{x^2+1},\n\\]\n\\[\n\\frac{d}{dx}[\\arctan(x)] = \\frac{1}{x^2+1}.\n\\]\n\nThus:\n\\[\nf'(x) = \\frac{2x}{x^2+1} \\arctan(x) + \\ln(x^2+1) \\cdot \\frac{1}{",
+          "id": "math_deriv"
+        },
+        {
+          "wall_s": 8.78,
+          "pred_n": 192,
+          "pred_tps": 23.183,
+          "prompt_n": 63,
+          "prompt_tps": 117.472,
+          "text": "\n```sql\nSELECT id, name, dept, salary\nFROM (\n    SELECT \n        id, \n        name, \n        dept, \n        salary,\n        DENSE_RANK() OVER (PARTITION BY dept ORDER BY salary DESC) AS salary_rank\n    FROM employees\n) ranked\nWHERE salary_rank <= 2;\n```\n\nExplanation:\n- `PARTITION BY dept` groups employees by department.\n- `ORDER BY salary DESC` ranks salaries within each department.\n- `DENSE_RANK()` handles ties cleanly: employees with equal salaries receive the same rank, so ties at rank 2 are included without gaps.\n- The outer query filters to `salary_rank <= 2`, returning the top 2 highest-paid employees per department (including ties at rank 2).\n- If you want exactly 2 rows per department even with ties, use `ROW_NUMBER()` instead; `DENSE_RANK",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 6.778,
+          "pred_n": 192,
+          "pred_tps": 30.624,
+          "prompt_n": 61,
+          "prompt_tps": 113.648,
+          "text": "\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im",
+          "id": "sys_coalesce"
+        },
+        {
+          "wall_s": 10.538,
+          "pred_n": 174,
+          "pred_tps": 18.407,
+          "prompt_n": 71,
+          "prompt_tps": 62.642,
+          "text": "\n1. **版籍奉還（1869年）**：藩主の領地・人民の支配権を朝廷に返還させ、藩主を知藩事に任命して中央集権化の第一歩を築いた。\n2. **廃藩置県（1871年）**：藩を廃止して県を設置し、知藩事を免職して府県知事を任命することで、地方行政を中央集権体制へ移行させた。\n3. **明治維新の政治改革**：1868年の政体書による三権分立体制の確立、版籍奉還・廃藩置県を通じた中央集権化、さらに1871年の太政官制改革による行政機構の整備を進めた。<|im_end|>",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 8.22,
+          "pred_n": 192,
+          "pred_tps": 24.485,
+          "prompt_n": 51,
+          "prompt_tps": 122.73,
+          "text": "\nHere's a Rust function that finds the longest substring without repeating characters in O(n) time using a sliding window, along with 2 unit tests:\n\n```rust\nuse std::collections::HashMap;\n\nfn longest_substring_without_repeating(s: &str) -> usize {\n    let mut char_index: HashMap<char, usize> = HashMap::new();\n    let mut max_len = 0;\n    let mut start = 0;\n\n    for (end, ch) in s.chars().enumerate() {\n        if let Some(&prev_index) = char_index.get(&ch) {\n            start = start.max(prev_index + 1);\n        }\n        char_index.insert(ch, end);\n        max_len = max_len.max(end - start + 1);\n    }\n\n    max_len\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn test_longest_substring_without_re",
+          "id": "code_rust_sub"
+        },
+        {
+          "wall_s": 7.645,
+          "pred_n": 192,
+          "pred_tps": 26.88,
+          "prompt_n": 62,
+          "prompt_tps": 115.666,
+          "text": "\n件名：【事前送付】来週水曜日打ち合わせ資料のご送付について（〇〇株式会社 〇〇様）\n\n〇〇株式会社\n〇〇部 〇〇様\n\nいつもお世話になっております。\n△△株式会社の□□でございます。\n\nさて、来週水曜日に予定しております打ち合わせに関連し、当日使用する資料を事前にご送付申し上げます。\nご多用のところ恐れ入りますが、ご確認のほどよろしくお願い申し上げます。\n\nなお、内容にご不明な点がございましたら、何なりとお申し付けくださいませ。\n\n引き続き、どうぞよろしくお願い申し上げます。\n\n――――――――――――――――――――――――――――――――――――――――\n△△株式会社\n□□部 □□\nTEL：",
+          "id": "ja_keigo_mail"
+        },
+        {
+          "wall_s": 9.52,
+          "pred_n": 192,
+          "pred_tps": 20.997,
+          "prompt_n": 46,
+          "prompt_tps": 109.673,
+          "text": "\nWe need compute \\(7^{2026} \\mod 100\\). Let's proceed step-by-step using Euler's totient theorem where applicable.\n\nFirst, note that \\(100 = 4 \\times 25\\), and \\(\\gcd(7,100)=1\\), so Euler's theorem applies modulo 100 with \\(\\phi(100)=40\\). But exponent 2026 is large; we can reduce exponent modulo 40 for mod 100? Wait Euler's theorem says \\(7^{40} \\equiv 1 \\mod 100\\) since gcd(7,100)=1. So \\(7^{2026} \\equiv 7^{2026 \\mod 40} \\mod 100\\). Compute \\(2026 \\mod 40\\): \\(2026 = 40*50 + 26\\), so remainder 26. Thus \\(7^{2026} \\equiv 7^{26} \\mod 100\\).\n\nNow compute \\(7^{26",
+          "id": "math_euler_mod"
+        }
+      ]
+    },
+    "E_prefetch4_flip_6g": {
+      "arm": "E_prefetch4_flip_6g",
+      "cache_gb": 6,
+      "extra_env": {
+        "LLAMA_KTR4_CROSS_PREFETCH": "1",
+        "LLAMA_KTR4_CROSS_PREFETCH_THREADS": "4",
+        "LLAMA_KTR4_FLIP_PROMOTE": "1"
+      },
+      "gpu_mem_mib": {
+        "0": 309,
+        "1": 309,
+        "2": 309,
+        "3": 309,
+        "4": 6690,
+        "5": 0,
+        "6": 309,
+        "7": 309,
+        "8": 262
+      },
+      "mean_pred_tps": 24.101,
+      "total_pred_tokens": 1517,
+      "total_wall_s": 279.69,
+      "ktr4_stats": {
+        "gpu_banner": [
+          "[KTR4_GPU] Enabled ECC-KTR4 | exact_mode=lowbit | overlay_hot_use=1 | exact_max_bits=1.20 | min_w_share=0.16 | exact_prefill=0(cap=256) | margin_hard=0.55 margin_soft=1.10 exp=0.45 | cross_prefetch=1(t=4) flip_promote=1"
+        ],
+        "last_ecc": "[KTR4_ECC] steps=1387 verified=84 (6.1%) flips_repaired=17 ngram_hits=10 ngram_keys=17 avg_verify=97.2ms avg_exp=0.322 skip_rb=0",
+        "last_prof": "[KTR4_PROF] layers=3360 exps=1262 hit=1246 miss=16 (hit=98.7%) io_ms=34.5 ids_sync_ms=1303.0 pf=430 pf_hit=36 flip_boost=230",
+        "prof_layers": 3360,
+        "prof_exps": 1262,
+        "prof_hit": 1246,
+        "prof_miss": 16,
+        "prof_hit_pct": 98.7,
+        "io_ms": 34.5,
+        "ids_sync_ms": 1303.0,
+        "prefetched": 430,
+        "prefetch_hits": 36,
+        "flip_boosts": 230
+      },
+      "prompts": [
+        {
+          "wall_s": 220.109,
+          "pred_n": 192,
+          "pred_tps": 22.689,
+          "prompt_n": 66,
+          "prompt_tps": 0.312,
+          "text": "\n```cuda\n__global__ void warp_reduce_sum(const float* __restrict__ input, float* __restrict__ output, int n) {\n    int tid = blockIdx.x * blockDim.x + threadIdx.x;\n    float val = (tid < n) ? input[tid] : 0.0f;\n\n    // Warp-level reduction using shuffle-down\n    unsigned mask = 0xffffffffu;\n    for (int offset = 16; offset > 0; offset >>= 1) {\n        val += __shfl_down_sync(mask, val, offset);\n    }\n\n    // Lane 0 holds the warp sum\n    if ((threadIdx.x & 31) == 0) {\n        atomicAdd(output, val);\n    }\n}\n```\n\nExplanation of full mask requirement:\n- On Volta (sm_70) and newer architectures, independent thread scheduling allows threads within a",
+          "id": "code_cuda_shfl"
+        },
+        {
+          "wall_s": 8.699,
+          "pred_n": 192,
+          "pred_tps": 23.39,
+          "prompt_n": 59,
+          "prompt_tps": 111.588,
+          "text": "\nLet's find the derivative of \\( f(x) = \\ln(x^2 + 1) \\cdot \\arctan(x) \\) step by step.\n\nWe use the product rule:\n\\[\nf'(x) = \\frac{d}{dx}[\\ln(x^2+1)] \\cdot \\arctan(x) + \\ln(x^2+1) \\cdot \\frac{d}{dx}[\\arctan(x)].\n\\]\n\nFirst, compute derivatives:\n\\[\n\\frac{d}{dx}[\\ln(x^2+1)] = \\frac{2x}{x^2+1},\n\\]\n\\[\n\\frac{d}{dx}[\\arctan(x)] = \\frac{1}{x^2+1}.\n\\]\n\nThus:\n\\[\nf'(x) = \\frac{2x}{x^2+1} \\arctan(x) + \\ln(x^2+1) \\cdot \\frac{1}{",
+          "id": "math_deriv"
+        },
+        {
+          "wall_s": 8.443,
+          "pred_n": 191,
+          "pred_tps": 24.087,
+          "prompt_n": 63,
+          "prompt_tps": 114.408,
+          "text": "\n```sql\nSELECT id, name, dept, salary\nFROM (\n    SELECT \n        id, \n        name, \n        dept, \n        salary,\n        DENSE_RANK() OVER (PARTITION BY dept ORDER BY salary DESC) AS salary_rank\n    FROM employees\n) ranked\nWHERE salary_rank <= 2;\n```\n\nExplanation:\n- `PARTITION BY dept` groups employees by department.\n- `ORDER BY salary DESC` ranks salaries within each department.\n- `DENSE_RANK()` handles ties cleanly: if two employees share the same salary, they receive the same rank, and the next rank is not skipped (unlike `RANK()`).\n- Filtering `salary_rank <= 2` returns the top 2 highest-paid employees per department, including ties at rank 2.\n- The outer query selects the relevant columns from the ranked subquery.<|im_end|>",
+          "id": "code_sql"
+        },
+        {
+          "wall_s": 6.797,
+          "pred_n": 192,
+          "pred_tps": 30.58,
+          "prompt_n": 61,
+          "prompt_tps": 111.633,
+          "text": "\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im_start|>assistant\n<|im",
+          "id": "sys_coalesce"
+        },
+        {
+          "wall_s": 10.625,
+          "pred_n": 174,
+          "pred_tps": 18.883,
+          "prompt_n": 71,
+          "prompt_tps": 48.688,
+          "text": "\n1. **版籍奉還（1869年）**：藩主の領地・人民の支配権を朝廷に返還させ、藩主を知藩事に任命して中央集権化の第一歩を築いた。\n2. **廃藩置県（1871年）**：藩を廃止して県を設置し、知藩事を免職して府県知事を任命することで、地方行政を中央集権体制へ移行させた。\n3. **明治維新の政治改革**：1868年の政体書による三権分立体制の確立、版籍奉還・廃藩置県を通じた中央集権化、さらに1871年の太政官制改革による行政機構の整備を進めた。<|im_end|>",
+          "id": "history_meiji"
+        },
+        {
+          "wall_s": 8.378,
+          "pred_n": 192,
+          "pred_tps": 24.124,
+          "prompt_n": 51,
+          "prompt_tps": 111.622,
+          "text": "\nHere's a Rust function that finds the longest substring without repeating characters in O(n) time using a sliding window, along with 2 unit tests:\n\n```rust\nuse std::collections::HashMap;\n\nfn longest_substring_without_repeating(s: &str) -> String {\n    let chars: Vec<char> = s.chars().collect();\n    let mut char_index: HashMap<char, usize> = HashMap::new();\n    let mut start = 0;\n    let mut max_len = 0;\n    let mut max_start = 0;\n\n    for (end, &ch) in chars.iter().enumerate() {\n        if let Some(&prev_index) = char_index.get(&ch) {\n            if prev_index >= start {\n                start = prev_index + 1;\n            }\n        }\n        char_index.insert(ch, end);\n        let current_len = end - start + 1;\n        if current_len > max_len",
+          "id": "code_rust_sub"
+        },
+        {
+          "wall_s": 7.767,
+          "pred_n": 192,
+          "pred_tps": 26.423,
+          "prompt_n": 62,
+          "prompt_tps": 115.867,
+          "text": "\n件名：【事前送付】来週水曜日打ち合わせ資料のご送付について\n\n〇〇株式会社\n△△部 部長 □□様\n\nいつもお世話になっております。\n株式会社××の△△でございます。\n\nさて、来週水曜日に予定しております打ち合わせに関連し、事前に資料を送付させていただきたく存じます。\nお忙しいところ恐れ入りますが、ご確認のほどよろしくお願い申し上げます。\n\nなお、資料に関するご不明な点がございましたら、どうぞお気軽にお知らせくださいませ。\n\n引き続き、どうぞよろしくお願い申し上げます。\n\n――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――",
+          "id": "ja_keigo_mail"
+        },
+        {
+          "wall_s": 8.872,
+          "pred_n": 192,
+          "pred_tps": 22.632,
+          "prompt_n": 46,
+          "prompt_tps": 107.414,
+          "text": "\nAlright, let's break this down step by step.\n\nWe want to compute \\( 7^{2026} \\mod 100 \\).\n\n---\n\n### Step 1: Recognize that \\( \\gcd(7, 100) = 1 \\)\n\nSince 7 and 100 are coprime, Euler's totient theorem applies:\n\n\\[\n7^{\\phi(100)} \\equiv 1 \\mod 100\n\\]\n\n---\n\n### Step 2: Compute \\( \\phi(100) \\)\n\n\\( 100 = 2^2 \\cdot 5^2 \\).\n\n\\[\n\\phi(100) = 100 \\left(1 - \\frac{1}{2}\\right)\\left(1 - \\frac{1}{5}\\right) = 100 \\cdot \\frac{1}{2} \\cdot \\frac{4}{5} = 40\n\\]\n\nSo:\n\n\\[\n7^{40} \\equiv 1 \\mod 100",
+          "id": "math_euler_mod"
+        }
+      ]
+    }
+  },
+  "exact_text_agreement_vs_A": {
+    "A_baseline_24g": "8/8",
+    "B_prefetch2_flip_24g": "1/8",
+    "C_prefetch4_flip_24g": "3/8",
+    "D_baseline_6g": "2/8",
+    "E_prefetch4_flip_6g": "2/8"
+  }
+}
