@@ -1,6 +1,6 @@
 # KISNnoichigeki
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 📘 **[How It Fits & ECC Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 📊 **[Benchmarks & Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md)
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 📄 **[Preprint PDF](paper/KISN_ECC_KTR4_Preprint.pdf)** · 📘 **[How It Fits & ECC Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 📊 **[Benchmarks & Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md)
 
 Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `< 10 µs` Product-Automaton controllers, and turnkey kits for running frontier sparse MoE models (**`DeepSeek-V4.1-Flash-1214` 552B** & **`Kimi-K3.1-Pro` 2.78T**) on **single workstations (`1× DGX Spark`) or an around `$5,000` used-parts standalone PC (`6× V100 16GB via OCuLink + 2× RTX 3090 24GB`)** via **`KTR4` (`ECC-KTR4` — Adaptive Mixed-Precision MoE with Selective 4-Bit HARQ Re-Verification)**.
 
