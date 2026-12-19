@@ -1,0 +1,56 @@
+{
+  "hardware": "NVIDIA GB10, 12.1",
+  "swap_used_bytes": 0,
+  "iters": 10000,
+  "results": [
+    {
+      "automaton": "ecc_ktr4_default",
+      "dims": {
+        "d_in": 17,
+        "d_h1": 64,
+        "d_h2": 32,
+        "d_out": 13
+      },
+      "total_params": 3661,
+      "fpga_q88_bram_bytes": 7322,
+      "opacity_pct": 89.2,
+      "grid_points": 960,
+      "gpu_fp32_exact_pct": 100.0,
+      "gpu_q88_exact_pct": 100.0,
+      "recurrent_204_zero_drift": true,
+      "max_bias_err_fp32": 8.940696716308594e-08,
+      "max_bias_err_q88": 0.0078125,
+      "latency_us_per_step": {
+        "fixed_1cta_fp32_us": 5.126,
+        "dynamic_fp32_us": 6.243,
+        "dynamic_q88_us": 6.15,
+        "cuda_graph_100step_fp32_us": 4.064,
+        "fused_16tok_spec_tree_us": 3.073
+      }
+    },
+    {
+      "automaton": "clinical_dosage_guard",
+      "dims": {
+        "d_in": 13,
+        "d_h1": 48,
+        "d_h2": 16,
+        "d_out": 9
+      },
+      "total_params": 1609,
+      "fpga_q88_bram_bytes": 3218,
+      "opacity_pct": 97.2,
+      "grid_points": 600,
+      "gpu_fp32_exact_pct": 100.0,
+      "gpu_q88_exact_pct": 100.0,
+      "recurrent_204_zero_drift": true,
+      "max_bias_err_fp32": 2.384185791015625e-07,
+      "max_bias_err_q88": 0.008593738079071045,
+      "latency_us_per_step": {
+        "dynamic_fp32_us": 4.164,
+        "dynamic_q88_us": 5.112,
+        "cuda_graph_100step_fp32_us": 2.907,
+        "fused_16tok_spec_tree_us": 1.538
+      }
+    }
+  ]
+}

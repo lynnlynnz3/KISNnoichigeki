@@ -37,3 +37,11 @@ Just like compiling C source code to machine binaries, humans and AI agents auth
 - **`[PASS 4/6]` Phase-2 Differentiable Sleep Adaptation**: HARQ F1 **`0.8415 → 0.9928`**, false positives **`51 → 0`**, while deterministic state transitions remain **100% preserved**.
 - **`[PASS 5/6]` KMA-DSL `ecc_ktr4_default.kma`**: 100% parity with reference spec + clean `.kma` round-trip formatting + 960-point FP32/Q8.8 compiler proof.
 - **`[PASS 6/6]` Custom 3-tier `clinical_dosage_guard.kma`** (`13→48→16→9`, **`3.14 KiB` Q8.8 = 1× 36Kb BRAM**): FP32 `100.0%` + FPGA Q8.8 `100.0%` + 220-step zero-drift + strict syntax error rejection.
+
+### Real-Silicon NVIDIA DGX Spark (`GB10`, `sm_121a`, CUDA 13.2, `Swap = 0 B`)
+Compiled cleanly with `-Wall -Wextra -Werror` (`tests/test_matrix_automaton_gpu.py`, raw log [`bench_matrix_automaton_dgx_gb10.json`](benchmarks/bench_matrix_automaton_dgx_gb10.json)):
+
+| `.kma` Automaton | Params / Q8.8 BRAM | GPU Gate-1 (FP32 & Q8.8) | 1-CTA FP32 | Dynamic `.kma` FP32 | Bit-Exact Q8.8 GPU | CUDA Graph | Fused 16-Tok Tree |
+|---|---:|---|---:|---:|---:|---:|---:|
+| `ecc_ktr4_default` (`17→64→32→13`) | `3,661` (`7.15 KiB`) | **100.0% / 100.0%** (204-step drift=0) | **`5.13 µs`** | `6.24 µs` | `6.15 µs` | **`4.06 µs`** | **`3.07 µs/tok`** |
+| `clinical_dosage_guard` (`13→48→16→9`) | `1,609` (`3.14 KiB`) | **100.0% / 100.0%** (204-step drift=0) | — | `4.16 µs` | `5.11 µs` | **`2.91 µs`** | **`1.54 µs/tok`** |

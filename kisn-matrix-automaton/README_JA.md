@@ -37,3 +37,11 @@ C 言語を書いて機械語バイナリを配るのと同じように、開発
 - **`[PASS 4/6]` 睡眠フェーズ微分学習**：F1 **`0.8415 → 0.9928`**、誤発動 **`51 → 0`**、状態遷移 100% 保持。
 - **`[PASS 5/6]` `.kma` DSL 標準仕様一致＆ラウンドトリップ**：`ecc_ktr4_default.kma` が 100% 完全一致。
 - **`[PASS 6/6]` カスタム 3 段階 `.kma`**（`clinical_dosage_guard.kma`, `13→48→16→9`, **`3.14 KiB` Q8.8**）：FP32 & FPGA Q8.8 `100.0%`、220 ステップゼロドリフト、不正構文エラー検出を確認。
+
+### 実機 NVIDIA DGX Spark (`GB10`, `sm_121a`, CUDA 13.2, `Swap = 0 B`) ベンチマーク
+`-Wall -Wextra -Werror` 警告ゼロでビルド・実測（`tests/test_matrix_automaton_gpu.py`、生ログ [`bench_matrix_automaton_dgx_gb10.json`](benchmarks/bench_matrix_automaton_dgx_gb10.json)）：
+
+| `.kma` オートマトン | パラメータ / Q8.8 BRAM | GPU Gate-1 (FP32 & Q8.8) | 固定 1-CTA FP32 | 汎用 `.kma` FP32 | FPGA 互換 Q8.8 GPU | CUDA Graph | 16-Tok 融合ツリー |
+|---|---:|---|---:|---:|---:|---:|---:|
+| `ecc_ktr4_default` (`17→64→32→13`) | `3,661` (`7.15 KiB`) | **100.0% / 100.0%** (204歩ドリフト 0) | **`5.13 µs`** | `6.24 µs` | `6.15 µs` | **`4.06 µs`** | **`3.07 µs/tok`** |
+| `clinical_dosage_guard` (`13→48→16→9`) | `1,609` (`3.14 KiB`) | **100.0% / 100.0%** (204歩ドリフト 0) | — | `4.16 µs` | `5.11 µs` | **`2.91 µs`** | **`1.54 µs/tok`** |
