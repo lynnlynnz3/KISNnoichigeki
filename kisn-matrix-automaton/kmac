@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Executable wrapper for `kmac` (KISN Matrix Automaton Compiler)."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kisn_matrix_automaton.cli import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

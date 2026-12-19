@@ -1,0 +1,46 @@
+# KISN ECC-KTR4 Production Product Automaton (8 states x 6 inputs x 4 MoE routers)
+# Human- & AI-readable source -> compile to opaque GPU/FPGA binary via:
+#   ./kmac compile examples/ecc_ktr4_default.kma -o build/ecc_ktr4
+
+automaton ecc_ktr4_default {
+  states:  [PROSE, CODE_FENCE_1, CODE_FENCE_2, CODE_BLOCK, CODE_CLOSE_1, CODE_CLOSE_2, MATH_NUMERIC, ECHO_WARN]
+  initial: PROSE
+  inputs:  [NORMAL_TEXT, BACKTICK, DIGIT_MATH, NEWLINE_PUNCT, REPEAT_TOKEN, CLINICAL_ENTITY]
+  routers: [prose, code, math, entity]
+
+  transitions:
+    # Base rules (later specific rules override earlier ones)
+    * + * -> PROSE
+    * + BACKTICK -> CODE_FENCE_1
+    * + DIGIT_MATH -> MATH_NUMERIC
+    * + REPEAT_TOKEN -> ECHO_WARN
+
+    # Triple-backtick code block state machine (``` opens and closes CODE_BLOCK)
+    CODE_FENCE_1 + BACKTICK -> CODE_FENCE_2
+    CODE_FENCE_2 + BACKTICK -> CODE_BLOCK
+    CODE_BLOCK | CODE_CLOSE_1 | CODE_CLOSE_2 + NORMAL_TEXT | DIGIT_MATH | NEWLINE_PUNCT | CLINICAL_ENTITY -> CODE_BLOCK
+    CODE_BLOCK   + BACKTICK -> CODE_CLOSE_1
+    CODE_CLOSE_1 + BACKTICK -> CODE_CLOSE_2
+    CODE_CLOSE_2 + BACKTICK -> PROSE
+
+    # Math/numeric state persists until newline/punctuation or backtick/repeat
+    MATH_NUMERIC + NORMAL_TEXT | DIGIT_MATH | CLINICAL_ENTITY -> MATH_NUMERIC
+    MATH_NUMERIC + NEWLINE_PUNCT -> PROSE
+
+  harq_gate:
+    hard_margin default = 0.35
+    hard_margin states(CODE_BLOCK, MATH_NUMERIC, ECHO_WARN) = 0.65
+    hard_margin inputs(DIGIT_MATH, REPEAT_TOKEN, CLINICAL_ENTITY) = 0.65
+    soft_margin = 0.95 when exposure >= 0.45
+    ngram_margin = 1.35
+
+  router_bias:
+    PROSE        -> prose=0.25, entity=0.05
+    CODE_FENCE_1 -> prose=0.10, code=0.15
+    CODE_FENCE_2 -> code=0.25
+    CODE_BLOCK   -> code=0.50, math=0.10
+    CODE_CLOSE_1 -> prose=0.05, code=0.35, math=0.05
+    CODE_CLOSE_2 -> prose=0.15, code=0.20
+    MATH_NUMERIC -> code=0.10, math=0.50, entity=0.05
+    ECHO_WARN    -> prose=0.10, code=0.10, math=0.10, entity=0.20
+}

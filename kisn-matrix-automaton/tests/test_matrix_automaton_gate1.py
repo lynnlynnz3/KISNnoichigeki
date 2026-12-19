@@ -16,12 +16,19 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kisn_matrix_automaton import (
+    KmaSyntaxError,
     NUM_CLASSES,
     NUM_STATES,
     SleepSample,
     compile_product_automaton_to_matrices,
+    compile_spec_to_matrices,
+    default_ecc_ktr4_spec,
+    format_spec_as_kma,
+    load_kma_file,
+    parse_kma_source,
     reference_automaton_step,
     sleep_phase_finetune,
+    verify_compiled_equivalence,
 )
 
 
@@ -86,7 +93,7 @@ def test_exact_fp32_and_q88_grid() -> None:
     assert max_bias_err_fp32 < 1e-5, f"FP32 router bias err: {max_bias_err_fp32}"
     assert max_bias_err_q88 < 0.03, f"Q8.8 router bias err: {max_bias_err_q88}"
     print(
-        f"[PASS 1/4] Exhaustive {total}-point grid: FP32=100.00% | FPGA Q8.8=100.00% "
+        f"[PASS 1/6] Exhaustive {total}-point grid: FP32=100.00% | FPGA Q8.8=100.00% "
         f"(bias_err fp32={max_bias_err_fp32:.2e}, q88={max_bias_err_q88:.4f}, dense_obf={frac_non_int_w1*100:.1f}%)"
     )
 
@@ -116,7 +123,7 @@ def test_long_sequence_zero_drift() -> None:
         assert tr_f == ref.harq_trigger and tr_q == ref.harq_trigger
         cur_ref = ref.next_state
 
-    print(f"[PASS 2/4] Recurrent {len(seq)}-step sequence: ZERO state drift in FP32 & FPGA Q8.8")
+    print(f"[PASS 2/6] Recurrent {len(seq)}-step sequence: ZERO state drift in FP32 & FPGA Q8.8")
 
 
 def test_fpga_bram_export() -> None:
@@ -130,7 +137,7 @@ def test_fpga_bram_export() -> None:
         assert len(Path(paths["mem_w3"]).read_text().splitlines()) == 13 * 32
         assert len(Path(paths["mem_s0_rot"]).read_text().splitlines()) == 8
     print(
-        f"[PASS 3/4] Exported dense model binary + FPGA BRAM .mem "
+        f"[PASS 3/6] Exported dense model binary + FPGA BRAM .mem "
         f"({mat.metadata['total_params']} params = {mat.metadata['fpga_q88_bram_bytes'] / 1024:.2f} KiB Q8.8)"
     )
 
@@ -170,8 +177,75 @@ def test_phase2_sleep_adaptation() -> None:
             assert adapted.decode_state_debug(s_n) == ref.next_state
 
     print(
-        f"[PASS 4/4] Phase-2 Sleep Adaptation: F1 {report['before']['f1']:.4f} -> {report['after']['f1']:.4f} "
+        f"[PASS 4/6] Phase-2 Sleep Adaptation: F1 {report['before']['f1']:.4f} -> {report['after']['f1']:.4f} "
         f"| FP {report['before']['fp_count']} -> {report['after']['fp_count']} | State transitions 100% preserved"
+    )
+
+
+def test_kma_dsl_matches_default_spec_and_roundtrips() -> None:
+    """Verify `examples/ecc_ktr4_default.kma` matches the reference spec 100% and round-trips."""
+    kma_path = ROOT / "examples" / "ecc_ktr4_default.kma"
+    spec_dsl = load_kma_file(kma_path)
+    spec_ref = default_ecc_ktr4_spec()
+
+    assert spec_dsl.states == spec_ref.states
+    assert spec_dsl.inputs == spec_ref.inputs
+    assert spec_dsl.routers == spec_ref.routers
+    assert spec_dsl.transitions == spec_ref.transitions
+    assert spec_dsl.state_hard_margins == spec_ref.state_hard_margins
+    assert spec_dsl.input_hard_margins == spec_ref.input_hard_margins
+    assert spec_dsl.router_bias == spec_ref.router_bias
+
+    # Format back to .kma and re-parse -> must be identical!
+    formatted = format_spec_as_kma(spec_dsl)
+    spec_rt = parse_kma_source(formatted)
+    assert spec_rt == spec_dsl
+
+    # Compile and verify via automatic compiler prover
+    compiled = compile_spec_to_matrices(spec_dsl, obfuscate=True, seed=20261219)
+    proof = verify_compiled_equivalence(spec_dsl, compiled, recurrent_steps=200)
+    assert proof["passed"], f"Default .kma Gate-1 failed: {proof}"
+    print(
+        f"[PASS 5/6] KMA-DSL `ecc_ktr4_default.kma`: 100% spec parity + round-trip + "
+        f"{proof['grid_points']} grid pts (FP32={proof['fp32_exact_pct']:.1f}%, Q8.8={proof['q88_exact_pct']:.1f}%)"
+    )
+
+
+def test_custom_multitier_kma_and_syntax_errors() -> None:
+    """Verify arbitrary-size 3-tier `.kma` compiles cleanly to GPU/FPGA + rejects bad syntax."""
+    spec = load_kma_file(ROOT / "examples" / "clinical_dosage_guard.kma")
+    assert spec.num_states == 5 and spec.num_inputs == 5 and spec.num_routers == 3
+
+    compiled = compile_spec_to_matrices(spec, obfuscate=True, seed=777)
+    proof = verify_compiled_equivalence(spec, compiled, recurrent_steps=220)
+    assert proof["passed"], f"Custom 3-tier .kma Gate-1 failed: {proof}"
+
+    # Verify exported C/SV headers match dynamic dimensions
+    with tempfile.TemporaryDirectory() as td:
+        paths = compiled.export_model_and_fpga_bram(td)
+        c_hdr = Path(paths["c_header"]).read_text(encoding="ascii")
+        assert f"#define KISN_KMA_NUM_STATES   {spec.num_states}" in c_hdr
+        assert f"#define KISN_KMA_D_IN         {compiled.d_in}" in c_hdr
+
+    # Verify unknown state name is rejected with KmaSyntaxError
+    bad_src = """
+    automaton broken {
+      states: [A, B]
+      inputs: [X]
+      transitions:
+        A + X -> DOES_NOT_EXIST
+    }
+    """
+    try:
+        parse_kma_source(bad_src)
+        raise AssertionError("Expected KmaSyntaxError for unknown target state")
+    except KmaSyntaxError:
+        pass
+
+    print(
+        f"[PASS 6/6] Custom 3-tier `.kma` ({spec.name}, {compiled.d_in}->{compiled.d_h1}->"
+        f"{compiled.d_h2}->{compiled.d_out}, {compiled.metadata['fpga_q88_bram_bytes']/1024:.2f} KiB Q8.8): "
+        f"FP32=100% | FPGA Q8.8=100% | 220-step zero-drift | syntax error guard OK"
     )
 
 
@@ -180,4 +254,6 @@ if __name__ == "__main__":
     test_long_sequence_zero_drift()
     test_fpga_bram_export()
     test_phase2_sleep_adaptation()
-    print("ALL KISN-MATRIX-AUTOMATON GATE-1 TESTS PASSED!")
+    test_kma_dsl_matches_default_spec_and_roundtrips()
+    test_custom_multitier_kma_and_syntax_errors()
+    print("ALL KISN-MATRIX-AUTOMATON GATE-1 TESTS PASSED (6/6)!")

@@ -1,0 +1,34 @@
+# Custom 3-Tier Clinical Dosage Safety Automaton (5 states x 5 inputs x 3 MoE routers)
+# Demonstrates arbitrary state counts and 3 distinct per-state HARQ margin thresholds:
+#   PROSE (0.25) < DRUG_NAME (0.55) < DOSAGE_NUM / UNIT_CHECK (0.85)
+
+automaton clinical_dosage_guard {
+  states:  [PROSE, DRUG_NAME, DOSAGE_NUM, UNIT_CHECK, ALERT_HOLD]
+  initial: PROSE
+  inputs:  [TEXT, DRUG_TOK, NUMBER, UNIT_TOK, CONTRAINDICATION]
+  routers: [general, pharmacology, arithmetic]
+
+  transitions:
+    * + * -> PROSE
+    * + CONTRAINDICATION -> ALERT_HOLD
+    PROSE | DRUG_NAME + DRUG_TOK -> DRUG_NAME
+    DRUG_NAME + NUMBER -> DOSAGE_NUM
+    DOSAGE_NUM + NUMBER -> DOSAGE_NUM
+    DOSAGE_NUM + UNIT_TOK -> UNIT_CHECK
+    ALERT_HOLD + TEXT | DRUG_TOK | NUMBER | UNIT_TOK -> ALERT_HOLD
+
+  harq_gate:
+    hard_margin default = 0.25
+    hard_margin states(DRUG_NAME) = 0.55
+    hard_margin states(DOSAGE_NUM, UNIT_CHECK, ALERT_HOLD) = 0.85
+    hard_margin inputs(NUMBER, UNIT_TOK) = 0.85
+    soft_margin = 1.05 when exposure >= 0.40
+    ngram_margin = 1.40
+
+  router_bias:
+    PROSE      -> general=0.30
+    DRUG_NAME  -> pharmacology=0.60
+    DOSAGE_NUM -> pharmacology=0.25, arithmetic=0.65
+    UNIT_CHECK -> pharmacology=0.45, arithmetic=0.50
+    ALERT_HOLD -> pharmacology=0.80, arithmetic=0.20
+}

@@ -1,19 +1,39 @@
-# KISN Matrix-Embedded Automaton (GPU & FPGA Target)
+# KISN Matrix-Embedded Automaton & `kmac` Compiler (GPU & FPGA Target)
 
 [🇯🇵 日本語 (Japanese)](README_JA.md) · [Back to KISNnoichigeki](../README.md)
 
-**`kisn-matrix-automaton`** compiles a deterministic **Product Automaton + HARQ Margin-Lock + MoE Router Domain Biaser** strictly into **3 dense, orthogonally rotated weight matrices** (`W1 [64×17]`, `W2 [32×64]`, `W3 [13×32]` = **`3,661` parameters = `7.15 KiB` in Q8.8 fixed-point**):
+**`kisn-matrix-automaton`** provides a **human- & AI-readable Automaton Description Language (`.kma` DSL)** and the **`kmac` compiler**, which compiles any finite-state **Product Automaton + Multi-Tier HARQ Margin-Lock + MoE Router Domain Biaser** strictly into **3 dense, orthogonally rotated weight matrices** (e.g., `3,661` parameters = **`7.15 KiB` Q8.8** for default ECC-KTR4, or `1,609` params = **`3.14 KiB` Q8.8 = 1× 36Kb FPGA BRAM** for a custom 3-tier clinical guard):
 
 $$h_1 = \text{ReLU}(\tilde{W}_1 x_t + \tilde{b}_1), \qquad h_2 = \text{ReLU}(\tilde{W}_2 h_1 + \tilde{b}_2), \qquad \begin{bmatrix}\tilde{s}_{t+1} \\ g_{\text{harq},t} \\ r_{\text{bias},t}\end{bmatrix} = \tilde{W}_3 h_2 + \tilde{b}_3$$
 
-### Why Embed an Automaton Inside Matrices?
-1. **Zero `if/else` in the Kernel (CUDA & FPGA)**: The entire runtime reduces to a single branchless 3-GEMM + ReLU kernel (`cuda/kisn_matrix_automaton_kernel.cu`: 1 CTA × 64 threads, `< 2 µs`, CUDA-Graph native, zero CPU sync) or a fixed FPGA DSP48 MAC datapath (`rtl/kisn_matrix_automaton.sv`, `7.15 KiB` BRAM = 2× 36Kb BRAM blocks!).
-2. **Distributable as an Opaque Model Weight Binary**: Random Haar orthogonal state rotation ($Q^\top Q = I$) + hidden permutations + positive diagonal scaling (`ReLU(D z) = D ReLU(z)`) turns the discrete transition table into dense continuous neural weights (`89.5%` non-integer) while remaining **100.00% mathematically exact**.
-3. **Self-Restoring Digital Attractor (`±25%` Q8.8 Noise Immunity)**: Layer 2 implements `clip(2·z - 0.5, 0, 1)` on every state coordinate so recurrent execution over 200+ steps in 16-bit Q8.8 fixed-point has **ZERO state drift**.
-4. **Zero-Resynthesis FPGA Sleep Adaptation**: Because the FPGA circuit is a fixed MAC engine with MMIO-writable BRAM weights, `sleep_trainer.py` can fine-tune the HARQ gate on empirical flip logs via gradient descent and hot-swap the `7.15 KiB` BRAM weights in microseconds without resynthesizing the FPGA bitstream.
+### Author in `.kma`, Distribute as an Opaque Weight Binary
+Just like compiling C source code to machine binaries, humans and AI agents author, diff, and review clean declarative `.kma` files ([`examples/ecc_ktr4_default.kma`](examples/ecc_ktr4_default.kma), [`examples/clinical_dosage_guard.kma`](examples/clinical_dosage_guard.kma)), while `kmac` compiles them into **unreadable, branchless weight binaries** (`.npz` / `.safetensors` / FPGA Q8.8 `.mem` + auto-generated `kisn_kma_dims.h` / `.vh`) and automatically runs a **Gate-1 100.00% FP32 + FPGA Q8.8 equivalence & zero-drift proof** before emitting the artifact:
 
-### Verified Gate-1 Results (`tests/test_matrix_automaton_gate1.py`)
-- **`[PASS 1/4]` Exhaustive 3,840-point grid** (`8 states × 6 classes × 10 margins × 4 exposures × 2 ngram`): **FP32 = `100.00%`**, **FPGA Q8.8 = `100.00%`** (`bias_err fp32 = 1.19e-7`, `q88 = 0.0078`).
-- **`[PASS 2/4]` 204-step recurrent sequence**: **ZERO state drift** in FP32 and FPGA Q8.8.
-- **`[PASS 3/4]` Binary + FPGA BRAM export**: `.npz` / `.safetensors` + `$readmemh` `.mem` hex files (`7.15 KiB` Q8.8).
-- **`[PASS 4/4]` Phase-2 Differentiable Sleep Adaptation**: HARQ F1 **`0.8415 → 0.9928`**, false positives **`51 → 0`**, while deterministic state transitions remain **100% preserved**.
+```bash
+# 1. Compile the 8-state ECC-KTR4 automaton (7.15 KiB Q8.8 = 2x 36Kb BRAM)
+./kmac compile examples/ecc_ktr4_default.kma -o build/ecc_ktr4
+
+# 2. Compile a custom 3-tier clinical dosage guard (3.14 KiB Q8.8 = 1x 36Kb BRAM)
+./kmac compile examples/clinical_dosage_guard.kma -o build/clinical_guard
+
+# 3. Inspect opacity & binary metadata (contains ZERO Q_state decode key)
+./kmac inspect build/clinical_guard
+
+# 4. Simulate side-by-side against compiled FP32 & bit-exact FPGA Q8.8
+./kmac sim examples/clinical_dosage_guard.kma \
+  --inputs TEXT,DRUG_TOK,NUMBER,UNIT_TOK,CONTRAINDICATION --margin 0.65
+```
+
+### Why Embed an Automaton Inside Matrices?
+1. **Zero `if/else` in the Kernel (CUDA & FPGA)**: The runtime is a fixed branchless 3-GEMM + ReLU kernel (`cuda/kisn_matrix_automaton_kernel.cu`: 1 CTA, CUDA-Graph native, zero CPU sync) or a fixed FPGA DSP48 MAC datapath (`rtl/kisn_matrix_automaton.sv`, 1–2× 36Kb BRAM blocks).
+2. **Distributable as an Opaque Model Weight Binary**: Random Haar orthogonal state rotation ($Q^\top Q = I$) + hidden permutations + positive diagonal scaling (`ReLU(D z) = D ReLU(z)`) turns the discrete transition table into dense continuous weights (`89–97%` non-integer) while remaining **100.00% mathematically exact**.
+3. **Self-Restoring Digital Attractor (`±25%` Q8.8 Noise Immunity)**: Layer 2 implements `clip(2·z - 0.5, 0, 1)` on every state coordinate so recurrent execution over 200+ steps in 16-bit Q8.8 fixed-point has **ZERO state drift**.
+4. **Zero-Resynthesis FPGA Sleep Adaptation**: Because the FPGA circuit is a fixed MAC engine with MMIO-writable BRAM weights, `sleep_trainer.py` fine-tunes the HARQ gate on empirical flip logs via gradient descent and hot-swaps the BRAM weights in microseconds without resynthesizing the FPGA bitstream.
+
+### Verified Gate-1 Results (`python3 tests/test_matrix_automaton_gate1.py`)
+- **`[PASS 1/6]` Exhaustive 3,840-point grid** (`8 states × 6 classes × 10 margins × 4 exposures × 2 ngram`): **FP32 = `100.00%`**, **FPGA Q8.8 = `100.00%`** (`bias_err fp32 = 1.49e-7`, `q88 = 0.0078`).
+- **`[PASS 2/6]` 204-step recurrent sequence**: **ZERO state drift** in FP32 and FPGA Q8.8.
+- **`[PASS 3/6]` Binary + FPGA BRAM export**: `.npz` / `.safetensors` + `$readmemh` `.mem` hex files + C/SV headers (`7.15 KiB` Q8.8).
+- **`[PASS 4/6]` Phase-2 Differentiable Sleep Adaptation**: HARQ F1 **`0.8415 → 0.9928`**, false positives **`51 → 0`**, while deterministic state transitions remain **100% preserved**.
+- **`[PASS 5/6]` KMA-DSL `ecc_ktr4_default.kma`**: 100% parity with reference spec + clean `.kma` round-trip formatting + 960-point FP32/Q8.8 compiler proof.
+- **`[PASS 6/6]` Custom 3-tier `clinical_dosage_guard.kma`** (`13→48→16→9`, **`3.14 KiB` Q8.8 = 1× 36Kb BRAM**): FP32 `100.0%` + FPGA Q8.8 `100.0%` + 220-step zero-drift + strict syntax error rejection.

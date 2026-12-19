@@ -1,20 +1,39 @@
-# KISN 行列埋め込みオートマトン（GPU・FPGA 向け）
+# KISN 行列埋め込みオートマトン & `kmac` コンパイラ（GPU / FPGA 向け）
 
-[🇬🇧 English](README.md) · [KISNnoichigeki トップへ戻る](../README_JA.md)
+[🇬🇧 English](README.md) · [KISNnoichigeki 日本語ホームへ戻る](../README_JA.md)
 
-**`kisn-matrix-automaton`** は、`ECC-KTR4` の決定論的 Product Automaton（構文・数値・反復検知状態遷移＋マージン＆被曝 HARQ ゲート＋4 分野 MoE ルータバイアス）を、**分岐ゼロの 3 層密行列（合計 `3,661` パラメータ＝FPGA Q8.8 でわずか `7.15 KiB`）** へ 100% 厳密コンパイルするコンパイラ・睡眠学習器・CUDA カーネル・合成可能 SystemVerilog RTL の一式です。
+**`kisn-matrix-automaton`** は、**人間にも AI にも読み書きしやすい宣言的オートマトン記述言語（`.kma` DSL）** と、それを **人間には読めない 3 層の密な直交回転重み行列バイナリ** へコンパイルする **`kmac` コンパイラ** です（デフォルト ECC-KTR4 で `3,661` パラメータ = **`7.15 KiB` Q8.8**、カスタム 3 段階医療安全ガードで `1,609` パラメータ = **`3.14 KiB` Q8.8 = 36Kb BRAM 1 個**）：
 
-### 主な特徴
-1. **カーネルから `if/else` が消滅**:
-   - **GPU ([kisn_matrix_automaton_kernel.cu](cuda/kisn_matrix_automaton_kernel.cu))**: たった 1 ブロック（64 スレッド・Shared Memory 完結・ワープ分岐ゼロ・CPU 同期ゼロ・CUDA Graph 対応）。
-   - **FPGA ([kisn_matrix_automaton.sv](rtl/kisn_matrix_automaton.sv))**: 固定の Q8.8 DSP48 MAC＋ReLU 回路と `7.15 KiB` BRAM（36Kb BRAM 2 ブロック以内）のみ。MMIO 書込ポート経由で重みを差し替えるだけで、**FPGA の再合成ゼロでルール変更・睡眠学習を反映**できます。
-2. **通常のモデルバイナリ（`.npz` / `.safetensors` / `.mem`）として配布可能**:
-   - 状態空間の直交回転（$Q^\top Q = I$）＋隠れ層置換＋正対角スケーリングにより、外から見ても人間には読めない連続密行列になりつつ、数学的には **100.00% 厳密一致** で動作します。
-3. **自己修復デジタルアトラクタ**:
-   - 状態空間に `clip(2z - 0.5, 0, 1)` のデジタル修復段を組み込んでいるため、FPGA の 16-bit Q8.8 固定小数点で何百ステップ連続再帰しても **状態ドリフト完全ゼロ** です。
+$$h_1 = \text{ReLU}(\tilde{W}_1 x_t + \tilde{b}_1), \qquad h_2 = \text{ReLU}(\tilde{W}_2 h_1 + \tilde{b}_2), \qquad \begin{bmatrix}\tilde{s}_{t+1} \\ g_{\text{harq},t} \\ r_{\text{bias},t}\end{bmatrix} = \tilde{W}_3 h_2 + \tilde{b}_3$$
 
-### Gate-1 実証結果（`python3 tests/test_matrix_automaton_gate1.py`）
-- **`[PASS 1/4]` 全 3,840 点グリッド検証**: **FP32 = `100.00%`・FPGA Q8.8 = `100.00%` 一致**
-- **`[PASS 2/4]` 204 ステップ連続再帰**: **FP32・FPGA Q8.8 とも状態ドリフト 0**
-- **`[PASS 3/4]` モデルバイナリ＋FPGA BRAM `.mem` 出力**: `3,661` パラメータ = **`7.15 KiB` (Q8.8)**
-- **`[PASS 4/4]` Phase-2 睡眠フェーズ微分可能適応**: HARQ F1 **`0.8415 → 0.9928`**、誤発火 FP **`51 → 0`**（状態遷移 100% 無傷）
+### ソースは `.kma` で書き、配布・実行は「不透明なモデルバイナリ」で
+C 言語を書いて機械語バイナリを配るのと同じように、開発・レビュー・Git diff は読みやすい `.kma` 記述言語（[`examples/ecc_ktr4_default.kma`](examples/ecc_ktr4_default.kma)、[`examples/clinical_dosage_guard.kma`](examples/clinical_dosage_guard.kma)）で行い、`kmac` で **分岐ゼロ・難読化済みの重みバイナリ**（`.npz` / `.safetensors` / FPGA Q8.8 `.mem` ＋ 自動生成 `kisn_kma_dims.h` / `.vh`）へ一発コンパイルします。コンパイラ自身が **全組み合わせ Gate-1（FP32 & FPGA Q8.8 100.00% 一致・200 ステップゼロドリフト）** を自動証明してから出力します。
+
+```bash
+# 1. 標準 8 状態 ECC-KTR4 オートマトンをコンパイル（7.15 KiB Q8.8 = 36Kb BRAM 2個）
+./kmac compile examples/ecc_ktr4_default.kma -o build/ecc_ktr4
+
+# 2. カスタム 3 段階 HARQ 医療安全ガードをコンパイル（3.14 KiB Q8.8 = 36Kb BRAM 1個）
+./kmac compile examples/clinical_dosage_guard.kma -o build/clinical_guard
+
+# 3. 出力バイナリの不透明率・サイズ確認（逆変換鍵 Q_state はバイナリに含まない）
+./kmac inspect build/clinical_guard
+
+# 4. 記述言語 vs コンパイル後 FP32 / FPGA Q8.8 のステップ実行比較
+./kmac sim examples/clinical_dosage_guard.kma \
+  --inputs TEXT,DRUG_TOK,NUMBER,UNIT_TOK,CONTRAINDICATION --margin 0.65
+```
+
+### 4 つの技術的ポイント
+1. **カーネルから `if/else` 分岐を完全消滅（GPU & FPGA）**：実行時は 3 回の密行列積 + ReLU だけ（`cuda/kisn_matrix_automaton_kernel.cu`：1 CTA、CUDA-Graph 完全対応 / `rtl/kisn_matrix_automaton.sv`：固定 DSP48 MAC 回路）。
+2. **「モデル重みバイナリ」としてそのまま配布可能**：Haar ランダム直交行列による状態空間回転（$Q^\top Q = I$）＋ 隠れ層置換 ＋ 正の対角スケーリング（$\text{ReLU}(Dz) = D\,\text{ReLU}(z)$）により、重みの `89〜97%` が連続的な非整数になり人間には読解不能でありながら **数学的に 100.00% 厳密一致**。
+3. **自己修復デジタル・アトラクタ（Q8.8 で 200+ ステップ・ドリフトゼロ）**：第 2 層に `clip(2z - 0.5, 0, 1)` を埋め込み、16-bit 固定小数点丸め誤差を毎ステップ `±25%` 耐性で自動吸着。
+4. **FPGA 再合成不要の睡眠学習**：FPGA の回路は固定 MAC + MMIO 書き換え可能 BRAM のまま、`sleep_trainer.py` が日中の HARQ 反転ログから重みだけを微調整（F1 `0.8415 → 0.9928`、誤発動 `51 → 0`、状態遷移 100% 保持）して数マイクロ秒で BRAM を差し替え可能。
+
+### 実機検証済み Gate-1（`python3 tests/test_matrix_automaton_gate1.py` — 6/6 PASS）
+- **`[PASS 1/6]` 全 3,840 通り網羅テスト**：**FP32 = `100.00%`**、**FPGA Q8.8 = `100.00%`**。
+- **`[PASS 2/6]` 204 ステップ連続再帰**：FP32・FPGA Q8.8 ともに **状態ドリフト完全ゼロ**。
+- **`[PASS 3/6]` モデルバイナリ＋FPGA BRAM 出力**：`.npz` / `.mem` / C・SV ヘッダ生成確認。
+- **`[PASS 4/6]` 睡眠フェーズ微分学習**：F1 **`0.8415 → 0.9928`**、誤発動 **`51 → 0`**、状態遷移 100% 保持。
+- **`[PASS 5/6]` `.kma` DSL 標準仕様一致＆ラウンドトリップ**：`ecc_ktr4_default.kma` が 100% 完全一致。
+- **`[PASS 6/6]` カスタム 3 段階 `.kma`**（`clinical_dosage_guard.kma`, `13→48→16→9`, **`3.14 KiB` Q8.8**）：FP32 & FPGA Q8.8 `100.0%`、220 ステップゼロドリフト、不正構文エラー検出を確認。
