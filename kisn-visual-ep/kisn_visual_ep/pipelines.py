@@ -12,6 +12,7 @@ import base64
 import hashlib
 import io
 import math
+import os
 import time
 from typing import Any
 
@@ -26,6 +27,12 @@ from .topology import (
     build_parallel_plan,
     detect_gpu_topology,
     preview_all_presets,
+)
+from .wan22_real_runner import (
+    DEFAULT_VIDEO_FPS,
+    ENV_WAN22_CHECKPOINT_DIR,
+    Wan22RealRunner,
+    is_wan22_diffusers_checkpoint,
 )
 
 
@@ -48,7 +55,8 @@ class VisualEPEngine:
         mock_gpus: list[GPUInfo] | None = None,
     ) -> None:
         self._mock_gpus = mock_gpus
-        self.checkpoint_dir = checkpoint_dir
+        env_ckpt = os.environ.get(ENV_WAN22_CHECKPOINT_DIR, "").strip() or None
+        self.checkpoint_dir = checkpoint_dir or env_ckpt
         self.config: EngineConfig = config or EngineConfig()
         self.detected_gpus: list[GPUInfo] = detect_gpu_topology(
             min_free_mib=self.config.min_free_mib,
@@ -57,6 +65,38 @@ class VisualEPEngine:
         )
         self.plan: ParallelPlan = build_parallel_plan(self.config, detected_gpus=self.detected_gpus)
         self._diffusers_pipe: Any = None
+        self._wan22_runner: Wan22RealRunner | None = None
+
+    def preload_real_model(self) -> dict[str, Any]:
+        """Preload real Wan 2.2 weights into GPU VRAM ahead of serving requests.
+
+        実重みチェックポイントが指定されている場合、サーバ起動時にGPUへ事前常駐させる。
+        """
+        if not is_wan22_diffusers_checkpoint(self.checkpoint_dir):
+            return {"loaded": False, "reason": "no_wan22_checkpoint_configured"}
+        runner = self._get_or_create_wan22_runner()
+        runner.load()
+        return runner.status_summary()
+
+    def real_backend_status(self) -> dict[str, Any]:
+        """Return current real-weights runner status for `/health`."""
+        if self._wan22_runner is not None:
+            return self._wan22_runner.status_summary()
+        return {
+            "loaded": False,
+            "checkpoint_dir": self.checkpoint_dir,
+            "wan22_checkpoint_detected": is_wan22_diffusers_checkpoint(self.checkpoint_dir),
+        }
+
+    def _get_or_create_wan22_runner(self) -> Wan22RealRunner:
+        if self._wan22_runner is None:
+            if not self.checkpoint_dir:
+                raise RuntimeError("checkpoint_dir is required to initialize Wan22RealRunner.")
+            self._wan22_runner = Wan22RealRunner(
+                checkpoint_dir=self.checkpoint_dir,
+                plan=self.plan,
+            )
+        return self._wan22_runner
 
     def configure(self, new_config: EngineConfig) -> ParallelPlan:
         """Reconfigure GPU selection, model, or parallel preset dynamically at runtime."""
@@ -359,9 +399,47 @@ class VisualEPEngine:
         steps: int = 20,
         guidance_scale: float = 5.0,
         seed: int = 42,
+        guidance_scale_2: float | None = None,
+        negative_prompt: str | None = None,
+        fps: int = DEFAULT_VIDEO_FPS,
+        output_mp4_path: str | None = None,
+        keyframe_dir: str | None = None,
     ) -> tuple[list[Image.Image], dict[str, Any]]:
-        """Generate video frames via Diffusers Wan 2.2 checkpoint or deterministic preview."""
+        """Generate video frames via real Wan 2.2 Diffusers runner or deterministic preview.
+
+        責務:
+          - `self.checkpoint_dir` に有効な Wan 2.2 Diffusers チェックポイントがある場合は、
+            `Wan22RealRunner` によるマルチGPU・ゼロオフロード実動画生成を実行する。
+          - チェックポイント未指定時は既存の診断プレビュー生成（dry-run互換）を維持する。
+        """
         t0 = time.perf_counter()
+        if self.checkpoint_dir and is_wan22_diffusers_checkpoint(self.checkpoint_dir):
+            runner = self._get_or_create_wan22_runner()
+            result = runner.generate(
+                prompt=prompt,
+                width=width,
+                height=height,
+                num_frames=num_frames,
+                steps=steps,
+                guidance_scale=guidance_scale,
+                guidance_scale_2=guidance_scale_2,
+                negative_prompt=negative_prompt,
+                seed=seed,
+                fps=fps,
+                output_mp4_path=output_mp4_path,
+                keyframe_dir=keyframe_dir,
+            )
+            meta = {
+                "model_id": self.plan.model_id,
+                "preset": self.plan.preset,
+                "dtype": self.plan.dtype,
+                "gpus": [g.pci_index for g in self.plan.selected_gpus],
+                "cfg_parallel": self.plan.cfg_parallel,
+                "context_parallel": self.plan.context_parallel,
+                **result.metrics,
+            }
+            return result.frames, meta
+
         if self.checkpoint_dir:
             frames = self._run_diffusers_video(prompt, width, height, num_frames, steps, guidance_scale, seed)
             mode = "diffusers_fp16_cfg_cp"

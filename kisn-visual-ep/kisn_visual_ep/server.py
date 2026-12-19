@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from .pipelines import VisualEPEngine, pil_to_base64_png
 from .topology import EngineConfig, MODEL_CATALOG
+from .wan22_real_runner import DEFAULT_VIDEO_FPS, _select_keyframe_indices
 
 
 class ConfigureRequest(BaseModel):
@@ -48,12 +49,19 @@ class ImageGenRequest(BaseModel):
 class VideoGenRequest(BaseModel):
     model: str | None = None
     prompt: str
+    negative_prompt: str | None = None
     width: int = 1280
     height: int = 720
     num_frames: int = 17
     steps: int = 20
-    guidance_scale: float = 5.0
+    guidance_scale: float = 4.0
+    guidance_scale_2: float | None = None
     seed: int = 42
+    fps: int = DEFAULT_VIDEO_FPS
+    output_mp4_path: str | None = None
+    keyframe_dir: str | None = None
+    return_frames_b64: bool = True
+    max_b64_frames: int = 0
 
 
 class BenchmarkRequest(BaseModel):
@@ -71,6 +79,7 @@ def create_app(engine: VisualEPEngine | None = None) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict[str, Any]:
+        backend_status = eng.real_backend_status()
         return {
             "status": "ok",
             "model_id": eng.plan.model_id,
@@ -82,6 +91,9 @@ def create_app(engine: VisualEPEngine | None = None) -> FastAPI:
             "cfg_parallel": eng.plan.cfg_parallel,
             "context_parallel": eng.plan.context_parallel,
             "zero_offload": eng.plan.zero_offload,
+            "checkpoint_dir": eng.checkpoint_dir,
+            "wan22_real_loaded": bool(backend_status.get("loaded", False)),
+            "wan22_backend": backend_status,
         }
 
     @app.get("/v1/models")
@@ -156,18 +168,42 @@ def create_app(engine: VisualEPEngine | None = None) -> FastAPI:
 
     @app.post("/v1/videos/generations")
     def generate_video(req: VideoGenRequest) -> dict[str, Any]:
-        frames, meta = eng.generate_video(
-            prompt=req.prompt,
-            width=req.width,
-            height=req.height,
-            num_frames=req.num_frames,
-            steps=req.steps,
-            guidance_scale=req.guidance_scale,
-            seed=req.seed,
-        )
+        """Run video generation (real Wan 2.2 when checkpoint is configured, else preview).
+
+        実動画生成では `output_mp4_path` へのMP4保存と、`max_b64_frames` による
+        代表キーフレームのみbase64返却（JSON肥大防止）に対応する。
+        """
+        try:
+            frames, meta = eng.generate_video(
+                prompt=req.prompt,
+                width=req.width,
+                height=req.height,
+                num_frames=req.num_frames,
+                steps=req.steps,
+                guidance_scale=req.guidance_scale,
+                guidance_scale_2=req.guidance_scale_2,
+                negative_prompt=req.negative_prompt,
+                seed=req.seed,
+                fps=req.fps,
+                output_mp4_path=req.output_mp4_path,
+                keyframe_dir=req.keyframe_dir,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+        if not req.return_frames_b64:
+            encoded_frames: list[str] = []
+        elif req.max_b64_frames > 0 and len(frames) > req.max_b64_frames:
+            indices = _select_keyframe_indices(len(frames), req.max_b64_frames)
+            encoded_frames = [pil_to_base64_png(frames[i]) for i in indices]
+        else:
+            encoded_frames = [pil_to_base64_png(f) for f in frames]
+
         return {
             "created": int(time.time()),
-            "frames_b64_png": [pil_to_base64_png(f) for f in frames],
+            "frames_b64_png": encoded_frames,
+            "mp4_path": meta.get("mp4_path"),
+            "keyframe_paths": meta.get("keyframe_paths", []),
             "kisn_meta": meta,
         }
 

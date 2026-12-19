@@ -23,6 +23,16 @@ Built as a **shared engine core with thin adapters for every app**:
 
 ---
 
+## Real End-to-End Video Generation: `Wan 2.2` 27B MoE on `6× Tesla V100 16GB` ONLY (Zero RTX 3090, `31–37°C` Quiet)
+
+![Wan 2.2 27B MoE Real Frame Generated on 6x Tesla V100 16GB Only](samples/keyframe_start_f000.png)
+
+*Real MP4 generated via live `POST /v1/videos/generations` on `6× V100 16GB` (`PCI 0,1,2,3,6,7`, `96 GiB VRAM`, **zero DiT CPU offload**, RTX 3090 `PCI 4,8` strictly idle at `0% util / 29–32°C`): [Download MP4 (`385 KB`, 832×480, 33f, 24 steps)](samples/shinkansen_v100x6_480p_33f.mp4) · [Middle Frame](samples/keyframe_middle_f016.png) · [End Frame](samples/keyframe_end_f032.png) · [Raw Metrics JSON](samples/metrics_v100x6_480p_33f.json)*
+- **Checkpoint**: `Wan-AI/Wan2.2-T2V-A14B-Diffusers` (27B MoE: High-Noise 14B + Low-Noise 14B FP16 resident across 6 V100s `10.1–12.1 GiB` each + FP32 tiled VAE, fused CUTLASS `EFFICIENT_ATTENTION`, 2-way lockstep CFG wave pipelining).
+- **Measured Wall Time**: `491.47 s` (`encode=55.43 s`, `denoise=410.75 s` @ `17.1 s/step`, `vae=22.27 s`), `nan_check_passed = true`, V100 temps `31–37°C`.
+
+---
+
 ## Live Verified Benchmarks on Orchestra (`~$5,000` Used PC: `6× V100 16GB + 2× RTX 3090`, `144 GiB` VRAM)
 
 - **Gate-1 Numerical Parity (`4/4 PASS`)**:
@@ -50,8 +60,10 @@ CUDA_DEVICE_ORDER=PCI_BUS_ID python3 -m kisn_visual_ep topology --model hunyuan_
 # 2. Run live multi-GPU FP16 benchmark on your own hardware
 CUDA_DEVICE_ORDER=PCI_BUS_ID python3 -m kisn_visual_ep bench --model hunyuan_image_3_80b_moe --preset auto
 
-# 3. Launch Universal OpenAI-compatible HTTP Engine (works with ComfyUI remote node, Open WebUI, curl)
-CUDA_DEVICE_ORDER=PCI_BUS_ID python3 -m kisn_visual_ep serve --host 0.0.0.0 --port 18500 --preset auto
+# 3. Launch Universal OpenAI-compatible HTTP Engine with Real Wan 2.2 27B Preloaded (6x V100 only!)
+CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0,1,2,3,6,7 \
+  python3 -m kisn_visual_ep serve --host 0.0.0.0 --port 18500 --dtype fp16 \
+  --checkpoint-dir /path/to/Wan2.2-T2V-A14B-Diffusers --preload
 
 # 4. Install into ComfyUI
 ln -s /path/to/kisn-visual-ep/comfyui_kisn_visual_ep /path/to/ComfyUI/custom_nodes/ComfyUI-KISN-Visual-EP

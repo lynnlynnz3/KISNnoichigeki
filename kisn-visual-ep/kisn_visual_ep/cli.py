@@ -54,6 +54,11 @@ def main(argv: list[str] | None = None) -> int:
     p_s.add_argument("--exclude-gpus", default="")
     p_s.add_argument("--dtype", default="auto", choices=["auto", "fp16", "bf16"])
     p_s.add_argument("--checkpoint-dir", default="")
+    p_s.add_argument(
+        "--preload",
+        action="store_true",
+        help="Preload real Wan 2.2 weights into GPU VRAM during server startup.",
+    )
 
     args = ap.parse_args(argv)
     excl = _parse_int_list(getattr(args, "exclude_gpus", "")) or []
@@ -101,6 +106,9 @@ def main(argv: list[str] | None = None) -> int:
             dtype=args.dtype,
         )
         eng = VisualEPEngine(cfg, checkpoint_dir=args.checkpoint_dir or None)
+        if args.preload and eng.checkpoint_dir:
+            status = eng.preload_real_model()
+            print(f"[kisn-visual-ep] Preloaded real backend: {json.dumps(status, ensure_ascii=False)}", flush=True)
         app = create_app(eng)
         uvicorn.run(app, host=args.host, port=args.port)
         return 0
