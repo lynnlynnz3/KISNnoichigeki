@@ -100,6 +100,19 @@ constexpr size_t  kSplitKBufFloats          = 2ULL * 1024ULL * 1024ULL; // 8 MiB
 constexpr const char* kEnvTp8SpineFastGemvT1   = "KIMI_V7_SPINE_FAST_GEMV";
 constexpr const char* kEnvTp8AllReduceBf16     = "KIMI_V7_TP8_ALLREDUCE_BF16";
 constexpr const char* kEnvTp8AllReduceFused    = "KIMI_V7_TP8_ALLREDUCE_FUSED";
+constexpr const char* kEnvTp8AttnFast          = "KIMI_V7_ATTN_FAST";
+constexpr const char* kEnvTp8DsaCrossword      = "KIMI_V7_DSA_CROSSWORD";
+constexpr int32_t kKdaFastSplitVBlocks         = 4;                             // KDA 1 ヘッド (128 列) を 4 CTA x 32 列へ分割し V100 80 SM を飽和 [blocks/head]
+constexpr int32_t kKdaFastWarpThreads          = 32;                            // 1 ワープ専有 (CTA 内バリアゼロ) [threads]
+constexpr int32_t kDsaFastTileTokens           = 8;                             // DSA マルチワード共有 KV タイル幅 [tokens/CTA]
+constexpr int32_t kDsaFastSplitKvMax           = 16;                            // DSA FlashDecoding Split-KV 最大分割数 [splits]
+constexpr int32_t kDsaFastSplitKvMinCtx        = 64;                            // Split-KV を有効化する最小 KV 長 [tokens]
+constexpr int32_t kDsaFastSplitKvStrideFloats  = kTp8MlaKvLoraRank + 2;         // 部分結果 1 スロット: 512 latent + m_max + l_sum [floats]
+constexpr int32_t kDsaCrosswordMinCtx          = 512;                           // 多次元クロスワード粗選別を開始する最小 KV 長 [tokens]
+constexpr int32_t kDsaCrosswordSinkTokens      = 8;                             // 先頭アテンションシンク保護トークン数 [tokens]
+constexpr int32_t kDsaCrosswordRecentTokens    = 64;                            // 末尾直近ウィンドウ無条件保護トークン数 [tokens]
+constexpr int32_t kDsaCrosswordCoarseDims      = 64;                            // 粗選別で参照する潜在次元数 (512 次元の 1/8) [dims]
+constexpr float   kDsaCrosswordLogitMargin     = 6.0f;                          // exp(-6.0) ≈ 0.0025 以下の低寄与 KV 棄却マージン [logits]
 constexpr int32_t kFusedArMaxTokens            = 4;                             // 1-Shot Fused AllReduce 適用最大トークン数 [tokens]
 constexpr int32_t kFusedArMaxU4                = (kFusedArMaxTokens * kTp8HiddenDim) / 4; // 7,168 uint4 (112 KiB/peer)
 constexpr int32_t kFusedArThreadsPerCta        = 512;                           // 単一 CTA スピンバリア用スレッド数 (デッドロック不可能)
@@ -2389,6 +2402,111 @@ __global__ void kernel_tp8_kda_delta_recurrence(
     }
 }
 
+// オプトイン高速 KDA デルタ再帰 (`KIMI_V7_ATTN_FAST=1`):
+//   - 1 ヘッド (128 列) を 4 CTA × 32 スレッド (1 ワープ専有・CTA バリアゼロ) へ Split-V 分割し、
+//     TP4 (24 ヘッド) でも 96 CTA を生成して V100 80 SM を 100% 飽和させる。
+//   - 各レーンが S の 1 列 (128 floats) をレジスタ常駐させ、全 n_tok トークンを通して
+//     グローバル HBM 読込 1 回 + 書戻 1 回のみで完結する (従来 4*n_tok パス -> 2 パス、数学的等価)。
+__global__ void kernel_tp8_kda_delta_recurrence_splitv(
+    const float* __restrict__ q_in,
+    const float* __restrict__ k_in,
+    const float* __restrict__ v_in,
+    const float* __restrict__ g1_in,
+    const float* __restrict__ beta_in,
+    float* __restrict__ state_s,
+    float* __restrict__ out_raw,
+    int32_t n_tok,
+    int32_t h_loc) {
+    __shared__ float s_q[kTp8KdaHeadDim];
+    __shared__ float s_k[kTp8KdaHeadDim];
+    __shared__ float s_decay[kTp8KdaHeadDim];
+
+    const int h = static_cast<int>(blockIdx.x);
+    const int v_blk = static_cast<int>(blockIdx.y);
+    const int lane = static_cast<int>(threadIdx.x);  // 0..31
+    const int v = v_blk * kKdaFastWarpThreads + lane;
+    const float q_scale = 1.0f / sqrtf(static_cast<float>(kTp8KdaHeadDim));
+    float* s_head = state_s + static_cast<size_t>(h) * kTp8KdaHeadDim * kTp8KdaHeadDim;
+
+    // 1) S 列 (128 floats) を HBM から 1 回だけレジスタへ連続ロード (128B キャッシュライン完全整列)
+    float s_col[kTp8KdaHeadDim];
+    #pragma unroll 4
+    for (int k = 0; k < kTp8KdaHeadDim; ++k) {
+        s_col[k] = s_head[k * kTp8KdaHeadDim + v];
+    }
+
+    // 2) 全トークンをレジスタ内完結実行 (HBM 状態アクセス 0 回・CTA バリア 0 回)
+    for (int t = 0; t < n_tok; ++t) {
+        const size_t h_base = (static_cast<size_t>(t) * static_cast<size_t>(h_loc) + h) * kTp8KdaHeadDim;
+        #pragma unroll
+        for (int p = 0; p < 4; ++p) {
+            const int idx = p * kKdaFastWarpThreads + lane;
+            s_q[idx]     = __ldg(q_in + h_base + idx) * q_scale;
+            s_k[idx]     = __ldg(k_in + h_base + idx);
+            s_decay[idx] = expf(__ldg(g1_in + h_base + idx));
+        }
+        __syncwarp();
+
+        const float vt = __ldg(v_in + h_base + v);
+        const float bt = __ldg(beta_in + static_cast<size_t>(t) * static_cast<size_t>(h_loc) + h);
+
+        float kv_pred = 0.0f;
+        #pragma unroll 8
+        for (int k = 0; k < kTp8KdaHeadDim; ++k) {
+            const float sv = s_col[k] * s_decay[k];
+            s_col[k] = sv;
+            kv_pred = fmaf(sv, s_k[k], kv_pred);
+        }
+        const float delta_v = bt * (vt - kv_pred);
+
+        float out_v = 0.0f;
+        #pragma unroll 8
+        for (int k = 0; k < kTp8KdaHeadDim; ++k) {
+            const float sn = fmaf(s_k[k], delta_v, s_col[k]);
+            s_col[k] = sn;
+            out_v = fmaf(sn, s_q[k], out_v);
+        }
+        out_raw[h_base + v] = out_v;
+        __syncwarp();
+    }
+
+    // 3) 更新済み S 列を 1 回だけ HBM へ連続ストア
+    #pragma unroll 4
+    for (int k = 0; k < kTp8KdaHeadDim; ++k) {
+        s_head[k * kTp8KdaHeadDim + v] = s_col[k];
+    }
+}
+
+// KDA 出力ヘッド RMSNorm + sigmoid(g2) ゲート適用 (Split-V 後段、ワープシャッフル 1 バリア完結)
+__global__ void kernel_tp8_kda_out_rmsnorm_gate(
+    float* __restrict__ out_io,
+    const float* __restrict__ o_norm_w,
+    const float* __restrict__ g2_in,
+    int32_t h_loc) {
+    __shared__ float s_warp_sq[4];
+    const int h = static_cast<int>(blockIdx.x);
+    const int t = static_cast<int>(blockIdx.y);
+    const int v = static_cast<int>(threadIdx.x);  // 0..127
+    const int lane = v & 31;
+    const int wid  = v >> 5;
+
+    const size_t hv_off = (static_cast<size_t>(t) * static_cast<size_t>(h_loc) + h) * kTp8KdaHeadDim + v;
+    const float out_v = out_io[hv_off];
+    float sq = out_v * out_v;
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) {
+        sq += __shfl_down_sync(0xFFFFFFFFu, sq, off);
+    }
+    if (lane == 0) s_warp_sq[wid] = sq;
+    __syncthreads();
+
+    float tot_sq = s_warp_sq[0] + s_warp_sq[1] + s_warp_sq[2] + s_warp_sq[3];
+    const float inv_rms = rsqrtf(tot_sq * (1.0f / static_cast<float>(kTp8KdaHeadDim)) + kRmsNormEps);
+    const float g2v = g2_in[hv_off];
+    const float sig_g2 = 1.0f / (1.0f + expf(-fminf(fmaxf(g2v, -kSigmoidClipVal), kSigmoidClipVal)));
+    out_io[hv_off] = (out_v * inv_rms * o_norm_w[v]) * sig_g2;
+}
+
 __global__ void kernel_tp8_kda_gather_nodes(
     const float* __restrict__ src_q,
     const float* __restrict__ src_k,
@@ -2700,6 +2818,270 @@ __global__ void kernel_tp8_dsa_mla_tree_attn(
     out_ptr[tid * 4 + 1] = acc1 * inv_l;
     out_ptr[tid * 4 + 2] = acc2 * inv_l;
     out_ptr[tid * 4 + 3] = acc3 * inv_l;
+}
+
+// オプトイン高速 DSA MLA FlashDecoding Split-KV + マルチワード共有 KV タイル (`KIMI_V7_ATTN_FAST=1`):
+//   - 1 CTA が最大 `kTileT` ワード (T=1 特化 / T<=8 マルチワード) の Query を同時保持し、
+//     KV キャッシュ 1 回のベクトル化 `uint2` (`half2`×2) 読込を全 `kTileT` ワードで共有する。
+//   - コンテキスト長軸を `split_kv` 個の CTA に並列分割することで、T=1 でも 80 SM 全稼働を実現。
+//   - 従来 7 回/KV だった `__syncthreads()` をワープシャッフル集約へ置換し、バリア回数を劇的に削減。
+//   - `crossword_enabled != 0` かつ長文 (`prev_ctx_len >= 512`) 時、先頭 64 潜在次元 + 64 PE 次元による
+//     多次元粗スコアで全ワード共通の低寄与 KV ページ (max logit < m_coarse - 6.0) の残り 448 次元読込を棄却する。
+template <int kTileT, bool kIsTree>
+__global__ void kernel_tp8_dsa_mla_splitkv_multiword(
+    const float* __restrict__ q_cat,
+    const __half* __restrict__ kv_cmpr_cache,
+    const __half* __restrict__ k_pe_cache,
+    Tp8TreeMaskList mask_list,
+    float* __restrict__ split_out,       // [n_tok, h_loc, split_kv, 514] or direct out [n_tok, h_loc, 512] if split_kv==1
+    int32_t prev_ctx_len,
+    int32_t n_tok,
+    int32_t h_loc,
+    int32_t split_kv,
+    int32_t crossword_enabled) {
+    __shared__ float s_q[kTileT][kTp8MlaQCatDim];
+    __shared__ float s_warp_red[kTileT][4];
+    __shared__ float s_rescale[kTileT];
+    __shared__ float s_prob[kTileT];
+    __shared__ int   s_skip_fine;
+
+    const int h      = static_cast<int>(blockIdx.x);
+    const int t_base = static_cast<int>(blockIdx.y) * kTileT;
+    const int sp     = static_cast<int>(blockIdx.z);
+    const int tid    = static_cast<int>(threadIdx.x);  // 0..127
+    const int lane   = tid & 31;
+    const int wid    = tid >> 5;
+    const int t_cnt  = min(kTileT, n_tok - t_base);
+    if (t_cnt <= 0) return;
+
+    // 1) 最大 kTileT ワードの Query [576] を共有メモリへロード
+    #pragma unroll
+    for (int t = 0; t < kTileT; ++t) {
+        if (t < t_cnt) {
+            const float* qp = q_cat + (static_cast<size_t>(t_base + t) * h_loc + h) * kTp8MlaQCatDim;
+            for (int i = tid; i < kTp8MlaQCatDim; i += 128) {
+                s_q[t][i] = __ldg(qp + i);
+            }
+        }
+    }
+    __syncthreads();
+
+    const int total_s = kIsTree ? (prev_ctx_len + n_tok) : (prev_ctx_len + t_base + t_cnt);
+    const int s_beg = (sp * total_s) / split_kv;
+    const int s_end = ((sp + 1) * total_s) / split_kv;
+
+    float acc0[kTileT], acc1[kTileT], acc2[kTileT], acc3[kTileT];
+    float m_max[kTileT], l_sum[kTileT];
+    #pragma unroll
+    for (int t = 0; t < kTileT; ++t) {
+        acc0[t] = 0.0f; acc1[t] = 0.0f; acc2[t] = 0.0f; acc3[t] = 0.0f;
+        m_max[t] = -1e30f;
+        l_sum[t] = 0.0f;
+    }
+    float m_coarse_max = -1e30f;
+    const bool use_cw = (crossword_enabled != 0) && (prev_ctx_len >= kDsaCrosswordMinCtx);
+    const int cw_recent_start = prev_ctx_len - kDsaCrosswordRecentTokens;
+    const float cw_scale = static_cast<float>(kTp8MlaKvLoraRank) / static_cast<float>(kDsaCrosswordCoarseDims) * 0.5f;
+
+    // 2) 分割レンジ [s_beg, s_end) の KV キャッシュを 1 回だけ読み込み、全 kTileT ワードへ同時適用
+    for (int s = s_beg; s < s_end; ++s) {
+        const __half* kc = kv_cmpr_cache + static_cast<size_t>(s) * kTp8MlaKvLoraRank;
+        const __half* kp = k_pe_cache    + static_cast<size_t>(s) * kTp8MlaKPeDim;
+
+        // オプトイン多次元クロスワード粗選別: 先頭 64 潜在次元 (tid < 16) + 64 PE 次元 (tid < 64) のみ先に評価
+        float k0 = 0.0f, k1 = 0.0f, k2 = 0.0f, k3 = 0.0f;
+        const float kp_val = (tid < kTp8MlaKPeDim) ? __half2float(__ldg(kp + tid)) : 0.0f;
+        bool loaded_kc = false;
+
+        if (use_cw && s >= kDsaCrosswordSinkTokens && s < cw_recent_start) {
+            if (tid < (kDsaCrosswordCoarseDims / 4)) {
+                const uint2 raw = __ldg(reinterpret_cast<const uint2*>(kc) + tid);
+                const float2 f01 = __half22float2(*reinterpret_cast<const __half2*>(&raw.x));
+                const float2 f23 = __half22float2(*reinterpret_cast<const __half2*>(&raw.y));
+                k0 = f01.x; k1 = f01.y; k2 = f23.x; k3 = f23.y;
+                loaded_kc = true;
+            }
+            #pragma unroll
+            for (int t = 0; t < kTileT; ++t) {
+                if (t < t_cnt) {
+                    float cp = 0.0f;
+                    if (loaded_kc) {
+                        cp = (s_q[t][tid * 4 + 0] * k0 + s_q[t][tid * 4 + 1] * k1 +
+                              s_q[t][tid * 4 + 2] * k2 + s_q[t][tid * 4 + 3] * k3) * cw_scale;
+                    }
+                    if (tid < kTp8MlaKPeDim) {
+                        cp = fmaf(s_q[t][kTp8MlaKvLoraRank + tid], kp_val, cp);
+                    }
+                    #pragma unroll
+                    for (int off = 16; off > 0; off >>= 1) {
+                        cp += __shfl_down_sync(0xFFFFFFFFu, cp, off);
+                    }
+                    if (lane == 0 && wid < 2) s_warp_red[t][wid] = cp;
+                }
+            }
+            __syncthreads();
+            if (tid == 0) {
+                float blk_max = -1e30f;
+                #pragma unroll
+                for (int t = 0; t < kTileT; ++t) {
+                    if (t < t_cnt) {
+                        const float sc_c = (s_warp_red[t][0] + s_warp_red[t][1]) * kMlaKqScale;
+                        if (sc_c > blk_max) blk_max = sc_c;
+                    }
+                }
+                if (blk_max > m_coarse_max) m_coarse_max = blk_max;
+                s_skip_fine = (blk_max < (m_coarse_max - kDsaCrosswordLogitMargin)) ? 1 : 0;
+            }
+            __syncthreads();
+            if (s_skip_fine != 0) continue;
+        }
+
+        if (!loaded_kc) {
+            const uint2 raw = __ldg(reinterpret_cast<const uint2*>(kc) + tid);
+            const float2 f01 = __half22float2(*reinterpret_cast<const __half2*>(&raw.x));
+            const float2 f23 = __half22float2(*reinterpret_cast<const __half2*>(&raw.y));
+            k0 = f01.x; k1 = f01.y; k2 = f23.x; k3 = f23.y;
+        }
+
+        #pragma unroll
+        for (int t = 0; t < kTileT; ++t) {
+            if (t < t_cnt) {
+                float partial = s_q[t][tid * 4 + 0] * k0 + s_q[t][tid * 4 + 1] * k1 +
+                                s_q[t][tid * 4 + 2] * k2 + s_q[t][tid * 4 + 3] * k3;
+                if (tid < kTp8MlaKPeDim) {
+                    partial = fmaf(s_q[t][kTp8MlaKvLoraRank + tid], kp_val, partial);
+                }
+                #pragma unroll
+                for (int off = 16; off > 0; off >>= 1) {
+                    partial += __shfl_down_sync(0xFFFFFFFFu, partial, off);
+                }
+                if (lane == 0) s_warp_red[t][wid] = partial;
+            }
+        }
+        __syncthreads();
+
+        // 先頭 t_cnt スレッドが並列に各ワードの online-softmax を更新 (単一バリア)
+        if (tid < t_cnt) {
+            const int step = t_base + tid;
+            bool valid = true;
+            if (kIsTree) {
+                if (s >= prev_ctx_len) {
+                    const int j = s - prev_ctx_len;
+                    valid = (((mask_list.masks[step] >> j) & 1u) != 0u);
+                }
+            } else {
+                valid = (s <= (prev_ctx_len + step));
+            }
+            if (valid) {
+                const float dot = s_warp_red[tid][0] + s_warp_red[tid][1] +
+                                  s_warp_red[tid][2] + s_warp_red[tid][3];
+                const float sc = dot * kMlaKqScale;
+                const float old_m = m_max[tid];
+                const float new_m = fmaxf(old_m, sc);
+                const float r_old = (old_m > -1e29f) ? expf(old_m - new_m) : 0.0f;
+                const float p_cur = expf(sc - new_m);
+                l_sum[tid] = l_sum[tid] * r_old + p_cur;
+                m_max[tid] = new_m;
+                s_rescale[tid] = r_old;
+                s_prob[tid]    = p_cur;
+            } else {
+                s_rescale[tid] = 1.0f;
+                s_prob[tid]    = 0.0f;
+            }
+        }
+        __syncthreads();
+
+        #pragma unroll
+        for (int t = 0; t < kTileT; ++t) {
+            if (t < t_cnt) {
+                const float r_old = s_rescale[t];
+                const float p_cur = s_prob[t];
+                acc0[t] = fmaf(p_cur, k0, acc0[t] * r_old);
+                acc1[t] = fmaf(p_cur, k1, acc1[t] * r_old);
+                acc2[t] = fmaf(p_cur, k2, acc2[t] * r_old);
+                acc3[t] = fmaf(p_cur, k3, acc3[t] * r_old);
+            }
+        }
+        __syncthreads();
+    }
+
+    // 3) 出力書込み: split_kv==1 なら正規化済み最終結果、split_kv>1 なら部分和 + (m_max, l_sum)
+    if (split_kv == 1) {
+        if (tid < t_cnt) {
+            s_rescale[tid] = 1.0f / fmaxf(l_sum[tid], 1e-30f);
+        }
+        __syncthreads();
+        #pragma unroll
+        for (int t = 0; t < kTileT; ++t) {
+            if (t < t_cnt) {
+                const float inv_l = s_rescale[t];
+                float* out_ptr = split_out + (static_cast<size_t>(t_base + t) * h_loc + h) * kTp8MlaKvLoraRank;
+                out_ptr[tid * 4 + 0] = acc0[t] * inv_l;
+                out_ptr[tid * 4 + 1] = acc1[t] * inv_l;
+                out_ptr[tid * 4 + 2] = acc2[t] * inv_l;
+                out_ptr[tid * 4 + 3] = acc3[t] * inv_l;
+            }
+        }
+    } else {
+        #pragma unroll
+        for (int t = 0; t < kTileT; ++t) {
+            if (t < t_cnt) {
+                const size_t slot = (static_cast<size_t>(t_base + t) * h_loc + h) * split_kv + sp;
+                float* dst = split_out + slot * kDsaFastSplitKvStrideFloats;
+                dst[tid * 4 + 0] = acc0[t];
+                dst[tid * 4 + 1] = acc1[t];
+                dst[tid * 4 + 2] = acc2[t];
+                dst[tid * 4 + 3] = acc3[t];
+            }
+        }
+        if (tid < t_cnt) {
+            const size_t slot = (static_cast<size_t>(t_base + tid) * h_loc + h) * split_kv + sp;
+            float* dst = split_out + slot * kDsaFastSplitKvStrideFloats;
+            dst[kTp8MlaKvLoraRank + 0] = m_max[tid];
+            dst[kTp8MlaKvLoraRank + 1] = l_sum[tid];
+        }
+    }
+}
+
+// DSA Split-KV 決定論的オンライン Softmax マージカーネル (昇順 0..split_kv-1 厳密合成)
+__global__ void kernel_tp8_dsa_mla_splitkv_reduce(
+    const float* __restrict__ split_in,
+    float* __restrict__ out_ctx_lat,
+    int32_t h_loc,
+    int32_t split_kv) {
+    const int h    = static_cast<int>(blockIdx.x);
+    const int step = static_cast<int>(blockIdx.y);
+    const int tid  = static_cast<int>(threadIdx.x);  // 0..127
+
+    const size_t base_slot = (static_cast<size_t>(step) * h_loc + h) * split_kv;
+    float m_glob = -1e30f;
+    for (int sp = 0; sp < split_kv; ++sp) {
+        const float* src = split_in + (base_slot + sp) * kDsaFastSplitKvStrideFloats;
+        const float ms = src[kTp8MlaKvLoraRank + 0];
+        if (ms > m_glob) m_glob = ms;
+    }
+
+    float l_glob = 0.0f;
+    float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+    for (int sp = 0; sp < split_kv; ++sp) {
+        const float* src = split_in + (base_slot + sp) * kDsaFastSplitKvStrideFloats;
+        const float ls = src[kTp8MlaKvLoraRank + 1];
+        if (ls <= 0.0f) continue;
+        const float ms = src[kTp8MlaKvLoraRank + 0];
+        const float w  = expf(ms - m_glob);
+        l_glob += ls * w;
+        a0 = fmaf(w, src[tid * 4 + 0], a0);
+        a1 = fmaf(w, src[tid * 4 + 1], a1);
+        a2 = fmaf(w, src[tid * 4 + 2], a2);
+        a3 = fmaf(w, src[tid * 4 + 3], a3);
+    }
+
+    const float inv_l = 1.0f / fmaxf(l_glob, 1e-30f);
+    float* out_ptr = out_ctx_lat + (static_cast<size_t>(step) * h_loc + h) * kTp8MlaKvLoraRank;
+    out_ptr[tid * 4 + 0] = a0 * inv_l;
+    out_ptr[tid * 4 + 1] = a1 * inv_l;
+    out_ptr[tid * 4 + 2] = a2 * inv_l;
+    out_ptr[tid * 4 + 3] = a3 * inv_l;
 }
 
 __global__ void kernel_tp8_rms_norm_rows_strided(
@@ -3101,6 +3483,8 @@ struct KimiTp8Engine {
     int32_t  allreduce_mode = kTp8AllReduceModeF32; // 既定: 完全無損失 FP32 Posted Push AllReduce
     bool     use_fast_gemv_t1 = false;              // オプトイン T=1 高帯域 GEMV (`KIMI_V7_SPINE_FAST_GEMV=1`, 既定 OFF)
     bool     use_fused_ar_oneshot = false;          // オプトイン 1-Shot Fused Spin-Barrier AllReduce (`KIMI_V7_TP8_ALLREDUCE_FUSED=1`)
+    bool     use_attn_fast = false;                 // オプトイン高速 Attention (Split-V KDA + Split-KV Multi-Word DSA, `KIMI_V7_ATTN_FAST=1`)
+    bool     use_dsa_crossword = false;             // オプトイン多次元クロスワード DSA 粗選別 (`KIMI_V7_DSA_CROSSWORD=1`)
     bool     embed_h2d_pending = false;             // `h_pin_embed` 連続呼び出し時の H2D 競合防止フラグ
 
     // ステップ実行状態
@@ -4119,12 +4503,16 @@ void* kimi_tp8_create(
     eng->h_ynorm_work.resize(static_cast<size_t>(kTp8MaxStepTokens) * kMaxPreLatentColsPerGpu, 0.0f);
     eng->use_fast_gemv_t1 = env_flag_enabled(kEnvTp8SpineFastGemvT1);
     eng->use_fused_ar_oneshot = env_flag_enabled(kEnvTp8AllReduceFused);
+    eng->use_attn_fast = env_flag_enabled(kEnvTp8AttnFast);
+    eng->use_dsa_crossword = env_flag_enabled(kEnvTp8DsaCrossword);
+    if (eng->use_dsa_crossword) eng->use_attn_fast = true;
     if (env_flag_enabled(kEnvTp8AllReduceBf16)) {
         eng->allreduce_mode = kTp8AllReduceModeBf16;
     }
-    if (eng->use_fast_gemv_t1 || eng->use_fused_ar_oneshot || eng->allreduce_mode == kTp8AllReduceModeBf16) {
-        std::fprintf(stderr, "[SPINE-TP%d] Opt-in modes active: fast_gemv_t1=%d fused_ar_oneshot=%d allreduce_mode=%d\n",
-                     eng->n_gpus, eng->use_fast_gemv_t1 ? 1 : 0, eng->use_fused_ar_oneshot ? 1 : 0, eng->allreduce_mode);
+    if (eng->use_fast_gemv_t1 || eng->use_fused_ar_oneshot || eng->use_attn_fast || eng->allreduce_mode == kTp8AllReduceModeBf16) {
+        std::fprintf(stderr, "[SPINE-TP%d] Opt-in modes active: fast_gemv_t1=%d fused_ar_oneshot=%d attn_fast=%d dsa_crossword=%d allreduce_mode=%d\n",
+                     eng->n_gpus, eng->use_fast_gemv_t1 ? 1 : 0, eng->use_fused_ar_oneshot ? 1 : 0,
+                     eng->use_attn_fast ? 1 : 0, eng->use_dsa_crossword ? 1 : 0, eng->allreduce_mode);
     }
     return static_cast<void*>(eng);
 }
@@ -4925,9 +5313,19 @@ int32_t kimi_tp8_kda_layer_step(void* handle, int32_t layer_idx, int32_t save_sn
         kernel_tp8_kda_conv1d_silu_l2<<<dim3(static_cast<unsigned int>(eng->h_loc), kKdaConvNumStreams),
                                         kTp8KdaHeadDim, 0, st>>>(
             d.d_kda_q, d.d_kda_k, d.d_kda_v, kd.d_conv_w, kda_conv_ptr(eng, g, kslot), n_tok, eng->h_loc);
-        kernel_tp8_kda_delta_recurrence<<<static_cast<unsigned int>(eng->h_loc), kTp8KdaHeadDim, 0, st>>>(
-            d.d_kda_q, d.d_kda_k, d.d_kda_v, d.d_kda_g1, d.d_kda_beta,
-            kd.d_o_norm_w, d.d_kda_g2, kda_s_ptr(eng, g, kslot), d.d_kda_out, n_tok, eng->h_loc);
+        if (eng->use_attn_fast && n_tok >= kKdaFastSplitVBlocks) {
+            kernel_tp8_kda_delta_recurrence_splitv<<<dim3(static_cast<unsigned int>(eng->h_loc), kKdaFastSplitVBlocks),
+                                                     kKdaFastWarpThreads, 0, st>>>(
+                d.d_kda_q, d.d_kda_k, d.d_kda_v, d.d_kda_g1, d.d_kda_beta,
+                kda_s_ptr(eng, g, kslot), d.d_kda_out, n_tok, eng->h_loc);
+            kernel_tp8_kda_out_rmsnorm_gate<<<dim3(static_cast<unsigned int>(eng->h_loc), static_cast<unsigned int>(n_tok)),
+                                              kTp8KdaHeadDim, 0, st>>>(
+                d.d_kda_out, kd.d_o_norm_w, d.d_kda_g2, eng->h_loc);
+        } else {
+            kernel_tp8_kda_delta_recurrence<<<static_cast<unsigned int>(eng->h_loc), kTp8KdaHeadDim, 0, st>>>(
+                d.d_kda_q, d.d_kda_k, d.d_kda_v, d.d_kda_g1, d.d_kda_beta,
+                kd.d_o_norm_w, d.d_kda_g2, kda_s_ptr(eng, g, kslot), d.d_kda_out, n_tok, eng->h_loc);
+        }
 
         // 1/8 列分割 o_proj -> d_part[g]
         if (dispatch_shard_linear(eng, g, m.o_wid, d.d_kda_out, d.d_part, n_tok) != 0) return -4;
@@ -5038,9 +5436,19 @@ int32_t kimi_tp8_kda_layer_tree_step(void* handle, int32_t layer_idx, const Kisn
             kernel_tp8_kda_conv1d_silu_l2<<<dim3(static_cast<unsigned int>(eng->h_loc), kKdaConvNumStreams),
                                             kTp8KdaHeadDim, 0, st>>>(
                 d.d_kda_q, d.d_kda_k, d.d_kda_v, kd.d_conv_w, d.d_kda_conv_work, cnt, eng->h_loc);
-            kernel_tp8_kda_delta_recurrence<<<static_cast<unsigned int>(eng->h_loc), kTp8KdaHeadDim, 0, st>>>(
-                d.d_kda_q, d.d_kda_k, d.d_kda_v, d.d_kda_g1, d.d_kda_beta,
-                kd.d_o_norm_w, d.d_kda_g2, d.d_kda_s_work, d.d_kda_out, cnt, eng->h_loc);
+            if (eng->use_attn_fast && cnt >= kKdaFastSplitVBlocks) {
+                kernel_tp8_kda_delta_recurrence_splitv<<<dim3(static_cast<unsigned int>(eng->h_loc), kKdaFastSplitVBlocks),
+                                                         kKdaFastWarpThreads, 0, st>>>(
+                    d.d_kda_q, d.d_kda_k, d.d_kda_v, d.d_kda_g1, d.d_kda_beta,
+                    d.d_kda_s_work, d.d_kda_out, cnt, eng->h_loc);
+                kernel_tp8_kda_out_rmsnorm_gate<<<dim3(static_cast<unsigned int>(eng->h_loc), static_cast<unsigned int>(cnt)),
+                                                  kTp8KdaHeadDim, 0, st>>>(
+                    d.d_kda_out, kd.d_o_norm_w, d.d_kda_g2, eng->h_loc);
+            } else {
+                kernel_tp8_kda_delta_recurrence<<<static_cast<unsigned int>(eng->h_loc), kTp8KdaHeadDim, 0, st>>>(
+                    d.d_kda_q, d.d_kda_k, d.d_kda_v, d.d_kda_g1, d.d_kda_beta,
+                    kd.d_o_norm_w, d.d_kda_g2, d.d_kda_s_work, d.d_kda_out, cnt, eng->h_loc);
+            }
             kernel_tp8_kda_scatter_out<<<cb, kElementwiseThreads, 0, st>>>(
                 d.d_kda_out, d.d_act_c, chain, cnt, eng->inner_loc);
 
@@ -5191,8 +5599,51 @@ static int32_t dsa_layer_step_impl(
         kernel_tp8_dsa_concat_qcat<<<static_cast<unsigned int>((q_cat_elems + kElementwiseThreads - 1ULL) / kElementwiseThreads),
                                      kElementwiseThreads, 0, st>>>(d.d_dsa_ctx_lat, d.d_act_a, d.d_dsa_q_cat, n_tok, eng->h_loc);
 
-        // 5) 1/N ヘッド Absorbed MLA 注意計算 (通常 or ツリー)
-        if (is_tree) {
+        // 5) 1/N ヘッド Absorbed MLA 注意計算 (通常 or ツリー; KIMI_V7_ATTN_FAST=1 で Split-KV × Multi-Word 高速化)
+        if (eng->use_attn_fast) {
+            const int32_t total_s_est = prev_ctx + n_tok;
+            const int32_t n_t_tiles = (n_tok == 1) ? 1 : ((n_tok + kDsaFastTileTokens - 1) / kDsaFastTileTokens);
+            int32_t split_kv = 1;
+            if (total_s_est >= kDsaFastSplitKvMinCtx) {
+                const int32_t max_by_buf = static_cast<int32_t>(
+                    kSplitKBufFloats / (static_cast<size_t>(n_tok) * static_cast<size_t>(eng->h_loc) * kDsaFastSplitKvStrideFloats));
+                const int32_t max_by_len = std::max(1, total_s_est / 32);
+                const int32_t target_ctas = std::max(1, d.sm_count * 4);
+                const int32_t want = (target_ctas + eng->h_loc * n_t_tiles - 1) / (eng->h_loc * n_t_tiles);
+                split_kv = std::max(1, std::min({kDsaFastSplitKvMax, max_by_buf, max_by_len, want}));
+            }
+            float* split_dst = (split_kv == 1) ? d.d_dsa_ctx_lat : d.d_splitk_buf;
+            const int32_t cw_flag = eng->use_dsa_crossword ? 1 : 0;
+            const dim3 grid_dsa(static_cast<unsigned int>(eng->h_loc),
+                                static_cast<unsigned int>(n_t_tiles),
+                                static_cast<unsigned int>(split_kv));
+            if (is_tree) {
+                if (n_tok == 1) {
+                    kernel_tp8_dsa_mla_splitkv_multiword<1, true><<<grid_dsa, 128, 0, st>>>(
+                        d.d_dsa_q_cat, d.d_dsa_kv_cmpr[dslot], d.d_dsa_k_pe[dslot], mask_list,
+                        split_dst, prev_ctx, n_tok, eng->h_loc, split_kv, cw_flag);
+                } else {
+                    kernel_tp8_dsa_mla_splitkv_multiword<kDsaFastTileTokens, true><<<grid_dsa, 128, 0, st>>>(
+                        d.d_dsa_q_cat, d.d_dsa_kv_cmpr[dslot], d.d_dsa_k_pe[dslot], mask_list,
+                        split_dst, prev_ctx, n_tok, eng->h_loc, split_kv, cw_flag);
+                }
+            } else {
+                if (n_tok == 1) {
+                    kernel_tp8_dsa_mla_splitkv_multiword<1, false><<<grid_dsa, 128, 0, st>>>(
+                        d.d_dsa_q_cat, d.d_dsa_kv_cmpr[dslot], d.d_dsa_k_pe[dslot], mask_list,
+                        split_dst, prev_ctx, n_tok, eng->h_loc, split_kv, cw_flag);
+                } else {
+                    kernel_tp8_dsa_mla_splitkv_multiword<kDsaFastTileTokens, false><<<grid_dsa, 128, 0, st>>>(
+                        d.d_dsa_q_cat, d.d_dsa_kv_cmpr[dslot], d.d_dsa_k_pe[dslot], mask_list,
+                        split_dst, prev_ctx, n_tok, eng->h_loc, split_kv, cw_flag);
+                }
+            }
+            if (split_kv > 1) {
+                kernel_tp8_dsa_mla_splitkv_reduce<<<dim3(static_cast<unsigned int>(eng->h_loc), static_cast<unsigned int>(n_tok)),
+                                                    128, 0, st>>>(
+                    d.d_splitk_buf, d.d_dsa_ctx_lat, eng->h_loc, split_kv);
+            }
+        } else if (is_tree) {
             kernel_tp8_dsa_mla_tree_attn<<<dim3(static_cast<unsigned int>(eng->h_loc), static_cast<unsigned int>(n_tok)),
                                            128, 0, st>>>(
                 d.d_dsa_q_cat, d.d_dsa_kv_cmpr[dslot], d.d_dsa_k_pe[dslot], mask_list,
