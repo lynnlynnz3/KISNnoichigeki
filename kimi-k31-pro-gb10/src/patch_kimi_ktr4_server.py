@@ -45,6 +45,9 @@ def main() -> int:
     ph_src = Path(__file__).resolve().parent / "kimi_v7_prefill_harq.py"
     if ph_src.exists() and ph_src.resolve() != (out_dir / "kimi_v7_prefill_harq.py").resolve():
         shutil.copy2(ph_src, out_dir / "kimi_v7_prefill_harq.py")
+    sl_src = Path(__file__).resolve().parent / "kimi_ktr4_sleep_consolidate.py"
+    if sl_src.exists() and sl_src.resolve() != (out_dir / "kimi_ktr4_sleep_consolidate.py").resolve():
+        shutil.copy2(sl_src, out_dir / "kimi_ktr4_sleep_consolidate.py")
 
     src = args.src.read_text(encoding="utf-8")
 
@@ -63,9 +66,15 @@ def main() -> int:
         "from kimi_ktr4_automaton_ecc import (  # noqa: E402\n"
         "    KimiKtr4Config,\n"
         "    KimiKtr4EccController,\n"
+        "    append_ktr4_awake_flip_event,\n"
+        "    build_ktr4_redundant_prose_token_ids,\n"
         "    build_ktr4_strict_digit_token_ids,\n"
+        "    build_ktr4_token_importance_table,\n"
         "    compute_top1_top2_margin_np,\n"
         "    estimate_round_exposure,\n"
+        ")\n"
+        "from kimi_ktr4_sleep_consolidate import (  # noqa: E402\n"
+        "    execute_dram_sleep_prewarm,\n"
         ")\n"
         "from kimi_v7_prefill_harq import (  # noqa: E402\n"
         "    PrefillHarqConfig,\n"
@@ -90,6 +99,12 @@ def main() -> int:
         "                verify_active_k=int(getattr(args, 'ktr4_verify_active_k', 16)),\n"
         "                verify_fine_m=int(getattr(args, 'ktr4_verify_fine_m', 0)),\n"
         "                verify_max_cold=int(getattr(args, 'ktr4_verify_max_cold', -1)),\n"
+        "                use_info_weighted_exposure=bool(getattr(args, 'ktr4_info_weighted_exposure', False)),\n"
+        "                info_weight_digit=float(getattr(args, 'ktr4_info_weight_digit', 2.5)),\n"
+        "                info_weight_byte_fallback=float(getattr(args, 'ktr4_info_weight_byte_fallback', 2.0)),\n"
+        "                info_weight_strict=float(getattr(args, 'ktr4_info_weight_strict', 1.6)),\n"
+        "                info_weight_content=float(getattr(args, 'ktr4_info_weight_content', 1.0)),\n"
+        "                info_weight_redundant=float(getattr(args, 'ktr4_info_weight_redundant', 0.35)),\n"
         "            )\n"
         "        )\n"
         "        # オプトイン: オートマトン動的投機ゲーティング (既定 0.0 = 無効 / 従来ツリー常時使用)\n"
@@ -105,6 +120,11 @@ def main() -> int:
         "        self._ktr4_full_sq4_min_w_share: float = max(0.0, min(1.0, float(getattr(args, 'ktr4_full_sq4_min_w_share', 0.0))))\n"
         "        self._ktr4_strict_digits: bool = bool(getattr(args, 'ktr4_strict_digits', False))\n"
         "        self._ktr4_digit_token_ids: frozenset[int] | None = None\n"
+        "        self._ktr4_redundant_token_ids: frozenset[int] | None = None\n"
+        "        self._ktr4_importance_table: np.ndarray | None = None\n"
+        "        self._ktr4_awake_log_path: str = str(getattr(args, 'ktr4_awake_log', '') or '').strip()\n"
+        "        self._ktr4_sleep_dram_plan_path: str = str(getattr(args, 'ktr4_sleep_dram_plan', '') or '').strip()\n"
+        "        self._ktr4_sleep_prewarm_stats: dict[str, Any] = {'enabled': False}\n"
         "        self._prefill_harq_ctrl: PrefillHarqController = PrefillHarqController(\n"
         "            PrefillHarqConfig(\n"
         "                mode=str(getattr(args, 'prefill_harq_mode', 'off') or 'off'),\n"
@@ -148,6 +168,7 @@ def main() -> int:
         "                f'skip_v8mb={self._ktr4_full_sq4_skip_v8mb} '\n"
         "                f'min_w_share={self._ktr4_full_sq4_min_w_share:.3f} '\n"
         "                f'strict_digits={self._ktr4_strict_digits} '\n"
+        "                f'info_exp={self._ktr4_ctrl.cfg.use_info_weighted_exposure} '\n"
         "                f'v8mb_dir={self._moe_v8mb_overlay_dir or \"off\"} '\n"
         "                f'dram_full_sq4_slots={self._moe_dram_full_sq4_slots} '\n"
         "                f'auto_ar_tau_thresh={self._ktr4_auto_ar_tau_thresh:.2f} '\n"
@@ -184,11 +205,34 @@ def main() -> int:
         "                if set_lf_fn is not None:\n"
         "                    ok_lf = bool(set_lf_fn(self._ktr4_full_sq4_skip_v8mb, self._ktr4_full_sq4_min_w_share))\n"
         "                    print(f'[KIMI-KTR4] DeepSeek-style lowbit Full-SQ4 filter: skip_v8mb={self._ktr4_full_sq4_skip_v8mb} min_w_share={self._ktr4_full_sq4_min_w_share:.3f} -> enabled={ok_lf}', flush=True)\n"
-        "            if self._ktr4_strict_digits and getattr(self, 'tok', None) is not None:\n"
+        "            if (self._ktr4_strict_digits or self._ktr4_ctrl.cfg.use_info_weighted_exposure) and getattr(self, 'tok', None) is not None:\n"
         "                self._ktr4_digit_token_ids = build_ktr4_strict_digit_token_ids(self.tok)\n"
-        "                print(f'[KIMI-KTR4] Strict digit/math token protection enabled: {len(self._ktr4_digit_token_ids)} vocab IDs', flush=True)\n"
+        "                print(f'[KIMI-KTR4] Digit/math token sensitivity set enabled: {len(self._ktr4_digit_token_ids)} vocab IDs', flush=True)\n"
+        "            if self._ktr4_ctrl.cfg.use_info_weighted_exposure and getattr(self, 'tok', None) is not None:\n"
+        "                self._ktr4_redundant_token_ids = build_ktr4_redundant_prose_token_ids(self.tok)\n"
+        "                self._ktr4_importance_table, _imp_cnt = build_ktr4_token_importance_table(\n"
+        "                    self.tok,\n"
+        "                    weight_digit=self._ktr4_ctrl.cfg.info_weight_digit,\n"
+        "                    weight_byte_fallback=self._ktr4_ctrl.cfg.info_weight_byte_fallback,\n"
+        "                    weight_redundant=self._ktr4_ctrl.cfg.info_weight_redundant,\n"
+        "                )\n"
+        "                print(f'[KIMI-KTR4] Continuous self-information importance table ready: vocab={_imp_cnt[\"vocab\"]} digit={_imp_cnt[\"digit\"]} byte_fallback={_imp_cnt[\"byte_fallback\"]} redundant={_imp_cnt[\"redundant\"]} bpe_content={_imp_cnt[\"bpe_content\"]}', flush=True)\n"
+        "            if self._ktr4_awake_log_path:\n"
+        "                _log_p = self._ktr4_awake_log_path\n"
+        "                self._ktr4_ctrl.set_adapter_callback(lambda ev: append_ktr4_awake_flip_event(_log_p, ev, tok=getattr(self, 'tok', None)))\n"
+        "                print(f'[KIMI-KTR4] Awake hippocampus flip log enabled: {_log_p}', flush=True)\n"
         "            # Wave V6 Move #1: 起動時並列ホットエキスパートプレウォーム (コールドブート 1 tok/s 解消)\n"
         "            self._run_startup_prewarm()\n"
+        "            if self._ktr4_sleep_dram_plan_path and Path(self._ktr4_sleep_dram_plan_path).exists():\n"
+        "                _sp_data = json.loads(Path(self._ktr4_sleep_dram_plan_path).read_text(encoding='utf-8'))\n"
+        "                _ng_restored = self._ktr4_ctrl.load_ngram_entries(_sp_data.get('ngram_entries', []))\n"
+        "                self._ktr4_sleep_prewarm_stats = execute_dram_sleep_prewarm(\n"
+        "                    moe=self.runner.moe,\n"
+        "                    store_root=getattr(self, 'store_root', getattr(self.runner, 'store_root', '')),\n"
+        "                    dram_plan=_sp_data,\n"
+        "                )\n"
+        "                self._ktr4_sleep_prewarm_stats['ngram_restored'] = _ng_restored\n"
+        "                print(f'[KIMI-SLEEP] DRAM sleep prewarm complete: loaded={self._ktr4_sleep_prewarm_stats[\"experts_loaded\"]}/{self._ktr4_sleep_prewarm_stats[\"experts_requested\"]} in {self._ktr4_sleep_prewarm_stats[\"elapsed_ms\"]:.1f}ms | ngram_restored={_ng_restored}', flush=True)\n"
         "            if self._prefill_harq_ctrl.cfg.enabled:\n"
         "                self._prefill_harq_ctrl.configure_runtime(self.runner)\n",
         "wire V8MB + DRAM Full-SQ4 before startup prewarm",
@@ -387,6 +431,8 @@ def main() -> int:
         "                                exposure=exp_sc,\n"
         "                                strict_state=is_strict_st,\n"
         "                                strict_token_ids=self._ktr4_digit_token_ids,\n"
+        "                                redundant_token_ids=self._ktr4_redundant_token_ids,\n"
+        "                                token_importance_table=self._ktr4_importance_table,\n"
         "                            )\n"
         "                            if k_dec.should_verify:\n"
         "                                if self._ktr4_ctrl.cfg.verify_fine_m >= 3072:\n"
@@ -667,6 +713,8 @@ def main() -> int:
         "                                ver_logits=ver_logits, winner_nodes=[0], tree_token_ids=ar_toks,\n"
         "                                committed_prefix_tail=committed_ids, exposure=exp_sc, strict_state=is_strict_st,\n"
         "                                strict_token_ids=self._ktr4_digit_token_ids,\n"
+        "                                redundant_token_ids=self._ktr4_redundant_token_ids,\n"
+        "                                token_importance_table=self._ktr4_importance_table,\n"
         "                            )\n"
         "                            if k_dec.should_verify:\n"
         "                                self.runner.rollback(n_ctx, new_anchor_token_id=int(anchor_tok))\n"
@@ -746,6 +794,14 @@ def main() -> int:
         '    ap.add_argument("--ktr4-full-sq4-skip-v8mb", action="store_true", help="Opt-in DeepSeek-style lowbit filter: skip V8MB (4-bit Top-1024) experts from Full-SQ4 escalation")\n'
         '    ap.add_argument("--ktr4-full-sq4-min-w-share", type=float, default=0.0, help="Opt-in DeepSeek-style lowbit filter: minimum router weight share (0..1) for Full-SQ4 escalation")\n'
         '    ap.add_argument("--ktr4-strict-digits", action="store_true", help="Opt-in: apply hard_strict margin threshold on digit/math tokens even inside prose")\n'
+        '    ap.add_argument("--ktr4-info-weighted-exposure", action="store_true", help="Opt-in: unify digit/strict/prose gating into single information-weighted low-bit exposure rule E_eff = E_lowbit * W_info")\n'
+        '    ap.add_argument("--ktr4-info-weight-digit", type=float, default=2.5)\n'
+        '    ap.add_argument("--ktr4-info-weight-byte-fallback", type=float, default=2.0)\n'
+        '    ap.add_argument("--ktr4-info-weight-strict", type=float, default=1.6)\n'
+        '    ap.add_argument("--ktr4-info-weight-content", type=float, default=1.0)\n'
+        '    ap.add_argument("--ktr4-info-weight-redundant", type=float, default=0.35)\n'
+        '    ap.add_argument("--ktr4-awake-log", type=str, default="", help="Opt-in JSONL path to log awake HARQ Top-1 flip events for 2-bit degradation analysis and sleep consolidation")\n'
+        '    ap.add_argument("--ktr4-sleep-dram-plan", type=str, default="", help="Opt-in JSON path from sleep consolidation to prewarm Tier-2 Host DRAM experts and restore 2-gram flip memory at startup")\n'
         '    ap.add_argument("--prefill-harq-mode", type=str, default="off", choices=["off", "online", "spec", "hybrid"], help="Opt-in Prefill-HARQ mode (off=legacy, online=Method A, spec=Method B, hybrid=A+B)")\n'
         '    ap.add_argument("--prefill-harq-online-exposure-thresh", type=float, default=0.22)\n'
         '    ap.add_argument("--prefill-harq-online-mid-exposure-thresh", type=float, default=0.38)\n'

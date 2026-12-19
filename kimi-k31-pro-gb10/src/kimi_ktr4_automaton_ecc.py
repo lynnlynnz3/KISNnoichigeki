@@ -26,7 +26,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 import math
+from pathlib import Path
 import time
 from typing import Any, Callable
 
@@ -45,6 +47,18 @@ kDefaultVerifyActiveK: int = 16                     # HARQ 再検証時のフル
 kDefaultVerifyFineM: int = 0                        # HARQ 再検証時の SQ4 Fine 残差ニューロン数 [neurons] (0=k16フルSQ2, 256/512=SQ4 Fine)
 kDefaultVerifyMaxCold: int = -1                     # HARQ 再検証時のコールド上限 (-1=無制限 100GbE RDMA)
 kInvalidTokenId: int = -1
+
+# オプトイン: 情報重み付き低ビット被曝度 (E_eff = E_lowbit * W_info) 統合ゲートの定数
+# 個別の if 分岐 (prose/strict/digit) を増やさず、「物理的な低ビット被曝度 × 1 トークン誤反転時の情報損失」
+# の単一スカラーで HARQ 再検証要否を統一判定する。
+kDefaultUseInfoWeightedExposure: bool = False       # 既定 OFF (既存契約を完全保持)
+kDefaultInfoWeightDigitScale: float = 2.5           # 数字・数式 (Top-1/Top-2 いずれかが数字): 冗長性ゼロ [multiplier]
+kDefaultInfoWeightByteFallbackScale: float = 2.0    # 不完全 UTF-8 バイト分割トークン (稀漢字の後半バイト等): 1 バイト反転で別漢字化 [multiplier]
+kDefaultInfoWeightStrictScale: float = 1.6          # CODE_SYNTAX 等の厳格状態 [multiplier]
+kDefaultInfoWeightContentScale: float = 1.0         # 通常の内容語・漢字・固有名詞 (固定テーブル未使用時の既定) [multiplier]
+kDefaultInfoWeightBpeBaseScale: float = 0.85        # 連続 BPE 自己情報量テーブルの下限係数 (高頻度内容語) [multiplier]
+kDefaultInfoWeightBpeRareSpan: float = 1.35         # 連続 BPE 自己情報量テーブルの希少度上乗せ幅 (最希少語 -> 0.85+1.35=2.20) [multiplier]
+kDefaultInfoWeightRedundantScale: float = 0.35      # 高冗長な助詞・語尾・句読点ペア (言い換えで意味が壊れにくい) [multiplier]
 
 # 状態依存の簡易露出度定数 (k=8/0-cold SQ2 vs k=16 Exact)
 kExposureSq2K8ColdCapped: float = 0.45              # k=8, max_cold=0, m=0 時の標準被曝度
@@ -65,6 +79,12 @@ class KimiKtr4Config:
     verify_active_k: int = kDefaultVerifyActiveK
     verify_fine_m: int = kDefaultVerifyFineM
     verify_max_cold: int = kDefaultVerifyMaxCold
+    use_info_weighted_exposure: bool = kDefaultUseInfoWeightedExposure
+    info_weight_digit: float = kDefaultInfoWeightDigitScale
+    info_weight_byte_fallback: float = kDefaultInfoWeightByteFallbackScale
+    info_weight_strict: float = kDefaultInfoWeightStrictScale
+    info_weight_content: float = kDefaultInfoWeightContentScale
+    info_weight_redundant: float = kDefaultInfoWeightRedundantScale
 
 
 @dataclass
@@ -99,29 +119,43 @@ class _NgramSlot:
     occupied: bool = False
 
 
-def compute_top1_top2_margin_np(logits_1d: np.ndarray) -> tuple[int, float, bool]:
-    """1D ロジット配列から厳密な Top-1 ID と Top-1 vs Top-2 マージン (z1 - z2) を返す。"""
+def compute_top1_top2_ids_and_margin_np(logits_1d: np.ndarray) -> tuple[int, int, float, bool]:
+    """1D ロジット配列から厳密な Top-1 ID、Top-2 ID、およびマージン (z1 - z2) を返す。
+
+    入力:
+      logits_1d: 語彙サイズ V の 1 次元ロジット配列 [logits]。
+    出力:
+      (top1_id, top2_id, margin_logits, ok) の 4 要素タプル。
+      有効な有限要素が 2 未満の場合は (kInvalidTokenId, kInvalidTokenId, 0.0, False) を返す。
+    """
     arr = np.asarray(logits_1d, dtype=np.float32)
     if arr.ndim != 1 or arr.size < 2:
-        return kInvalidTokenId, 0.0, False
+        return kInvalidTokenId, kInvalidTokenId, 0.0, False
     finite_mask = np.isfinite(arr)
     if int(np.count_nonzero(finite_mask)) < 2:
-        return kInvalidTokenId, 0.0, False
+        return kInvalidTokenId, kInvalidTokenId, 0.0, False
     work = np.where(finite_mask, arr, -np.inf)
     # argpartition は O(V) で上位 2 要素を取得 (同値時は語彙 ID 最小を優先)
     top2_idx = np.argpartition(work, -2)[-2:]
     i0, i1 = int(top2_idx[0]), int(top2_idx[1])
     v0, v1 = float(work[i0]), float(work[i1])
     if v1 > v0 or (v1 == v0 and i1 < i0):
-        best_id, best1, best2 = i1, v1, v0
+        best_id, second_id, best1, best2 = i1, i0, v1, v0
     else:
-        best_id, best1, best2 = i0, v0, v1
+        best_id, second_id, best1, best2 = i0, i1, v0, v1
     # 同値タイが上位 2 以外にもある場合の最小 ID 決定論保証
     max_matches = np.flatnonzero(work == best1)
     if max_matches.size > 1:
         best_id = int(max_matches[0])
+        second_id = int(max_matches[1])
         best2 = best1
-    return best_id, float(best1 - best2), True
+    return best_id, second_id, float(best1 - best2), True
+
+
+def compute_top1_top2_margin_np(logits_1d: np.ndarray) -> tuple[int, float, bool]:
+    """1D ロジット配列から厳密な Top-1 ID と Top-1 vs Top-2 マージン (z1 - z2) を返す。"""
+    best_id, _, margin, ok = compute_top1_top2_ids_and_margin_np(logits_1d)
+    return best_id, margin, ok
 
 
 def estimate_round_exposure(
@@ -215,8 +249,92 @@ class KimiKtr4EccController:
             verify_active_k=ak,
             verify_fine_m=fm,
             verify_max_cold=mc,
+            use_info_weighted_exposure=self.cfg.use_info_weighted_exposure,
+            info_weight_digit=self.cfg.info_weight_digit,
+            info_weight_byte_fallback=self.cfg.info_weight_byte_fallback,
+            info_weight_strict=self.cfg.info_weight_strict,
+            info_weight_content=self.cfg.info_weight_content,
+            info_weight_redundant=self.cfg.info_weight_redundant,
         )
         return self.cfg
+
+    def _compute_token_info_weight(
+        self,
+        *,
+        cur_tok: int,
+        top1_id: int,
+        top2_id: int,
+        strict_state: bool,
+        strict_token_ids: set[int] | frozenset[int] | None,
+        redundant_token_ids: set[int] | frozenset[int] | None,
+        token_importance_table: np.ndarray | None = None,
+    ) -> tuple[float, str, bool]:
+        """トークンの情報感度係数 W_info と分類ラベルを返す。
+
+        物理的な低ビット被曝度 E_lowbit に掛ける単一スカラー W_info を決める:
+          - `token_importance_table` (全語彙連続自己情報量テーブル: 640 KB float32) が渡された場合:
+            1) Top-1 / Top-2 それぞれを O(1) ルックアップし `max(I[top1], I[top2])` を採用する。
+               これにより数字 (`1949` vs `194年`)、不完全 UTF-8 稀漢字 (`咲き誇り` vs `咲き誰り`)、
+               高希少医療・固有名詞 (`心室`・`奉化`・`CUDA`) を辞書なしで一括保護しつつ、
+               双方が高冗長 (`I <= redundant`) な言い回し分岐 (`は/が`, `です/ます`) は自動でスキップする。
+            2) `strict_state=True` (CODE_SYNTAX 等) 時は `info_weight_strict` を下限として保証する。
+          - `token_importance_table` が未指定の場合:
+            従来の 4 段階離散重み (`digit / strict / redundant / content`) にフォールバックする。
+        """
+        is_digit_candidate = bool(
+            strict_token_ids is not None
+            and (
+                cur_tok in strict_token_ids
+                or top1_id in strict_token_ids
+                or top2_id in strict_token_ids
+            )
+        )
+        if token_importance_table is not None:
+            vsz = int(token_importance_table.shape[0])
+            w1 = (
+                float(token_importance_table[top1_id])
+                if 0 <= top1_id < vsz
+                else float(self.cfg.info_weight_content)
+            )
+            w2 = (
+                float(token_importance_table[top2_id])
+                if 0 <= top2_id < vsz
+                else float(self.cfg.info_weight_content)
+            )
+            w_cur = (
+                float(token_importance_table[cur_tok])
+                if (0 <= cur_tok < vsz and is_digit_candidate)
+                else 0.0
+            )
+            w_pair = max(w1, w2, w_cur)
+            if strict_state and w_pair < float(self.cfg.info_weight_strict):
+                return float(self.cfg.info_weight_strict), "info_exp_strict", is_digit_candidate
+            if is_digit_candidate:
+                return max(w_pair, float(self.cfg.info_weight_digit)), "info_exp_digit", True
+            if w_pair <= float(self.cfg.info_weight_redundant) + 1e-6:
+                return w_pair, "info_exp_redundant", False
+            if w_pair >= float(self.cfg.info_weight_byte_fallback) - 1e-6:
+                return w_pair, "info_exp_high_info", False
+            return w_pair, "info_exp_content", False
+
+        if is_digit_candidate:
+            return float(self.cfg.info_weight_digit), "info_exp_digit", True
+        if strict_state:
+            return float(self.cfg.info_weight_strict), "info_exp_strict", False
+        if (
+            redundant_token_ids is not None
+            and top1_id in redundant_token_ids
+            and top2_id in redundant_token_ids
+        ):
+            return float(self.cfg.info_weight_redundant), "info_exp_redundant", False
+        return float(self.cfg.info_weight_content), "info_exp_content", False
+
+    def set_adapter_callback(
+        self,
+        adapter_callback: Callable[[KimiKtr4AdapterEvent], None] | None,
+    ) -> None:
+        """覚醒時 HARQ 反転イベントを受け取るコールバックを後から設定／解除する。"""
+        self._adapter_cb = adapter_callback
 
     def lookup_ngram_hot(self, prev2_tok: int, prev1_tok: int) -> bool:
         if prev1_tok < 0:
@@ -236,11 +354,17 @@ class KimiKtr4EccController:
         exposure: float,
         strict_state: bool,
         strict_token_ids: set[int] | frozenset[int] | None = None,
+        redundant_token_ids: set[int] | frozenset[int] | None = None,
+        token_importance_table: np.ndarray | None = None,
     ) -> KimiKtr4RoundDecision:
         """採択予定の `winner_nodes` 経路を走査し、HARQ Exact 再検証の要否を判定する。
 
-        `strict_token_ids` (オプトイン: 数字・等号など数値厳密トークン集合) が指定された場合、
-        通常文章状態 (`strict_state=False`) でも該当トークン位置のみ `margin_hard_strict` を適用する。
+        既定 (`use_info_weighted_exposure=False`):
+          従来の `hard_prose` / `hard_strict` / `hard_strict_digit` / `soft_lowbit_exposure`
+          の段階判定をそのまま維持する。
+        オプトイン (`use_info_weighted_exposure=True`):
+          個別の if 分岐を廃止し、情報重み付き低ビット被曝度
+          `E_eff = E_lowbit * W_info` による単一ゲートで統一判定する。
         """
         dec = KimiKtr4RoundDecision(exposure=float(exposure), strict_state=bool(strict_state))
         if not self.cfg.enabled or not winner_nodes:
@@ -258,42 +382,69 @@ class KimiKtr4EccController:
             prev1 = cur_tok
             hist.append(cur_tok)
 
-            top1_id, margin, ok = compute_top1_top2_margin_np(ver_logits[node_idx])
+            top1_id, top2_id, margin, ok = compute_top1_top2_ids_and_margin_np(ver_logits[node_idx])
             dec.fast_top1_tokens.append(top1_id)
             if not ok:
                 continue
             if margin < dec.min_margin:
                 dec.min_margin = margin
 
-            is_digit_strict = bool(
-                strict_token_ids is not None
-                and (cur_tok in strict_token_ids or top1_id in strict_token_ids)
-            )
-            pos_strict = bool(strict_state) or is_digit_strict
-            base_hard = self.cfg.margin_hard_strict if pos_strict else self.cfg.margin_hard_prose
-
             ng_hot = self.lookup_ngram_hot(prev2, prev1)
             if ng_hot:
                 self.ngram_hits += 1
             boost = self.cfg.ngram_boost if ng_hot else 0.0
-            eff_hard = base_hard + boost
-            eff_soft = self.cfg.margin_soft + boost
 
             if exposure < self.cfg.min_exp_for_hard and not ng_hot:
                 continue
 
             triggered_reason: str | None = None
-            if margin < base_hard:
-                if strict_state:
-                    triggered_reason = "hard_strict"
-                elif is_digit_strict:
-                    triggered_reason = "hard_strict_digit"
-                else:
-                    triggered_reason = "hard_prose"
-            elif ng_hot and margin < eff_hard:
-                triggered_reason = "ngram_boosted"
-            elif margin < eff_soft and exposure >= self.cfg.exposure_thresh:
-                triggered_reason = "ngram_boosted" if ng_hot else "soft_lowbit_exposure"
+            is_digit_strict = False
+
+            if self.cfg.use_info_weighted_exposure:
+                # 情報重み付き低ビット被曝度 E_eff = E_lowbit * W_info による単一統一ルール:
+                # 数字は高重み (W_info>1) で確実に捕捉し、助詞・語尾等の冗長ペアは低重み (W_info<1) で
+                # 自動的にスキップしてベース速度 (~10 tok/s) を保つ。
+                info_w, info_reason, is_digit_strict = self._compute_token_info_weight(
+                    cur_tok=cur_tok,
+                    top1_id=top1_id,
+                    top2_id=top2_id,
+                    strict_state=bool(strict_state),
+                    strict_token_ids=strict_token_ids,
+                    redundant_token_ids=redundant_token_ids,
+                    token_importance_table=token_importance_table,
+                )
+                eff_exposure = float(exposure) * info_w
+                eff_margin_thresh = (
+                    min(float(self.cfg.margin_soft), float(self.cfg.margin_hard_prose) * info_w)
+                    + boost
+                )
+                if (eff_exposure >= self.cfg.exposure_thresh or ng_hot) and margin < eff_margin_thresh:
+                    triggered_reason = (
+                        "ngram_boosted"
+                        if (ng_hot and eff_exposure < self.cfg.exposure_thresh)
+                        else info_reason
+                    )
+            else:
+                is_digit_strict = bool(
+                    strict_token_ids is not None
+                    and (cur_tok in strict_token_ids or top1_id in strict_token_ids)
+                )
+                pos_strict = bool(strict_state) or is_digit_strict
+                base_hard = self.cfg.margin_hard_strict if pos_strict else self.cfg.margin_hard_prose
+                eff_hard = base_hard + boost
+                eff_soft = self.cfg.margin_soft + boost
+
+                if margin < base_hard:
+                    if strict_state:
+                        triggered_reason = "hard_strict"
+                    elif is_digit_strict:
+                        triggered_reason = "hard_strict_digit"
+                    else:
+                        triggered_reason = "hard_prose"
+                elif ng_hot and margin < eff_hard:
+                    triggered_reason = "ngram_boosted"
+                elif margin < eff_soft and exposure >= self.cfg.exposure_thresh:
+                    triggered_reason = "ngram_boosted" if ng_hot else "soft_lowbit_exposure"
 
             if triggered_reason is not None and not dec.should_verify:
                 dec.should_verify = True
@@ -405,7 +556,40 @@ class KimiKtr4EccController:
             "avg_verify_ms": round(avg_ms, 2),
             "verify_active_k": int(self.cfg.verify_active_k),
             "verify_fine_m": int(self.cfg.verify_fine_m),
+            "use_info_weighted_exposure": bool(self.cfg.use_info_weighted_exposure),
         }
+
+    def export_ngram_entries(self) -> list[dict[str, int]]:
+        """睡眠時の記憶固定化用: 反転学習済み 2-gram エントリをシリアライズ可能形式で返す。"""
+        out: list[dict[str, int]] = []
+        for sl in self._ngram:
+            if sl.occupied and sl.flips >= 1:
+                out.append(
+                    {
+                        "key": int(sl.key),
+                        "flips": int(sl.flips),
+                        "checks": int(sl.checks),
+                    }
+                )
+        return out
+
+    def load_ngram_entries(self, entries: list[dict[str, Any]]) -> int:
+        """睡眠固定化済み 2-gram エントリを起動時に復元する (復元件数を返す)。"""
+        loaded = 0
+        for row in entries:
+            key = int(row.get("key", 0))
+            flips = max(1, int(row.get("flips", 1)))
+            checks = max(flips, int(row.get("checks", flips)))
+            idx = _hash_key_u32(key) & (kDefaultNgramTableSize - 1)
+            sl = self._ngram[idx]
+            if not sl.occupied:
+                self.ngram_entries += 1
+            sl.key = key
+            sl.flips = flips
+            sl.checks = checks
+            sl.occupied = True
+            loaded += 1
+        return loaded
 
 
 def build_ktr4_strict_digit_token_ids(tok: Any) -> frozenset[int]:
@@ -436,3 +620,184 @@ def build_ktr4_strict_digit_token_ids(tok: Any) -> frozenset[int]:
         if isinstance(piece, str) and any(("0" <= ch <= "9") or (ch == "=") for ch in piece):
             digit_ids.add(tid)
     return frozenset(digit_ids)
+
+
+# 高冗長トークン分類の構造定数 (固有の単語辞書を持たず Unicode 構造のみで判定する)
+_kRedundantPunctChars: frozenset[str] = frozenset(
+    "、。，．,.;:!?！？（）()「」『』・〜～ー―—-\t\n\r "
+)
+_kMaxRedundantHiraganaChars: int = 2
+
+
+def _is_redundant_prose_piece(piece: str) -> bool:
+    """構造規則のみで「高冗長な文章機能語・句読点」かを判定する。
+
+    - 句読点・空白のみから成るトークン、または
+    - 1〜2 文字の純ひらがな (助詞「は/が/の/を/に/で/と」や語尾「です/ます/した/いる」等)
+    を対象とし、3 文字以上のひらがな読み (例: 固有名詞読み) や漢字・カタカナ・数字・英単語は除外する。
+    """
+    if not piece:
+        return False
+    stripped = piece.strip(" ")
+    if not stripped:
+        return True
+    if all(ch in _kRedundantPunctChars for ch in stripped):
+        return True
+    if len(stripped) <= _kMaxRedundantHiraganaChars and all(
+        "\u3041" <= ch <= "\u3096" for ch in stripped
+    ):
+        return True
+    return False
+
+
+def build_ktr4_redundant_prose_token_ids(tok: Any) -> frozenset[int]:
+    """トークナイザ語彙から高冗長な句読点・短ひらがな機能語トークン ID 集合を構築する。
+
+    `id_to_bytes: dict[int, bytes]` を持つ `PureTiktokenBPE` 互換トークナイザでは
+    UTF-8 デコードにより起動時 < 30 ms で走査し、それ以外は `decode([tid])` にフォールバックする。
+    """
+    redundant_ids: set[int] = set()
+    id_to_bytes = getattr(tok, "id_to_bytes", None)
+    if isinstance(id_to_bytes, dict):
+        for tid, raw in id_to_bytes.items():
+            if not isinstance(raw, (bytes, bytearray)):
+                continue
+            try:
+                piece = bytes(raw).decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            if _is_redundant_prose_piece(piece):
+                redundant_ids.add(int(tid))
+        return frozenset(redundant_ids)
+
+    vsz = int(getattr(tok, "vocab_size", 0) or 0)
+    if vsz <= 0 and hasattr(tok, "__len__"):
+        vsz = int(len(tok))
+    for tid in range(vsz):
+        try:
+            piece = tok.decode([tid])
+        except Exception:
+            continue
+        if isinstance(piece, str) and _is_redundant_prose_piece(piece):
+            redundant_ids.add(tid)
+    return frozenset(redundant_ids)
+
+
+def build_ktr4_token_importance_table(
+    tok: Any,
+    *,
+    weight_digit: float = kDefaultInfoWeightDigitScale,
+    weight_byte_fallback: float = kDefaultInfoWeightByteFallbackScale,
+    weight_redundant: float = kDefaultInfoWeightRedundantScale,
+    bpe_base: float = kDefaultInfoWeightBpeBaseScale,
+    bpe_rare_span: float = kDefaultInfoWeightBpeRareSpan,
+) -> tuple[np.ndarray, dict[str, int]]:
+    """全語彙に対する連続「自己情報量・脆弱性」重要度テーブル `float32[V]` を構築する。
+
+    固有の単語辞書・言語別リストを持たず、3 つの普遍的構造信号だけで全トークンの重要度を決定する:
+      1) 数字・等号 (`0-9`, `=`): 冗長性ゼロ・1 桁反転で事実破綻 -> `weight_digit`
+      2) 不完全 UTF-8 バイト分割トークン: 稀漢字が後半 1 バイト反転で別漢字化
+         (例: `誇` E8 AA 87 vs `誰` E8 AA B0) -> `weight_byte_fallback`
+      3) 句読点・1〜2 文字純ひらがな機能語: 高冗長言い換えペア -> `weight_redundant`
+      4) その他すべての語 (漢字・医療語・固有名詞・英単語・コード):
+         BPE マージ順位 (= 出現頻度の逆順) に基づく連続自己情報量近似
+         `bpe_base + bpe_rare_span * sqrt(tid / V)` (高頻度語 ~0.85 -> 最希少専門語 ~2.20)。
+
+    戻り値:
+      (importance_table: np.ndarray[float32, (V,)], summary_counts: dict[str, int])
+    """
+    id_to_bytes = getattr(tok, "id_to_bytes", None)
+    if isinstance(id_to_bytes, dict) and id_to_bytes:
+        vsz = max(int(k) for k in id_to_bytes.keys()) + 1
+    else:
+        vsz = int(getattr(tok, "vocab_size", 0) or 0)
+        if vsz <= 0 and hasattr(tok, "__len__"):
+            vsz = int(len(tok))
+    vsz = max(1, vsz)
+
+    table = np.full(vsz, float(bpe_base), dtype=np.float32)
+    counts = {"vocab": vsz, "digit": 0, "byte_fallback": 0, "redundant": 0, "bpe_content": 0}
+    inv_v = 1.0 / float(max(1, vsz - 1))
+
+    if isinstance(id_to_bytes, dict):
+        for tid_raw, raw in id_to_bytes.items():
+            tid = int(tid_raw)
+            if tid < 0 or tid >= vsz or not isinstance(raw, (bytes, bytearray)):
+                continue
+            b_bytes = bytes(raw)
+            if any((48 <= b <= 57) or (b == 61) for b in b_bytes):
+                table[tid] = float(weight_digit)
+                counts["digit"] += 1
+                continue
+            try:
+                piece = b_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                # 稀漢字・多バイト文字の途中バイト分割トークン
+                table[tid] = float(weight_byte_fallback)
+                counts["byte_fallback"] += 1
+                continue
+            if _is_redundant_prose_piece(piece):
+                table[tid] = float(weight_redundant)
+                counts["redundant"] += 1
+            else:
+                rank_norm = max(0.0, min(1.0, float(tid) * inv_v))
+                table[tid] = float(bpe_base) + float(bpe_rare_span) * math.sqrt(rank_norm)
+                counts["bpe_content"] += 1
+        return table, counts
+
+    for tid in range(vsz):
+        try:
+            piece = tok.decode([tid])
+        except Exception:
+            table[tid] = float(weight_byte_fallback)
+            counts["byte_fallback"] += 1
+            continue
+        if not isinstance(piece, str) or "\ufffd" in piece:
+            table[tid] = float(weight_byte_fallback)
+            counts["byte_fallback"] += 1
+        elif any(("0" <= ch <= "9") or (ch == "=") for ch in piece):
+            table[tid] = float(weight_digit)
+            counts["digit"] += 1
+        elif _is_redundant_prose_piece(piece):
+            table[tid] = float(weight_redundant)
+            counts["redundant"] += 1
+        else:
+            rank_norm = max(0.0, min(1.0, float(tid) * inv_v))
+            table[tid] = float(bpe_base) + float(bpe_rare_span) * math.sqrt(rank_norm)
+            counts["bpe_content"] += 1
+    return table, counts
+
+
+def append_ktr4_awake_flip_event(
+    log_path: str | Path,
+    event: KimiKtr4AdapterEvent,
+    *,
+    tok: Any | None = None,
+) -> None:
+    """覚醒時の HARQ Top-1 反転イベントを JSONL 海馬ログへ 1 行追記する (睡眠時解析・固定化用)。"""
+    p = Path(log_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tok_fast_str = ""
+    tok_exact_str = ""
+    if tok is not None:
+        try:
+            tok_fast_str = str(tok.decode([int(event.tok_fast)]))
+            tok_exact_str = str(tok.decode([int(event.tok_exact)]))
+        except Exception:
+            tok_fast_str = ""
+            tok_exact_str = ""
+    rec = {
+        "ts_unix": round(time.time(), 3),
+        "prev2_tok": int(event.prev2_tok),
+        "prev1_tok": int(event.prev1_tok),
+        "tok_fast": int(event.tok_fast),
+        "tok_exact": int(event.tok_exact),
+        "tok_fast_str": tok_fast_str,
+        "tok_exact_str": tok_exact_str,
+        "margin_fast": round(float(event.margin_fast), 4),
+        "exposure": round(float(event.exposure), 4),
+        "reason": str(event.reason),
+        "strict_state": bool(event.strict_state),
+    }
+    with p.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
