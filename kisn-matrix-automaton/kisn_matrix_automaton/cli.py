@@ -1,6 +1,6 @@
 """kmac — KISN Matrix Automaton Compiler CLI.
 
-Compiles human-/AI-readable `.kma` automaton descriptions into opaque,
+Compiles human-/AI-readable `.kma` automaton descriptions into portable,
 branchless GPU/FPGA neural weight binaries with automatic Gate-1 equivalence
 verification.
 
@@ -48,7 +48,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
             f"[kmac] Gate-1 PASS: {report['grid_points']} grid pts "
             f"(FP32={report['fp32_exact_pct']:.2f}%, FPGA Q8.8={report['q88_exact_pct']:.2f}%) | "
             f"{report['recurrent_steps']}-step zero-drift={report['recurrent_zero_drift']} | "
-            f"opacity={report['opacity_pct']:.1f}%"
+            f"dense_basis={report['dense_basis_pct']:.1f}%"
         )
 
     paths = compiled.export_model_and_fpga_bram(args.out)
@@ -87,8 +87,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         "dims": meta.get("dims"),
         "total_params": meta.get("total_params"),
         "fpga_q88_bram_bytes": meta.get("fpga_q88_bram_bytes"),
-        "obfuscated": meta.get("obfuscated"),
-        "opacity_non_integer_pct": round(opacity * 100.0, 1),
+        "basis_rotated": meta.get("basis_rotated", meta.get("obfuscated")),
+        "dense_basis_non_integer_pct": round(opacity * 100.0, 1),
         "weights_stored": sorted(list(data.files)),
         "contains_decode_key_Q_state": "Q_state" in data.files,
         "gate1_verified": meta.get("gate1_verified"),
@@ -147,16 +147,16 @@ def _cmd_emit_default(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="kmac",
-        description="KISN Matrix Automaton Compiler (.kma DSL -> opaque GPU/FPGA weight binary)",
+        description="KISN Matrix Automaton Compiler (.kma DSL -> branchless GPU/FPGA weight binary)",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_comp = sub.add_parser("compile", help="Compile a .kma file into GPU/FPGA weight binaries")
     p_comp.add_argument("source", help="Path to .kma source file")
     p_comp.add_argument("-o", "--out", required=True, help="Output directory for compiled binary")
-    p_comp.add_argument("--seed", type=int, default=20261219, help="Obfuscation PRNG seed")
+    p_comp.add_argument("--seed", type=int, default=20261219, help="Orthogonal basis rotation PRNG seed")
     p_comp.add_argument("--steepness", type=float, default=32.0, help="Step ramp steepness beta")
-    p_comp.add_argument("--no-obfuscate", action="store_true", help="Disable orthogonal obfuscation")
+    p_comp.add_argument("--no-rotate-basis", "--no-obfuscate", dest="no_obfuscate", action="store_true", help="Disable orthogonal basis rotation")
     p_comp.add_argument("--no-verify", action="store_true", help="Skip automatic Gate-1 proof")
     p_comp.add_argument("--recurrent-steps", type=int, default=200, help="Zero-drift test length")
     p_comp.set_defaults(func=_cmd_compile)
@@ -171,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     p_sim.add_argument("--margin", type=float, default=0.50, help="Constant logit margin for trace")
     p_sim.add_argument("--exposure", type=float, default=0.20, help="Constant low-bit exposure")
     p_sim.add_argument("--ngram", type=int, default=0, help="Constant 2-gram hit flag (0/1)")
-    p_sim.add_argument("--seed", type=int, default=20261219, help="Obfuscation PRNG seed")
+    p_sim.add_argument("--seed", type=int, default=20261219, help="Orthogonal basis rotation PRNG seed")
     p_sim.set_defaults(func=_cmd_sim)
 
     p_def = sub.add_parser("emit-default", help="Emit the built-in ECC-KTR4 spec as .kma source")

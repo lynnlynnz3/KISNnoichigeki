@@ -2,8 +2,8 @@
 
 Lets humans and LLMs author, diff, and review finite-state Product Automata +
 HARQ gating policies + MoE router domain biases in a concise declarative text
-format (`.kma`), which `kmac` then compiles into an opaque, branchless dense
-orthogonal neural weight binary (`.npz` / `.safetensors` / FPGA Q8.8 `.mem`).
+format (`.kma`), which `kmac` then compiles into a portable, branchless dense
+neural weight binary (`.kmab` / `.npz` / `.safetensors` / FPGA Q8.8 `.mem`).
 
 Example `.kma` source:
     automaton mini_guard {

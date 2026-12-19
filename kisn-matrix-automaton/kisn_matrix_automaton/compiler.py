@@ -15,12 +15,11 @@ where:
     conjunction, 2-gram boost, and R-channel MoE router domain biasing are ALL
     compiled strictly inside (W1, b1, W2, b2, W3, b3).
 
-Unreadable Binary Distribution (Orthogonal + Positive-Diagonal Obfuscation):
-  - State space is rotated by a seeded Haar orthogonal matrix Q_s (Q_s^T Q_s = I).
-  - Hidden layers H1 and H2 are scrambled by random permutations P1, P2 and random
-    strictly positive diagonal scalings D1, D2 > 0 (using ReLU(D z) = D ReLU(z)).
-  - Result: every matrix entry looks like a continuous dense neural network weight,
-    opaque to humans, yet mathematically 100.00% exact!
+Basis-Invariant Dense Representation (Orthogonal + Positive-Diagonal Similarity):
+  - State space can be represented in any Haar orthogonal basis Q_s (Q_s^T Q_s = I),
+    and hidden layers H1/H2 under permutations P1, P2 and positive diagonal scalings
+    D1, D2 > 0 (using ReLU(D z) = D ReLU(z)), proving the exact dynamics do not rely
+    on axis-aligned sparse one-hot coordinates and deploy as a standard weight binary.
 
 FPGA Hardware Target:
   - Exports Q8.8 fixed-point 16-bit signed weights (`*_q88.mem`), C/SystemVerilog
@@ -186,7 +185,7 @@ class CompiledMatrixAutomaton:
         return s_next_q88, (harq_score_q88 > 0), harq_score_q88, router_bias_q88
 
     def opacity_fraction(self) -> float:
-        """Fraction of active W1 state-block entries that are non-integer (obfuscation check)."""
+        """Fraction of active W1 state-block entries that are non-integer (dense basis check)."""
         ns = self.num_states
         active_rows = np.any(np.abs(self.W1[:, :ns]) > 1e-6, axis=1)
         if not np.any(active_rows):
@@ -195,12 +194,12 @@ class CompiledMatrixAutomaton:
         return float(np.mean(np.abs(sub - np.rint(sub)) > 0.05))
 
     def export_model_and_fpga_bram(self, out_dir: str | Path) -> dict[str, str]:
-        """Save opaque model binary (.npz + optional .safetensors), FPGA BRAM .mem, and headers."""
+        """Save portable model binary (.kmab/.npz/.safetensors), FPGA BRAM .mem, and headers."""
         od = Path(out_dir)
         od.mkdir(parents=True, exist_ok=True)
         paths: dict[str, str] = {}
 
-        # 1. Portable opaque model binary (.npz) — contains ONLY dense weights (no Q_state!)
+        # 1. Portable model binary (.npz) — runtime weights only (no debug Q_state required)
         npz_path = od / "kisn_matrix_automaton_fp32.npz"
         np.savez(
             npz_path,
@@ -510,6 +509,7 @@ def compile_spec_to_matrices(
             "dims": {"d_in": d_in, "d_h1": d_h1, "d_h2": d_h2, "d_out": d_out},
             "total_params": int(total_params),
             "fpga_q88_bram_bytes": int(total_params * 2),
+            "basis_rotated": bool(obfuscate),
             "obfuscated": bool(obfuscate),
             "seed": int(seed),
             "steepness": float(steepness),
@@ -643,5 +643,6 @@ def verify_compiled_equivalence(
         "recurrent_zero_drift": drift_ok,
         "max_bias_err_fp32": max_bias_fp32,
         "max_bias_err_q88": max_bias_q88,
+        "dense_basis_pct": round(100.0 * compiled.opacity_fraction(), 1),
         "opacity_pct": round(100.0 * compiled.opacity_fraction(), 1),
     }

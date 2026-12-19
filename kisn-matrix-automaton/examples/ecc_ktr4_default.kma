@@ -1,5 +1,5 @@
 # KISN ECC-KTR4 Production Product Automaton (8 states x 6 inputs x 4 MoE routers)
-# Human- & AI-readable source -> compile to opaque GPU/FPGA binary via:
+# Human- & AI-readable source -> compile to portable GPU/FPGA weight binary via:
 #   ./kmac compile examples/ecc_ktr4_default.kma -o build/ecc_ktr4
 
 automaton ecc_ktr4_default {
