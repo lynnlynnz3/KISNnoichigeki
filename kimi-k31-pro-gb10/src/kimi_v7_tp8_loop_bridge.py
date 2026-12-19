@@ -537,6 +537,9 @@ class Tp8LoopOrchestrator:
                 moe_evict_pagecache=moe_evict_pagecache,
                 spec_prefetch=spec_prefetch,
             )
+            dram_fn = extract_symbol_address(moe_lib, "kimi_v7_moe_get_layer_dram_bitmap", required=False)
+            if dram_fn != 0:
+                orch.set_dram_bitmap_fn(dram_fn)
         except Exception:
             orch.close()
             raise
@@ -586,6 +589,9 @@ class Tp8LoopOrchestrator:
                 moe_evict_pagecache=moe_evict_pagecache,
                 spec_prefetch=spec_prefetch,
             )
+            dram_fn = extract_symbol_address(moe_lib, "kimi_v7_moe_get_layer_dram_bitmap", required=False)
+            if dram_fn != 0:
+                orch.set_dram_bitmap_fn(dram_fn)
             if spine_bridges is not None and len(spine_bridges) > 1:
                 if layer_owner_map is None:
                     raise ValueError("layer_owner_map is required when len(spine_bridges) > 1")
@@ -680,6 +686,36 @@ class Tp8LoopOrchestrator:
         if hasattr(lib, "kimi_tp8_loop_set_spec_ffn_approx"):
             lib.kimi_tp8_loop_set_spec_ffn_approx.argtypes = [c_vp, c_i32, _C_U8_P]
             lib.kimi_tp8_loop_set_spec_ffn_approx.restype = c_i32
+
+        if hasattr(lib, "kimi_tp8_loop_set_dram_bitmap_fn"):
+            lib.kimi_tp8_loop_set_dram_bitmap_fn.argtypes = [c_vp, c_vp]
+            lib.kimi_tp8_loop_set_dram_bitmap_fn.restype = c_i32
+
+        if hasattr(lib, "kimi_tp8_loop_set_prefill_harq_config"):
+            lib.kimi_tp8_loop_set_prefill_harq_config.argtypes = [
+                c_vp,
+                c_i32,
+                ctypes.c_float,
+                ctypes.c_float,
+                c_i32,
+                c_i32,
+            ]
+            lib.kimi_tp8_loop_set_prefill_harq_config.restype = c_i32
+
+        if hasattr(lib, "kimi_tp8_loop_reset_prefill_harq_prompt_budget"):
+            lib.kimi_tp8_loop_reset_prefill_harq_prompt_budget.argtypes = [c_vp]
+            lib.kimi_tp8_loop_reset_prefill_harq_prompt_budget.restype = c_i32
+
+        if hasattr(lib, "kimi_tp8_loop_get_prefill_harq_stats"):
+            c_i64_p = ctypes.POINTER(ctypes.c_int64)
+            lib.kimi_tp8_loop_get_prefill_harq_stats.argtypes = [
+                c_vp,
+                c_i64_p,
+                c_i64_p,
+                c_i64_p,
+                c_i64_p,
+            ]
+            lib.kimi_tp8_loop_get_prefill_harq_stats.restype = c_i32
 
         lib.kimi_tp8_loop_run_step.argtypes = [
             c_vp,
@@ -1074,6 +1110,85 @@ class Tp8LoopOrchestrator:
             [int(x) for x in layer_skip_indices] if layer_skip_indices is not None else None
         )
         return rc
+
+    def set_dram_bitmap_fn(self, fn_addr: int) -> int:
+        """Prefill-HARQ 第 2 階層 Host DRAM ビットマップ取得関数ポインタを登録する。"""
+        h = self._require_handle()
+        if not hasattr(self.lib, "kimi_tp8_loop_set_dram_bitmap_fn"):
+            return 0
+        rc = int(self.lib.kimi_tp8_loop_set_dram_bitmap_fn(ctypes.c_void_p(h), ctypes.c_void_p(int(fn_addr))))
+        if rc != 0:
+            raise RuntimeError(f"kimi_tp8_loop_set_dram_bitmap_fn failed rc={rc}")
+        return rc
+
+    def set_prefill_harq_config(
+        self,
+        *,
+        enabled: bool,
+        exposure_thresh: float = 0.22,
+        mid_exposure_thresh: float = 0.38,
+        dram_free_enabled: bool = True,
+        prompt_cap_per_layer: int = 4,
+    ) -> int:
+        """Prefill-HARQ 方式 A (層内露出ゲート + DRAM 2 段ホット + プロンプト単位上限) を設定する。"""
+        h = self._require_handle()
+        if not hasattr(self.lib, "kimi_tp8_loop_set_prefill_harq_config"):
+            return 0
+        rc = int(
+            self.lib.kimi_tp8_loop_set_prefill_harq_config(
+                ctypes.c_void_p(h),
+                1 if enabled else 0,
+                ctypes.c_float(float(exposure_thresh)),
+                ctypes.c_float(float(mid_exposure_thresh)),
+                1 if dram_free_enabled else 0,
+                int(prompt_cap_per_layer),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"kimi_tp8_loop_set_prefill_harq_config failed rc={rc}")
+        return rc
+
+    def reset_prefill_harq_prompt_budget(self) -> int:
+        """プロンプト先頭で Prefill-HARQ 方式 A の層別累積コールド使用数を 0 リセットする。"""
+        h = self._require_handle()
+        if not hasattr(self.lib, "kimi_tp8_loop_reset_prefill_harq_prompt_budget"):
+            return 0
+        rc = int(self.lib.kimi_tp8_loop_reset_prefill_harq_prompt_budget(ctypes.c_void_p(h)))
+        if rc != 0:
+            raise RuntimeError(f"kimi_tp8_loop_reset_prefill_harq_prompt_budget failed rc={rc}")
+        return rc
+
+    def get_prefill_harq_stats(self) -> dict[str, int]:
+        """Prefill-HARQ 方式 A の累積 ACK/NACK 層数・DRAM ヒット数・NVMe コールド読込数を取得する。"""
+        h = self._require_handle()
+        if not hasattr(self.lib, "kimi_tp8_loop_get_prefill_harq_stats"):
+            return {
+                "layers_ack": 0,
+                "layers_nack": 0,
+                "dram_free_hits": 0,
+                "nvme_cold_loaded": 0,
+            }
+        ack = ctypes.c_int64(0)
+        nack = ctypes.c_int64(0)
+        dram_hits = ctypes.c_int64(0)
+        nvme_cold = ctypes.c_int64(0)
+        rc = int(
+            self.lib.kimi_tp8_loop_get_prefill_harq_stats(
+                ctypes.c_void_p(h),
+                ctypes.byref(ack),
+                ctypes.byref(nack),
+                ctypes.byref(dram_hits),
+                ctypes.byref(nvme_cold),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"kimi_tp8_loop_get_prefill_harq_stats failed rc={rc}")
+        return {
+            "layers_ack": int(ack.value),
+            "layers_nack": int(nack.value),
+            "dram_free_hits": int(dram_hits.value),
+            "nvme_cold_loaded": int(nvme_cold.value),
+        }
 
     def set_neural_link_csr(
         self,

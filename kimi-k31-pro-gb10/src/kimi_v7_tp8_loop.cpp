@@ -370,7 +370,103 @@ struct KimiTp8LoopContext {
     void*                   pipeline_spine_handles[kTp8LoopNumLayersTotal] = {};
     KimiTp8HandoffStateFn   pipeline_handoff_fn = nullptr;
     KimiTp8HandoffStateFn   pipeline_sync_aux_fn = nullptr;
+
+    // ---- Prefill-HARQ 方式 A (層内オンライン露出ゲート + 第 2 階層 DRAM ホット + プロンプト単位上限) ----
+    // 既定 OFF (オプトイン: `KIMI_V7_PREFILL_HARQ_A=1` または `kimi_tp8_loop_set_prefill_harq_config`)。
+    // 同期不変条件: メインスレッド専有のためロック不要。`dram_bitmap_fn` は呼び出し側共有ライブラリが所有。
+    static constexpr float   kDefaultPrefillHarqExposureThresh    = 0.22f;  // ACK/NACK 境界 [probability mass ratio]
+    static constexpr float   kDefaultPrefillHarqMidExposureThresh = 0.38f;  // Tier-1 / Tier-2 NACK 境界 [ratio]
+    static constexpr int32_t kDefaultPrefillHarqPromptCapPerLayer = 4;      // プロンプト累積上限 [experts/layer]
+
+    KimiMoeGetLayerHotBitmapFn dram_bitmap_fn = nullptr;
+    int32_t                 prefill_harq_a_enabled = 0;
+    float                   prefill_harq_a_exposure_thresh = kDefaultPrefillHarqExposureThresh;
+    float                   prefill_harq_a_mid_exposure_thresh = kDefaultPrefillHarqMidExposureThresh;
+    int32_t                 prefill_harq_a_dram_free = 1;
+    int32_t                 prefill_harq_a_prompt_cap = kDefaultPrefillHarqPromptCapPerLayer;
+    int32_t                 prefill_harq_a_prompt_used[kTp8LoopNumLayersTotal] = {};
+    uint8_t                 dram_bitmap_scratch[kTp8LoopMaxExperts] = {};
+    uint8_t                 combined_hot_bitmap_scratch[kTp8LoopMaxExperts] = {};
+    int64_t                 prefill_harq_a_layers_ack = 0;
+    int64_t                 prefill_harq_a_layers_nack = 0;
+    int64_t                 prefill_harq_a_dram_free_hits = 0;
+    int64_t                 prefill_harq_a_nvme_cold_loaded = 0;
 };
+
+// Prefill-HARQ 方式 A 用ヘルパ:
+// 無バイアススコア (`r_probs + r_bias`) の Top-K に含まれる NVMe コールド候補 (`fast_hot_mask[e] == 0`) の
+// トークン別確率質量比を算出し、チャンク内最大露出率 (`max_cold_exposure`) を返す (< 5 us/層)。
+static float compute_max_token_cold_exposure(
+    const float* r_probs,
+    const float* r_bias,
+    const uint8_t* fast_hot_mask,
+    int32_t n_tok,
+    int32_t n_exp,
+    int32_t k_use) {
+    if (r_probs == nullptr || r_bias == nullptr || fast_hot_mask == nullptr || n_tok <= 0 || k_use <= 0) {
+        return 1.0f;
+    }
+    int32_t top_ids[kTp8LoopMaxActiveK];
+    float row_sel[kTp8LoopMaxExperts];
+    float max_exp = 0.0f;
+    for (int32_t t = 0; t < n_tok; ++t) {
+        const float* p_row = r_probs + static_cast<size_t>(t) * static_cast<size_t>(n_exp);
+        for (int32_t e = 0; e < n_exp; ++e) {
+            row_sel[e] = p_row[e] + r_bias[e];
+        }
+        // Top-K 選出 (既存 `pick_topk_row_f32` と同一基準の簡易選択)
+        int32_t n_picked = 0;
+        for (int32_t e = 0; e < n_exp; ++e) {
+            const float sc = row_sel[e];
+            if (n_picked < k_use) {
+                int32_t pos = n_picked++;
+                while (pos > 0) {
+                    const int32_t prev = top_ids[pos - 1];
+                    const float psc = row_sel[prev];
+                    if (sc > psc || (sc == psc && e < prev)) {
+                        top_ids[pos] = prev;
+                        --pos;
+                    } else {
+                        break;
+                    }
+                }
+                top_ids[pos] = e;
+            } else {
+                const int32_t worst = top_ids[k_use - 1];
+                const float wsc = row_sel[worst];
+                if (sc > wsc || (sc == wsc && e < worst)) {
+                    int32_t pos = k_use - 1;
+                    while (pos > 0) {
+                        const int32_t prev = top_ids[pos - 1];
+                        const float psc = row_sel[prev];
+                        if (sc > psc || (sc == psc && e < prev)) {
+                            top_ids[pos] = prev;
+                            --pos;
+                        } else {
+                            break;
+                        }
+                    }
+                    top_ids[pos] = e;
+                }
+            }
+        }
+        float sum_all = 0.0f;
+        float sum_cold = 0.0f;
+        for (int32_t k = 0; k < n_picked; ++k) {
+            const int32_t eid = top_ids[k];
+            const float p = p_row[eid];
+            sum_all += p;
+            if (fast_hot_mask[eid] == 0u) {
+                sum_cold += p;
+            }
+        }
+        const float ratio = sum_cold / (sum_all + kTp8LoopRouteNormEps);
+        if (ratio > max_exp) {
+            max_exp = ratio;
+        }
+    }
+    return max_exp;
+}
 
 // ---- 決定論的 Top-K 選出 (降順スコア・同値時は昇順 exp_id で決定論的) ----
 // O(n_exp) 単一走査・ヒープ確保ゼロで `k_use <= 16` の上位要素を厳密降順で返す。
@@ -1421,6 +1517,25 @@ void* kimi_tp8_loop_create(
         return nullptr;
     }
 
+    // Prefill-HARQ 方式 A のオプトイン環境変数読み込み (既定 0 = 従来互換)
+    if (const char* env_ha = std::getenv("KIMI_V7_PREFILL_HARQ_A")) {
+        ctx->prefill_harq_a_enabled = (std::atoi(env_ha) != 0) ? 1 : 0;
+    }
+    if (const char* env_et = std::getenv("KIMI_V7_PREFILL_HARQ_EXPOSURE_THRESH")) {
+        const float v = static_cast<float>(std::atof(env_et));
+        if (v >= 0.0f && v <= 1.0f) ctx->prefill_harq_a_exposure_thresh = v;
+    }
+    if (const char* env_mt = std::getenv("KIMI_V7_PREFILL_HARQ_MID_EXPOSURE")) {
+        const float v = static_cast<float>(std::atof(env_mt));
+        if (v >= 0.0f && v <= 1.0f) ctx->prefill_harq_a_mid_exposure_thresh = v;
+    }
+    if (const char* env_df = std::getenv("KIMI_V7_PREFILL_HARQ_DRAM_FREE")) {
+        ctx->prefill_harq_a_dram_free = (std::atoi(env_df) != 0) ? 1 : 0;
+    }
+    if (const char* env_pc = std::getenv("KIMI_V7_PREFILL_HARQ_PROMPT_CAP")) {
+        ctx->prefill_harq_a_prompt_cap = std::max(0, std::atoi(env_pc));
+    }
+
     return static_cast<void*>(ctx);
 }
 
@@ -1888,6 +2003,66 @@ int32_t kimi_tp8_loop_set_spec_ffn_approx(
     return 0;
 }
 
+int32_t kimi_tp8_loop_set_dram_bitmap_fn(
+    void* handle,
+    KimiMoeGetLayerHotBitmapFn dram_bitmap_fn) {
+    if (!handle) {
+        return kErrorInvalidArg;
+    }
+    auto* ctx = static_cast<KimiTp8LoopContext*>(handle);
+    ctx->dram_bitmap_fn = dram_bitmap_fn;
+    return 0;
+}
+
+int32_t kimi_tp8_loop_set_prefill_harq_config(
+    void* handle,
+    int32_t enabled,
+    float exposure_thresh,
+    float mid_exposure_thresh,
+    int32_t dram_free_enabled,
+    int32_t prompt_cap_per_layer) {
+    if (!handle ||
+        exposure_thresh < 0.0f || exposure_thresh > 1.0f ||
+        mid_exposure_thresh < 0.0f || mid_exposure_thresh > 1.0f ||
+        prompt_cap_per_layer < 0) {
+        return kErrorInvalidArg;
+    }
+    auto* ctx = static_cast<KimiTp8LoopContext*>(handle);
+    ctx->prefill_harq_a_enabled = (enabled != 0) ? 1 : 0;
+    ctx->prefill_harq_a_exposure_thresh = exposure_thresh;
+    ctx->prefill_harq_a_mid_exposure_thresh =
+        (mid_exposure_thresh >= exposure_thresh) ? mid_exposure_thresh : exposure_thresh;
+    ctx->prefill_harq_a_dram_free = (dram_free_enabled != 0) ? 1 : 0;
+    ctx->prefill_harq_a_prompt_cap = prompt_cap_per_layer;
+    return 0;
+}
+
+int32_t kimi_tp8_loop_reset_prefill_harq_prompt_budget(void* handle) {
+    if (!handle) {
+        return kErrorInvalidArg;
+    }
+    auto* ctx = static_cast<KimiTp8LoopContext*>(handle);
+    std::memset(ctx->prefill_harq_a_prompt_used, 0, sizeof(ctx->prefill_harq_a_prompt_used));
+    return 0;
+}
+
+int32_t kimi_tp8_loop_get_prefill_harq_stats(
+    void* handle,
+    int64_t* out_layers_ack,
+    int64_t* out_layers_nack,
+    int64_t* out_dram_free_hits,
+    int64_t* out_nvme_cold_loaded) {
+    if (!handle) {
+        return kErrorInvalidArg;
+    }
+    const auto* ctx = static_cast<const KimiTp8LoopContext*>(handle);
+    if (out_layers_ack != nullptr) *out_layers_ack = ctx->prefill_harq_a_layers_ack;
+    if (out_layers_nack != nullptr) *out_layers_nack = ctx->prefill_harq_a_layers_nack;
+    if (out_dram_free_hits != nullptr) *out_dram_free_hits = ctx->prefill_harq_a_dram_free_hits;
+    if (out_nvme_cold_loaded != nullptr) *out_nvme_cold_loaded = ctx->prefill_harq_a_nvme_cold_loaded;
+    return 0;
+}
+
 int32_t kimi_tp8_loop_run_step(
     void* handle,
     const float* h_embed_host,
@@ -2129,12 +2304,60 @@ int32_t kimi_tp8_loop_run_step(
         int32_t layer_hot_sel = 0;
         int32_t layer_cold_sel = 0;
         int32_t layer_uniq_sel = 0;
+        KimiTp8LoopRouteConfig eff_route_cfg = *route_cfg;
+        const uint8_t* route_hot_ptr = hot_ptr;
+        bool dram_tier_active = false;
+        const bool apply_prefill_harq_a =
+            (ctx->prefill_harq_a_enabled != 0 &&
+             tree_plan == nullptr &&
+             n_tok > 1 &&
+             route_cfg->allow_cold_cap != 0 &&
+             route_cfg->max_cold_experts > 0 &&
+             hot_ptr != nullptr);
+        if (apply_prefill_harq_a) {
+            if (ctx->prefill_harq_a_dram_free != 0 && ctx->dram_bitmap_fn != nullptr && ctx->n_moe_gpus > 0) {
+                std::memset(ctx->dram_bitmap_scratch, 0, static_cast<size_t>(n_exp));
+                if (ctx->dram_bitmap_fn(ctx->moe_handles[0], il, ctx->dram_bitmap_scratch) == 0) {
+                    for (int32_t e = 0; e < n_exp; ++e) {
+                        ctx->combined_hot_bitmap_scratch[e] =
+                            (ctx->hot_bitmap_scratch[e] != 0u || ctx->dram_bitmap_scratch[e] != 0u) ? 1u : 0u;
+                    }
+                    route_hot_ptr = ctx->combined_hot_bitmap_scratch;
+                    dram_tier_active = true;
+                }
+            }
+            const float max_cold_exp = compute_max_token_cold_exposure(
+                ctx->r_probs_scratch,
+                layer.r_bias.data(),
+                route_hot_ptr,
+                n_tok,
+                n_exp,
+                k_use);
+            int32_t rem_prompt_budget = route_cfg->max_cold_experts;
+            if (ctx->prefill_harq_a_prompt_cap > 0) {
+                rem_prompt_budget = std::max(
+                    0, ctx->prefill_harq_a_prompt_cap - ctx->prefill_harq_a_prompt_used[il]);
+            }
+            if (rem_prompt_budget <= 0 || max_cold_exp < ctx->prefill_harq_a_exposure_thresh) {
+                // HARQ = ACK: 常駐 (VRAM + DRAM) だけで十分カバー済み、またはプロンプト上限到達 -> NVMe 読込 0
+                eff_route_cfg.max_cold_experts = 0;
+                ctx->prefill_harq_a_layers_ack += 1;
+            } else {
+                // HARQ = NACK: 露出率に応じた 2 段階コールド予算で必要最小限のみ NVMe 読込を許可
+                int32_t allowed_cold = route_cfg->max_cold_experts;
+                if (max_cold_exp < ctx->prefill_harq_a_mid_exposure_thresh) {
+                    allowed_cold = std::max(1, route_cfg->max_cold_experts / 2);
+                }
+                eff_route_cfg.max_cold_experts = std::min(rem_prompt_budget, allowed_cold);
+                ctx->prefill_harq_a_layers_nack += 1;
+            }
+        }
         rc = select_routed_experts_core(
             ctx->r_probs_scratch,
             layer.r_bias.data(),
-            hot_ptr,
+            route_hot_ptr,
             n_tok,
-            route_cfg,
+            &eff_route_cfg,
             ctx->sel_scratch,
             ctx->sel_eff_scratch,
             ctx->elig_scores_scratch,
@@ -2144,6 +2367,24 @@ int32_t kimi_tp8_loop_run_step(
             &layer_cold_sel,
             &layer_uniq_sel);
         if (rc != 0) return rc;
+
+        if (apply_prefill_harq_a) {
+            ctx->prefill_harq_a_prompt_used[il] += layer_cold_sel;
+            ctx->prefill_harq_a_nvme_cold_loaded += layer_cold_sel;
+            if (dram_tier_active) {
+                uint8_t seen_dram[kTp8LoopMaxExperts] = {};
+                const int32_t total_sel = n_tok * k_use;
+                for (int32_t i = 0; i < total_sel; ++i) {
+                    const int32_t eid = ctx->exp_ids_scratch[i];
+                    if (eid >= 0 && eid < n_exp && seen_dram[eid] == 0u) {
+                        seen_dram[eid] = 1u;
+                        if (ctx->hot_bitmap_scratch[eid] == 0u && ctx->dram_bitmap_scratch[eid] != 0u) {
+                            ctx->prefill_harq_a_dram_free_hits += 1;
+                        }
+                    }
+                }
+            }
+        }
 
         // オプトイン投機枝エキスパート共有プール圧縮 (アンカー t=0 は厳密維持・枝 t>=1 のみ共有プールへ収束)
         if (tree_plan != nullptr && n_tok > 1 && ctx->spec_branch_pool_cap >= k_use) {

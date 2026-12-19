@@ -1,10 +1,14 @@
 # KISNnoichigeki
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 📄 **[Preprint PDF (v3.1)](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)) · 📘 **[How It Fits & ECC Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 📊 **[Benchmarks & Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md) · 🎨 **[`kisn-visual-ep` (FP16 Image/Video Engine)](kisn-visual-ep/README.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA Matrix Automaton)](kisn-matrix-automaton/README.md)**
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 📄 **[Preprint PDF (v3.2)](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)) · 📘 **[How It Fits & ECC Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 📊 **[Benchmarks & Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md) · 🎨 **[`kisn-visual-ep` (FP16 Image/Video Engine)](kisn-visual-ep/README.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA Matrix Automaton)](kisn-matrix-automaton/README.md)**
 
 Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `< 10 µs` Product-Automaton controllers, and turnkey kits for running frontier sparse MoE models (**`DeepSeek-V4.1-Flash-1214` 552B** & **`Kimi-K3.1-Pro` 2.78T**) on **single workstations (`1× DGX Spark`) or an around `$5,000` used-parts standalone PC (`6× V100 16GB via OCuLink + 2× RTX 3090 24GB`)** via **`KTR4` (`ECC-KTR4` — Adaptive Mixed-Precision MoE with Selective 4-Bit HARQ Re-Verification)**.
 
-> **Scope & Honest Disclosure**: Pure code, patches, scripts, and unedited raw benchmark logs only — zero model weights are redistributed. `KTR4` is an **adaptive mixed-precision** engine, not a mathematical bitwise lossless guarantee.
+> **No Magic — Exact Byte Math (Why This Is Real Systems Engineering, Not Fake Compression)**:
+> - **We do NOT cram 2.78T into 100 GiB of VRAM.** On disk (local NVMe RAID), `Kimi-K3.1-Pro` (`2.78T`, `92` MoE layers × `896` experts = `82,432` experts) occupies **`713.6 GiB` in 2-bit SQ2/V8MB** (`8.865 MiB/expert`) plus **`1.56 TB` in official 4-bit** (`Full-SQ4` HARQ store).
+> - Inside our **`144 GiB` VRAM** (`6× V100 16GB + 2× RTX 3090 24GB`), we pin the **`41.7 GiB` Dense/Attention Spine** plus **`9,021–9,843` hot experts (`~11–12%` of all `82,432` experts)** in VRAM, **`6,000` warm experts (`52 GiB`)** in Host DRAM Tier-2 cache, and stream cold tail experts / selective 4-bit HARQ corrections on demand from NVMe RAID.
+> - Only `552B` **`DeepSeek-V4.1`** (`97.44 GiB` `KTR3` mixed `1.0–3.0b`) and `560B` **`LingSante-3.1`** (`100.22 GiB`) fit 100% resident in `128–144 GiB` (`0 B` MoE SSD reads on the fast path).
+> - **Scope & Honest Disclosure**: Pure code, patches, scripts, and unedited raw benchmark logs only — zero model weights are redistributed. `KTR4` is an **adaptive mixed-precision** engine, not a mathematical bitwise lossless guarantee.
 
 ---
 
@@ -12,7 +16,7 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
 
 ![Live 1.0x Uncut Food Debate: Kimi-K3.1-Pro (2.78T, 6x V100 + 2x RTX 3090 PC) vs DeepSeek-V4.1 (552B, 1x DGX Spark)](docs/demo_food_debate_en.gif)
 
-*100% uncut 1.0x real-time live SSE capture (`57.3s`): [Download MP4 (`427 KB`)](docs/demo_food_debate_en.mp4) · [Unedited Per-Token Timestamp JSON Log](docs/demo_food_debate_en_raw_log.json)*
+*100% uncut 1.0x real-time live SSE capture (`72.8s`, updated with **Prefill-HARQ + `SPINE-TP4` Rev 2**): [Download MP4 (`514 KB`)](docs/demo_food_debate_en.mp4) · [Unedited Per-Token Timestamp JSON Log](docs/demo_food_debate_en_raw_log.json)*
 
 <details>
 <summary><b>Hardware Photo: The Actual ~$5,000 Used-Parts Rig (6× V100 16GB via OCuLink + 2× RTX 3090 24GB)</b></summary>
@@ -24,20 +28,20 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
 </details>
 
 > **Honest Note on Prefill Delay (Shown Uncut with In-Video Captions, Both Sides `ECC-KTR4` ON)**:
-> - **`DeepSeek-V4.1` (552B on `1× DGX Spark`, `ECC-KTR4` ON, `Swap = 0 B`)** keeps all `384/384` `KTR3` experts resident in `128 GB` UMA (`0.000 GB` MoE SSD reads), so prefill TTFT is **`1.07–1.22s`** (`8.17–8.99 tok/s` here while `ECC-KTR4` 4-bit MXFP4 NVMe HARQ dynamically verifies low-margin English tokens; `16.2–16.9 tok/s` on Japanese).
-> - **`Kimi-K3.1-Pro` (2.78T, `1.56 TB` official on `~$5,000` `144 GiB` VRAM PC, `ECC-KTR4` ON)** has `896` experts/layer — fundamentally too large to hold every cold expert in `144 GiB` VRAM at once. During **prompt prefill**, cold experts are streamed from local NVMe RAID (`PREFILL_MAX_COLD=4`) to protect KV cache accuracy (`TTFT 10.49–23.64s` uncut). Once **decode** starts, active hot experts (`6,612` `V8MB` + `9,932` VRAM slots) + `ECC-KTR4` dynamic 4-bit verification stream live over HTTP at **`7.19–7.59 tok/s`** (`3.83–4.75 tok/s` on Japanese; `10.0–11.2 tok/s` with `ECC-KTR4` OFF).
+> - **`DeepSeek-V4.1` (552B on `1× DGX Spark`, `ECC-KTR4` ON + `KMA` GPU Automaton, `Swap = 0 B`)** keeps all `384/384` `KTR3` experts resident in `128 GB` UMA (`0.000 GB` MoE SSD reads), so prefill TTFT is **`1.14–1.45s`** (`7.74–8.58 tok/s` here while `ECC-KTR4` 4-bit MXFP4 NVMe HARQ dynamically verifies low-margin English tokens; `16.2–16.9 tok/s` on Japanese).
+> - **`Kimi-K3.1-Pro` (2.78T on `~$5,000` `144 GiB` VRAM PC, `SPINE-TP4` Rev 2 + `Prefill-HARQ online` + Full-SQ4 `ECC-KTR4` ON)** holds `9,021` hot experts in 8-GPU VRAM (`~11%` of `82,432`) + `6,000` warm experts in Host DRAM (`52 GiB`) and gates NVMe cold prefill via **Prefill-HARQ** with same-layer Hot∥Cold CUDA overlap — cutting uncut live TTFT down to **`6.79s` (Turn 1) / `8.47s` (Turn 3)** (down from `10.49s / 23.64s`, **`2.79×` faster multi-turn TTFT**!). Decode runs Full-SQ4 `ECC-KTR4` live at **`2.90–3.68 tok/s`** here (`5.09–7.59 tok/s` lightweight `KTR4`; `10.0–11.2 tok/s` Direct-AR with `ECC-KTR4` OFF).
 
 <details>
 <summary><b>Full Verbatim Unedited Streaming Chat Log — Both Models ECC-KTR4 ON (Click to Expand)</b></summary>
 
-- **Turn 1 — `Kimi-K3.1-Pro` (2.78T, `~$5,000` PC, `ECC-KTR4` ON)** (`46 tok` · `TTFT 10.49s` · **`7.19 tok/s`** · `Wall 16.75s`):  
-  > Ramen is Japan’s ultimate dish—a hot, slurpy bowl of joy! Sushi may be pretty on a plate, but it’s cold, neat, and often overrrice; ramen wins the spoon, tonight.
-- **Turn 2 — `DeepSeek-V4.1` (552B, `1× DGX Spark`, `ECC-KTR4` ON)** (`66 tok` · `TTFT 1.07s` · **`8.17 tok/s`** · `Wall 9.02s`):  
-  > Sushi isn't "cold" at all—nigiri arrives at body temperature, and its clean, precise flavors let you savor each piece instead of slurping everything into one muddy broth. Ramen's salty soup drowns nuance in oil and noodles, while sushi delivers freshness, balance, and elegance without needing a spoon.
-- **Turn 3 — `Kimi-K3.1-Pro` (2.78T, `~$5,000` PC, `ECC-KTR4` ON)** (`54 tok` · `TTFT 23.64s` · **`7.59 tok/s`** · `Wall 30.63s`):  
-  > Sushi’s body-temperature still sounds like a cold lecture; ramen’s broth is a warm orchestra of depth, not muddy at all. Precision can keep your fingers, but ramen gives you noodles, soup, and soul—sushi just leaves the fish on rice!
-- **Turn 4 — `DeepSeek-V4.1` (552B, `1× DGX Spark`, `ECC-KTR4` ON)** (`68 tok` · `TTFT 1.22s` · **`8.99 tok/s`** · `Wall 8.67s`):  
-  > Ramen's broth isn't muddy—it layers dashi, tare, and toppings into real depth, while sushi's "precision" is just fish parked on rice with no warmth to carry it. Sushi wins because nigiri lets each piece sing solo at body temperature, whereas ramen drowns every flavor in one salty chorus.
+- **Turn 1 — `Kimi-K3.1-Pro` (2.78T, `~$5,000` PC, `Prefill-HARQ` + `ECC-KTR4` ON)** (`49 tok` · **`TTFT 6.79s`** · `2.90 tok/s` Full-SQ4 · `Wall 23.33s`):  
+  > Ramen is Japan's ultimate comfort food—hot broth, hand-made noodles, and toppings that hug you back for bed! Sushi may be pretty, but it's cold, one-bite, and mostly leaves the fish to do the work.
+- **Turn 2 — `DeepSeek-V4.1` (552B, `1× DGX Spark`, `ECC-KTR4` ON)** (`69 tok` · `TTFT 1.14s` · **`7.74 tok/s`** · `Wall 9.92s`):  
+  > Ramen hugs your stomach with warmth, but sushi delivers precision: every bite balances rice, fish, and wasabi in a deliberate act of flavor engineering, not just comfort. Calling sushi "cold" misses its point—fresh nigiri is served at body temperature, and its clean simplicity lets pristine fish speak louder than any broth ever could.
+- **Turn 3 — `Kimi-K3.1-Pro` (2.78T, `~$5,000` PC, `Prefill-HARQ` + `ECC-KTR4` ON)** (`61 tok` · **`TTFT 8.47s`** · `3.68 tok/s` Full-SQ4 · `Wall 24.77s`):  
+  > Sure, sushi is a tidy little recrect—one bite and you're gone; ramen gives you broth, noodles, egg, pork, and another slurp! Precision is lovely, but if pristine fish speaks louder than broth ever could, that's deaf—ramen's long simmered stock talks in bass notes.
+- **Turn 4 — `DeepSeek-V4.1` (552B, `1× DGX Spark`, `ECC-KTR4` ON)** (`61 tok` · `TTFT 1.45s` · **`8.58 tok/s`** · `Wall 8.44s`):  
+  > Precision is tidy theater, but ramen's simmered stock sings bass notes across a whole bowl—that's sustained flavor dialogue, not one-act sushi. A single bite ends the conversation; ramen keeps slurping verse after verse, egg and pork harmonizing into comfort you can't rush.
 
 </details>
 
@@ -72,9 +76,21 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
 | **Standalone PC (`~$5,000` used) `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **`SPINE-TP4` × `8-GPU EP` Fast Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, Exact `FP32` AllReduce) | **OFF** *(Fast Mode)* | **`10.0–11.2`** *(93L step `88.6–90.7 ms`, live JA `11.22`, HTTP `9.95–10.44`)*<br/>*(Ref `k=8`: **`13.1`** [`76.1 ms`])* | Clean Japanese & English streaming chat (`9,843` VRAM slots, `6,624` `V8MB`, exact `FP32` AR; live demo above) | [`BENCHMARKS`](docs/BENCHMARKS_AND_METHODOLOGY_EN.md) |
 | **Standalone PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`pipeline_3gpu` Fast Chat Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **OFF** *(Fast Mode)* | **`8.15–8.85`** *(E2E `5.96–7.02`)*<br/>*(Ref `k=8`: `9.73`)* | Clean Japanese & technical prose; `6,624` `V8MB` experts resident at `0 B` extra VRAM | [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md) |
 
+#### Prefill-HARQ & `SPINE-TP4` Rev 2 (5-Arm Fresh-Boot TTFT A/B on Kimi 2.78T, `ECC-KTR4` ON, `T=0`, 6 Prompts)
+
+*Honest metric separation: because baseline hit VRAM-full LRU eviction spikes on `code_cuda` (`39.4s`) and `ja_keigo` (`83.8s`), we report **Normal-4 Prompt Mean**, **All-6 Median**, and **Max Tail TTFT** separately — never flattering averages with baseline spikes ([raw JSON](kimi-k31-pro-gb10/results/bench_kimi_prefill_harq_5arm_orch.json)).*
+
+| Arm (Fresh Boot, `DRAM=6000` [`52 GiB`]) | VRAM `sq2_cap` | Norm-4 Mean TTFT | All-6 Median TTFT | Max Tail TTFT | Honest 6-Prompt Output Audit |
+|---|---:|---:|---:|---:|---|
+| `0. Baseline` (`PREFILL_MAX_COLD=4`) | `7,608` | `12.60 s` | `16.20 s` | `83.85 s` | `5/6` non-empty (`code_cuda` 0t; VRAM-full LRU thrash) |
+| **`1. Method A (online, 1-Pass + Hot∥Cold Overlap)`** | `7,608` | **`9.12 s`** (`1.38×`) | **`8.45 s`** (`1.92×`) | **`12.84 s`** (`6.5×`) | **`6/6` clean**, **`100%` LRU hit** across all 6 prompts |
+| **`2. Method B (spec, 2-Pass Parallel RAID Burst)`** | `7,608` | **`6.81 s`** (`1.85×`) | **`6.18 s`** (`2.62×`) | **`10.38 s`** (`8.1×`) | `5/6` (4-thread RAID burst `1.26–1.47s`; `ja_chat` echo) |
+| `3. Hybrid` (`spec` + `online`, 4-GPU MoE) | `7,608` | `12.25 s` | `10.93 s` | `18.87 s` | `5/6` (Pass-1 + RAID burst + Method A Pass-2) |
+| **`4. SPINE-TP4 Rev 2 (8-GPU Shared MoE + Fused AR)`** | **`9,021`** (`+18.6%`) | `12.16 s` | `11.06 s` | `18.11 s` | **`6/6` best quality** (`0` CoT leak on 157t; `+29%` decode; `0`-bit-diff fused AR) |
+
 ---
 
-## 2. How 2.78T & 552B Fit in 128–144 GiB & Recover Accuracy (`ECC-KTR4`)
+## 2. How 2.78T & 552B Run on 128–144 GiB VRAM + NVMe & Recover Accuracy (`ECC-KTR4`)
 
 > **Full Visual Technical Deep-Dive**: Read **[How KISNnoichigeki Fits & Runs 552B–2.78T + ECC-KTR4 Accuracy Recovery](docs/HOW_IT_FITS_AND_RUNS_EN.md)** for step-by-step memory math, Neuron Functions (`KTR3`/`V8MB`), the `< 10 µs` Product Automaton, `ECC-KTR4` Type-II HARQ, and Heterogeneous Parallelism (`EP × Spine`).
 

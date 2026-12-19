@@ -99,6 +99,10 @@ constexpr size_t  kSplitKBufFloats          = 2ULL * 1024ULL * 1024ULL; // 8 MiB
 // オプトイン BF16 Posted Push AllReduce (`KIMI_V7_TP8_ALLREDUCE_BF16=1`, 既定 OFF) 定数 (単位付き)
 constexpr const char* kEnvTp8SpineFastGemvT1   = "KIMI_V7_SPINE_FAST_GEMV";
 constexpr const char* kEnvTp8AllReduceBf16     = "KIMI_V7_TP8_ALLREDUCE_BF16";
+constexpr const char* kEnvTp8AllReduceFused    = "KIMI_V7_TP8_ALLREDUCE_FUSED";
+constexpr int32_t kFusedArMaxTokens            = 4;                             // 1-Shot Fused AllReduce 適用最大トークン数 [tokens]
+constexpr int32_t kFusedArMaxU4                = (kFusedArMaxTokens * kTp8HiddenDim) / 4; // 7,168 uint4 (112 KiB/peer)
+constexpr int32_t kFusedArThreadsPerCta        = 512;                           // 単一 CTA スピンバリア用スレッド数 (デッドロック不可能)
 constexpr int32_t kFastGemvT1WarpsPerCta       = 8;
 constexpr int32_t kFastGemvT1ThreadsPerCta     = kFastGemvT1WarpsPerCta * 32;  // 256 threads/CTA
 constexpr int32_t kFastGemvT1RowsPerCta        = kFastGemvT1WarpsPerCta;       // 8 出力行/CTA (INT8/MXFP8/BF16/FP32)
@@ -254,6 +258,88 @@ struct Tp8PeerTableU4 {
     uint4*  ptrs[kTp8MaxGpus];
     int32_t n_peers;
 };
+
+struct Tp8PeerTableU32 {
+    uint32_t* ptrs[kTp8MaxGpus];
+    int32_t   n_peers;
+};
+
+// 1-Shot Fused Spin-Barrier FP32 AllReduce (`KIMI_V7_TP8_ALLREDUCE_FUSED=1`, 既定 OFF):
+//   - 各 GPU で厳密に 1 CTA (`grid = 1`, `512` スレッド) のみ起動するためブロック間のデッドロックが構造的に発生しない。
+//   - 2 スロットのダブルバッファ (`slot = gen & 1`) と単調増加世代 `gen` の組み合わせにより、
+//     全 GPU が `gen - 1` のバリアを通過するまで旧スロットが上書きされないことが数学的に保証される。
+//   - 縮約は必ず昇順 `p = 0..N-1` で行うため、既存 3-Phase FP32 AllReduce と 0 bit 差で完全一致しつつ、
+//     186 回/トークンの `cudaEventRecord` / `cudaStreamWaitEvent` 往復および 2/3 のカーネル起動を完全撤廃する。
+__global__ void kernel_tp8_fused_oneshot_allreduce_f32(
+    const float* __restrict__ d_part,
+    const float* __restrict__ base_prefix,
+    float* __restrict__ dst_out,
+    const uint4* __restrict__ local_buf,
+    const uint32_t* __restrict__ local_flags,
+    Tp8PeerTableU4 peer_bufs,
+    Tp8PeerTableU32 peer_flags,
+    int32_t my_rank,
+    int32_t total_u4,
+    int32_t stride_u4,
+    uint32_t gen,
+    int32_t add_base) {
+    const float4* src_f4 = reinterpret_cast<const float4*>(d_part);
+    const int32_t n_peers = peer_bufs.n_peers;
+
+    // 1) 自 GPU 部分和を他全ピアの受信スロットへ Posted Peer-Write (PCIe/NVLink 読込ゼロ)
+    for (int32_t p = 0; p < n_peers; ++p) {
+        if (p == my_rank) continue;
+        float4* dst_peer_f4 = reinterpret_cast<float4*>(
+            peer_bufs.ptrs[p] + static_cast<size_t>(my_rank) * static_cast<size_t>(stride_u4));
+        for (int32_t i = static_cast<int32_t>(threadIdx.x); i < total_u4; i += static_cast<int32_t>(blockDim.x)) {
+            dst_peer_f4[i] = src_f4[i];
+        }
+    }
+    __syncthreads();
+    __threadfence_system();
+
+    // 2) 全ピアへ到着世代 `gen` をシステムリリース書込
+    const int32_t tid = static_cast<int32_t>(threadIdx.x);
+    if (tid < n_peers && tid != my_rank) {
+        uint32_t* pf = peer_flags.ptrs[tid] + my_rank;
+        asm volatile("st.release.sys.global.u32 [%0], %1;" :: "l"(pf), "r"(gen) : "memory");
+    }
+
+    // 3) 自 GPU ローカルフラグ上で全ピアの到着世代 `>= gen` をシステムアクワイア待機
+    if (tid < n_peers && tid != my_rank) {
+        const uint32_t* mf = local_flags + tid;
+        uint32_t v = 0u;
+        do {
+            asm volatile("ld.acquire.sys.global.u32 %0, [%1];" : "=r"(v) : "l"(mf) : "memory");
+        } while (v < gen);
+    }
+    __syncthreads();
+
+    // 4) 固定昇順 `p = 0..N-1` で完全決定論的 FP32 縮約 + 残差反映
+    const float4* local_buf_f4 = reinterpret_cast<const float4*>(local_buf);
+    const float4* base_f4 = reinterpret_cast<const float4*>(base_prefix);
+    float4* out_f4 = reinterpret_cast<float4*>(dst_out);
+    for (int32_t i = tid; i < total_u4; i += static_cast<int32_t>(blockDim.x)) {
+        float4 acc = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+        for (int32_t p = 0; p < n_peers; ++p) {
+            const float4 v = (p == my_rank)
+                ? src_f4[i]
+                : local_buf_f4[static_cast<size_t>(p) * static_cast<size_t>(stride_u4) + static_cast<size_t>(i)];
+            acc.x += v.x;
+            acc.y += v.y;
+            acc.z += v.z;
+            acc.w += v.w;
+        }
+        if (add_base != 0) {
+            const float4 b = base_f4[i];
+            acc.x += b.x;
+            acc.y += b.y;
+            acc.z += b.z;
+            acc.w += b.w;
+        }
+        out_f4[i] = acc;
+    }
+}
 
 __global__ void kernel_tp8_scatter_push_f32(
     const float* __restrict__ d_partial_f32,
@@ -2935,6 +3021,9 @@ struct Tp8GpuDevice {
     // ダブルバッファ FP16 Posted Push AllReduce 領域
     uint4* d_inbox_f16[kArDoubleBufSlots] = {nullptr, nullptr};
     uint4* d_out_f16[kArDoubleBufSlots]   = {nullptr, nullptr};
+    // 1-Shot Fused Spin-Barrier AllReduce 専用ダブルバッファ (T <= 4, ~448 KiB/slot)
+    uint4*    d_fused_ar_buf[kArDoubleBufSlots]   = {nullptr, nullptr};
+    uint32_t* d_fused_ar_flags[kArDoubleBufSlots] = {nullptr, nullptr};
 
     // 汎用作業活性バッファ
     float* d_act_a       = nullptr; // [kTp8MaxStepTokens, kMaxScratchActCols]
@@ -3005,9 +3094,13 @@ struct KimiTp8Engine {
     Tp8GpuDevice gpus[kTp8MaxGpus];
     Tp8PeerTableU4 inbox_peers[kArDoubleBufSlots];
     Tp8PeerTableU4 out_f16_peers[kArDoubleBufSlots];
+    Tp8PeerTableU4 fused_ar_buf_peers[kArDoubleBufSlots];
+    Tp8PeerTableU32 fused_ar_flag_peers[kArDoubleBufSlots];
     uint64_t ar_seq = 0;
+    uint32_t fused_ar_seq = 0;
     int32_t  allreduce_mode = kTp8AllReduceModeF32; // 既定: 完全無損失 FP32 Posted Push AllReduce
     bool     use_fast_gemv_t1 = false;              // オプトイン T=1 高帯域 GEMV (`KIMI_V7_SPINE_FAST_GEMV=1`, 既定 OFF)
+    bool     use_fused_ar_oneshot = false;          // オプトイン 1-Shot Fused Spin-Barrier AllReduce (`KIMI_V7_TP8_ALLREDUCE_FUSED=1`)
     bool     embed_h2d_pending = false;             // `h_pin_embed` 連続呼び出し時の H2D 競合防止フラグ
 
     // ステップ実行状態
@@ -3414,11 +3507,38 @@ static int32_t launch_allreduce_and_update(
         return (cudaGetLastError() == cudaSuccess) ? 0 : -4;
     }
 
-    const int32_t slot = static_cast<int32_t>(eng->ar_seq & 1ULL);
-    eng->ar_seq += 1ULL;
     const int32_t ar_mode = eng->allreduce_mode;
     const bool use_f32  = (ar_mode == kTp8AllReduceModeF32);
     const bool use_bf16 = (ar_mode == kTp8AllReduceModeBf16);
+    // オプトイン 1-Shot Fused Spin-Barrier FP32 AllReduce (T <= 4):
+    //   - ホスト側 `cudaEventRecord` / `cudaStreamWaitEvent` 往復を 0 回へ削減し、1 カーネル/GPU で完結させる。
+    if (eng->use_fused_ar_oneshot && use_f32 && n_tok <= kFusedArMaxTokens && eng->n_gpus >= 2) {
+        const uint32_t gen = ++eng->fused_ar_seq;
+        const int32_t fslot = static_cast<int32_t>(gen & 1u);
+        const int32_t f_total_u4 = static_cast<int32_t>(total_elems >> 2);
+        for (int32_t g = 0; g < eng->n_gpus; ++g) {
+            if (cudaSetDevice(eng->gpus[g].gpu_idx) != cudaSuccess) return -4;
+            float* dst = (dst_kind == 0) ? eng->gpus[g].d_prefix_sum : eng->gpus[g].d_h;
+            const float* base = eng->gpus[g].d_prefix_sum;
+            kernel_tp8_fused_oneshot_allreduce_f32<<<1, kFusedArThreadsPerCta, 0, eng->gpus[g].compute_stream>>>(
+                eng->gpus[g].d_part,
+                base,
+                dst,
+                eng->gpus[g].d_fused_ar_buf[fslot],
+                eng->gpus[g].d_fused_ar_flags[fslot],
+                eng->fused_ar_buf_peers[fslot],
+                eng->fused_ar_flag_peers[fslot],
+                g,
+                f_total_u4,
+                kFusedArMaxU4,
+                gen,
+                add_base);
+        }
+        return 0;
+    }
+
+    const int32_t slot = static_cast<int32_t>(eng->ar_seq & 1ULL);
+    eng->ar_seq += 1ULL;
     // FP32: 4 floats / uint4 (7168/4 = 1792); FP16/BF16: 8 elements / uint4 (7168/8 = 896)
     const int32_t total_u4 = static_cast<int32_t>(use_f32 ? (total_elems >> 2) : (total_elems >> 3));
     const int32_t row_stride_u4 = (total_u4 + eng->n_gpus - 1) / eng->n_gpus;
@@ -3736,6 +3856,8 @@ void kimi_tp8_destroy(void* handle) {
         for (int s = 0; s < kArDoubleBufSlots; ++s) {
             if (d.d_inbox_f16[s]) cudaFree(d.d_inbox_f16[s]);
             if (d.d_out_f16[s])   cudaFree(d.d_out_f16[s]);
+            if (d.d_fused_ar_buf[s])   cudaFree(d.d_fused_ar_buf[s]);
+            if (d.d_fused_ar_flags[s]) cudaFree(d.d_fused_ar_flags[s]);
             if (d.ev_scatter_done[s]) cudaEventDestroy(d.ev_scatter_done[s]);
             if (d.ev_gather_done[s])  cudaEventDestroy(d.ev_gather_done[s]);
         }
@@ -3900,6 +4022,11 @@ void* kimi_tp8_create(
             ok = ok && (cudaEventCreateWithFlags(&d.ev_gather_done[s],  cudaEventDisableTiming) == cudaSuccess);
             ok = ok && (cudaMalloc(&d.d_inbox_f16[s], static_cast<size_t>(n_gpus) * static_cast<size_t>(eng->max_ar_row_stride_u4) * sizeof(uint4)) == cudaSuccess);
             ok = ok && (cudaMalloc(&d.d_out_f16[s],   static_cast<size_t>(max_total_u4) * sizeof(uint4)) == cudaSuccess);
+            ok = ok && (cudaMalloc(&d.d_fused_ar_buf[s], static_cast<size_t>(n_gpus) * static_cast<size_t>(kFusedArMaxU4) * sizeof(uint4)) == cudaSuccess);
+            ok = ok && (cudaMalloc(&d.d_fused_ar_flags[s], static_cast<size_t>(kTp8MaxGpus) * sizeof(uint32_t)) == cudaSuccess);
+            if (ok) {
+                ok = (cudaMemset(d.d_fused_ar_flags[s], 0, static_cast<size_t>(kTp8MaxGpus) * sizeof(uint32_t)) == cudaSuccess);
+            }
         }
         ok = ok && (cudaMalloc(&d.d_act_a,      act_ab_bytes) == cudaSuccess);
         ok = ok && (cudaMalloc(&d.d_act_b,      act_ab_bytes) == cudaSuccess);
@@ -3978,21 +4105,26 @@ void* kimi_tp8_create(
 
     // 4) AllReduce ピアポインタ表構築
     for (int s = 0; s < kArDoubleBufSlots; ++s) {
-        eng->inbox_peers[s].n_peers   = n_gpus;
-        eng->out_f16_peers[s].n_peers = n_gpus;
+        eng->inbox_peers[s].n_peers         = n_gpus;
+        eng->out_f16_peers[s].n_peers       = n_gpus;
+        eng->fused_ar_buf_peers[s].n_peers  = n_gpus;
+        eng->fused_ar_flag_peers[s].n_peers = n_gpus;
         for (int32_t g = 0; g < n_gpus; ++g) {
-            eng->inbox_peers[s].ptrs[g]   = eng->gpus[g].d_inbox_f16[s];
-            eng->out_f16_peers[s].ptrs[g] = eng->gpus[g].d_out_f16[s];
+            eng->inbox_peers[s].ptrs[g]         = eng->gpus[g].d_inbox_f16[s];
+            eng->out_f16_peers[s].ptrs[g]       = eng->gpus[g].d_out_f16[s];
+            eng->fused_ar_buf_peers[s].ptrs[g]  = eng->gpus[g].d_fused_ar_buf[s];
+            eng->fused_ar_flag_peers[s].ptrs[g] = eng->gpus[g].d_fused_ar_flags[s];
         }
     }
     eng->h_ynorm_work.resize(static_cast<size_t>(kTp8MaxStepTokens) * kMaxPreLatentColsPerGpu, 0.0f);
     eng->use_fast_gemv_t1 = env_flag_enabled(kEnvTp8SpineFastGemvT1);
+    eng->use_fused_ar_oneshot = env_flag_enabled(kEnvTp8AllReduceFused);
     if (env_flag_enabled(kEnvTp8AllReduceBf16)) {
         eng->allreduce_mode = kTp8AllReduceModeBf16;
     }
-    if (eng->use_fast_gemv_t1 || eng->allreduce_mode == kTp8AllReduceModeBf16) {
-        std::fprintf(stderr, "[SPINE-TP%d] Opt-in modes active: fast_gemv_t1=%d allreduce_mode=%d\n",
-                     eng->n_gpus, eng->use_fast_gemv_t1 ? 1 : 0, eng->allreduce_mode);
+    if (eng->use_fast_gemv_t1 || eng->use_fused_ar_oneshot || eng->allreduce_mode == kTp8AllReduceModeBf16) {
+        std::fprintf(stderr, "[SPINE-TP%d] Opt-in modes active: fast_gemv_t1=%d fused_ar_oneshot=%d allreduce_mode=%d\n",
+                     eng->n_gpus, eng->use_fast_gemv_t1 ? 1 : 0, eng->use_fused_ar_oneshot ? 1 : 0, eng->allreduce_mode);
     }
     return static_cast<void*>(eng);
 }

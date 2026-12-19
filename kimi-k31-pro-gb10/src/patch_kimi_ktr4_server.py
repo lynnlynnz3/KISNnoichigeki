@@ -42,6 +42,9 @@ def main() -> int:
         ecc_src = kWorkDir / "kimi_ktr4_automaton_ecc.py"
     if ecc_src.exists() and ecc_src.resolve() != (out_dir / "kimi_ktr4_automaton_ecc.py").resolve():
         shutil.copy2(ecc_src, out_dir / "kimi_ktr4_automaton_ecc.py")
+    ph_src = Path(__file__).resolve().parent / "kimi_v7_prefill_harq.py"
+    if ph_src.exists() and ph_src.resolve() != (out_dir / "kimi_v7_prefill_harq.py").resolve():
+        shutil.copy2(ph_src, out_dir / "kimi_v7_prefill_harq.py")
 
     src = args.src.read_text(encoding="utf-8")
 
@@ -63,6 +66,10 @@ def main() -> int:
         "    build_ktr4_strict_digit_token_ids,\n"
         "    compute_top1_top2_margin_np,\n"
         "    estimate_round_exposure,\n"
+        ")\n"
+        "from kimi_v7_prefill_harq import (  # noqa: E402\n"
+        "    PrefillHarqConfig,\n"
+        "    PrefillHarqController,\n"
         ")\n"
         "from kimi_v7_neural_link_automaton import (  # noqa: E402\n",
         "import kimi_ktr4_automaton_ecc",
@@ -98,6 +105,36 @@ def main() -> int:
         "        self._ktr4_full_sq4_min_w_share: float = max(0.0, min(1.0, float(getattr(args, 'ktr4_full_sq4_min_w_share', 0.0))))\n"
         "        self._ktr4_strict_digits: bool = bool(getattr(args, 'ktr4_strict_digits', False))\n"
         "        self._ktr4_digit_token_ids: frozenset[int] | None = None\n"
+        "        self._prefill_harq_ctrl: PrefillHarqController = PrefillHarqController(\n"
+        "            PrefillHarqConfig(\n"
+        "                mode=str(getattr(args, 'prefill_harq_mode', 'off') or 'off'),\n"
+        "                online_exposure_thresh=float(getattr(args, 'prefill_harq_online_exposure_thresh', 0.22)),\n"
+        "                online_mid_exposure_thresh=float(getattr(args, 'prefill_harq_online_mid_exposure_thresh', 0.38)),\n"
+        "                online_dram_free=not bool(getattr(args, 'prefill_harq_no_dram_free', False)),\n"
+        "                online_prompt_cap_per_layer=int(getattr(args, 'prefill_harq_online_prompt_cap', 4)),\n"
+        "                hot_cold_overlap=not bool(getattr(args, 'prefill_harq_no_hot_cold_overlap', False)),\n"
+        "                ack_hot_cov_prose_pct=float(getattr(args, 'prefill_harq_ack_hot_cov_prose', 82.0)),\n"
+        "                ack_hot_cov_strict_pct=float(getattr(args, 'prefill_harq_ack_hot_cov_strict', 90.0)),\n"
+        "                ack_margin_prose=float(getattr(args, 'prefill_harq_ack_margin_prose', 0.35)),\n"
+        "                ack_margin_strict=float(getattr(args, 'prefill_harq_ack_margin_strict', 0.65)),\n"
+        "                burst_max_total_experts=int(getattr(args, 'prefill_harq_burst_max_total', 256)),\n"
+        "                burst_max_per_layer=int(getattr(args, 'prefill_harq_burst_max_per_layer', 6)),\n"
+        "                burst_io_threads=int(getattr(args, 'prefill_harq_burst_threads', 4)),\n"
+        "                burst_min_neural_mass=float(getattr(args, 'prefill_harq_burst_min_mass', 0.04)),\n"
+        "            )\n"
+        "        )\n"
+        "        if self._prefill_harq_ctrl.cfg.enabled:\n"
+        "            _ph = self._prefill_harq_ctrl.cfg\n"
+        "            print(\n"
+        "                f'[KIMI-PREFILL-HARQ] Enabled mode={_ph.normalized_mode()} | '\n"
+        "                f'online_exp={_ph.online_exposure_thresh:.2f}/{_ph.online_mid_exposure_thresh:.2f} '\n"
+        "                f'dram_free={_ph.online_dram_free} prompt_cap={_ph.online_prompt_cap_per_layer} '\n"
+        "                f'hot_cold_overlap={_ph.hot_cold_overlap} | '\n"
+        "                f'ack_cov={_ph.ack_hot_cov_prose_pct:.0f}%/{_ph.ack_hot_cov_strict_pct:.0f}% '\n"
+        "                f'ack_margin={_ph.ack_margin_prose:.2f}/{_ph.ack_margin_strict:.2f} '\n"
+        "                f'burst_max={_ph.burst_max_total_experts} (per_layer={_ph.burst_max_per_layer}, threads={_ph.burst_io_threads})',\n"
+        "                flush=True,\n"
+        "            )\n"
         "        if self._ktr4_ctrl.cfg.enabled or self._ktr4_auto_ar_tau_thresh > 0.0:\n"
         "            print(\n"
         "                f'[KIMI-KTR4] Enabled Automaton Margin-Lock HARQ={self._ktr4_ctrl.cfg.enabled} | '\n"
@@ -151,7 +188,9 @@ def main() -> int:
         "                self._ktr4_digit_token_ids = build_ktr4_strict_digit_token_ids(self.tok)\n"
         "                print(f'[KIMI-KTR4] Strict digit/math token protection enabled: {len(self._ktr4_digit_token_ids)} vocab IDs', flush=True)\n"
         "            # Wave V6 Move #1: 起動時並列ホットエキスパートプレウォーム (コールドブート 1 tok/s 解消)\n"
-        "            self._run_startup_prewarm()\n",
+        "            self._run_startup_prewarm()\n"
+        "            if self._prefill_harq_ctrl.cfg.enabled:\n"
+        "                self._prefill_harq_ctrl.configure_runtime(self.runner)\n",
         "wire V8MB + DRAM Full-SQ4 before startup prewarm",
     )
 
@@ -185,9 +224,98 @@ def main() -> int:
         '                ),\n'
         '                "rdma": rdma_stats,\n'
         '            },\n'
-        '            "ktr4_ecc": self._ktr4_ctrl.stats_dict(),\n',
+        '            "ktr4_ecc": self._ktr4_ctrl.stats_dict(),\n'
+        '            "prefill_harq": self._prefill_harq_ctrl.stats_dict(),\n',
         "health V8MB + DRAM Full-SQ4 + KTR4 telemetry",
     )
+
+    # 2d. Wire opt-in Prefill-HARQ (Method A Online + Method B Speculative + Hybrid) into prefill branches
+    anchor_prefix_else = (
+        "                    else:\n"
+        "                        pre, _, _ = prefill_tokens_incremental(\n"
+        "                            runner=self.runner,\n"
+        "                            drafter=self.drafter,\n"
+        "                            token_ids=suffix_ids,\n"
+        "                            pos_start=cached_len,\n"
+        "                            layers=self.avail_layers,\n"
+        "                            aux_layer_ids=kOfficialDsparkAuxLayerIds,\n"
+        "                            verify_generation_guard=True,\n"
+        "                            allow_cold_cap=eff_prefill_allow_cold_cap,\n"
+        "                            max_cold_override=eff_prefill_cold_override,\n"
+        "                        )\n"
+    )
+    prefix_harq_else = (
+        "                    elif self._prefill_harq_ctrl.cfg.enabled:\n"
+        "                        pre, _ph_rep = self._prefill_harq_ctrl.run_prefill(\n"
+        "                            runner=self.runner,\n"
+        "                            drafter=self.drafter,\n"
+        "                            prompt_ids=suffix_ids,\n"
+        "                            prompt_text=last_user_text,\n"
+        "                            layers=self.avail_layers,\n"
+        "                            aux_layer_ids=kOfficialDsparkAuxLayerIds,\n"
+        "                            prefill_fn=prefill_tokens_incremental,\n"
+        "                            collector_cls=NeuralScoutCollector,\n"
+        "                            allow_cold_cap=eff_prefill_allow_cold_cap,\n"
+        "                            max_cold_override=eff_prefill_cold_override,\n"
+        "                            pos_start=cached_len,\n"
+        "                        )\n"
+        "                        print(\n"
+        "                            f'[KIMI-PREFILL-HARQ] mode={_ph_rep.mode} dec={_ph_rep.decision} '\n"
+        "                            f'prefix_hit={cached_len} total={_ph_rep.total_ms:.1f}ms '\n"
+        "                            f'methodA_ack={_ph_rep.method_a_layers_ack_delta}/'\n"
+        "                            f'{_ph_rep.method_a_layers_ack_delta + _ph_rep.method_a_layers_nack_delta} '\n"
+        "                            f'dram_hits={_ph_rep.method_a_dram_free_hits_delta} nvme_cold={_ph_rep.method_a_nvme_cold_delta}',\n"
+        "                            flush=True,\n"
+        "                        )\n"
+        + anchor_prefix_else
+    )
+    src = replace_once(src, anchor_prefix_else, prefix_harq_else, "wire Prefill-HARQ on prefix-hit suffix")
+
+    anchor_cold_else = (
+        "                    else:\n"
+        "                        pre, _, _ = prefill_tokens_incremental(\n"
+        "                            runner=self.runner,\n"
+        "                            drafter=self.drafter,\n"
+        "                            token_ids=prompt_ids,\n"
+        "                            pos_start=0,\n"
+        "                            layers=self.avail_layers,\n"
+        "                            aux_layer_ids=kOfficialDsparkAuxLayerIds,\n"
+        "                            verify_generation_guard=True,\n"
+        "                            allow_cold_cap=eff_prefill_allow_cold_cap,\n"
+        "                            max_cold_override=eff_prefill_cold_override,\n"
+        "                        )\n"
+    )
+    cold_harq_else = (
+        "                    elif self._prefill_harq_ctrl.cfg.enabled:\n"
+        "                        pre, _ph_rep = self._prefill_harq_ctrl.run_prefill(\n"
+        "                            runner=self.runner,\n"
+        "                            drafter=self.drafter,\n"
+        "                            prompt_ids=prompt_ids,\n"
+        "                            prompt_text=last_user_text,\n"
+        "                            layers=self.avail_layers,\n"
+        "                            aux_layer_ids=kOfficialDsparkAuxLayerIds,\n"
+        "                            prefill_fn=prefill_tokens_incremental,\n"
+        "                            collector_cls=NeuralScoutCollector,\n"
+        "                            allow_cold_cap=eff_prefill_allow_cold_cap,\n"
+        "                            max_cold_override=eff_prefill_cold_override,\n"
+        "                            pos_start=0,\n"
+        "                        )\n"
+        "                        print(\n"
+        "                            f'[KIMI-PREFILL-HARQ] mode={_ph_rep.mode} dec={_ph_rep.decision} ({_ph_rep.reason}) '\n"
+        "                            f'strict={_ph_rep.is_strict_prompt} passes={_ph_rep.passes_executed} '\n"
+        "                            f'p1={_ph_rep.pass1_ms:.1f}ms burst={_ph_rep.burst_dram_ms + _ph_rep.burst_vram_ms:.1f}ms '\n"
+        "                            f'(dram={_ph_rep.burst_dram_ms:.1f}ms/{_ph_rep.burst_dram_loaded}, '\n"
+        "                            f'vram={_ph_rep.burst_vram_ms:.1f}ms/{_ph_rep.burst_vram_loaded}) '\n"
+        "                            f'p2={_ph_rep.pass2_ms:.1f}ms total={_ph_rep.total_ms:.1f}ms '\n"
+        "                            f'cov={_ph_rep.hot_coverage_pass1_pct:.1f}% margin={_ph_rep.first_token_margin_pass1:.2f} '\n"
+        "                            f'methodA_ack={_ph_rep.method_a_layers_ack_delta}/'\n"
+        "                            f'{_ph_rep.method_a_layers_ack_delta + _ph_rep.method_a_layers_nack_delta} '\n"
+        "                            f'dram_hits={_ph_rep.method_a_dram_free_hits_delta} nvme_cold={_ph_rep.method_a_nvme_cold_delta}',\n"
+        "                            flush=True,\n"
+        "                        )\n"
+        + anchor_cold_else
+    )
+    src = replace_once(src, anchor_cold_else, cold_harq_else, "wire Prefill-HARQ on cold prefill")
 
     # 3. Include ktr4_ecc + auto-AR telemetry in _build_metrics & init per-request auto-AR state
     src = replace_once(
@@ -212,6 +340,7 @@ def main() -> int:
         '                        "auto_ar_direct_steps": int(auto_ar_direct_steps),\n'
         '                        "auto_ar_tau_thresh": round(auto_ar_tau_thresh, 2),\n'
         '                        "ktr4_ecc": self._ktr4_ctrl.stats_dict(),\n'
+        '                        "prefill_harq": self._prefill_harq_ctrl.stats_dict(),\n'
         "                    }",
         "metrics ktr4_ecc",
     )
@@ -617,6 +746,20 @@ def main() -> int:
         '    ap.add_argument("--ktr4-full-sq4-skip-v8mb", action="store_true", help="Opt-in DeepSeek-style lowbit filter: skip V8MB (4-bit Top-1024) experts from Full-SQ4 escalation")\n'
         '    ap.add_argument("--ktr4-full-sq4-min-w-share", type=float, default=0.0, help="Opt-in DeepSeek-style lowbit filter: minimum router weight share (0..1) for Full-SQ4 escalation")\n'
         '    ap.add_argument("--ktr4-strict-digits", action="store_true", help="Opt-in: apply hard_strict margin threshold on digit/math tokens even inside prose")\n'
+        '    ap.add_argument("--prefill-harq-mode", type=str, default="off", choices=["off", "online", "spec", "hybrid"], help="Opt-in Prefill-HARQ mode (off=legacy, online=Method A, spec=Method B, hybrid=A+B)")\n'
+        '    ap.add_argument("--prefill-harq-online-exposure-thresh", type=float, default=0.22)\n'
+        '    ap.add_argument("--prefill-harq-online-mid-exposure-thresh", type=float, default=0.38)\n'
+        '    ap.add_argument("--prefill-harq-online-prompt-cap", type=int, default=4)\n'
+        '    ap.add_argument("--prefill-harq-no-dram-free", action="store_true")\n'
+        '    ap.add_argument("--prefill-harq-no-hot-cold-overlap", action="store_true")\n'
+        '    ap.add_argument("--prefill-harq-ack-hot-cov-prose", type=float, default=82.0)\n'
+        '    ap.add_argument("--prefill-harq-ack-hot-cov-strict", type=float, default=90.0)\n'
+        '    ap.add_argument("--prefill-harq-ack-margin-prose", type=float, default=0.35)\n'
+        '    ap.add_argument("--prefill-harq-ack-margin-strict", type=float, default=0.65)\n'
+        '    ap.add_argument("--prefill-harq-burst-max-total", type=int, default=256)\n'
+        '    ap.add_argument("--prefill-harq-burst-max-per-layer", type=int, default=6)\n'
+        '    ap.add_argument("--prefill-harq-burst-threads", type=int, default=4)\n'
+        '    ap.add_argument("--prefill-harq-burst-min-mass", type=float, default=0.04)\n'
         + anchor_arg
     )
     src = replace_once(src, anchor_arg, ktr4_args, "add KTR4 CLI args")

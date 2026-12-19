@@ -3744,7 +3744,8 @@ __global__ void rt_reduce_grouped_y_kernel(
     const Sq2GroupedDispatchMeta* __restrict__ meta,
     float* __restrict__ y_out,
     int32_t k_active,
-    int32_t w2_nsplits) {
+    int32_t w2_nsplits,
+    int32_t accumulate = 0) {
     const int32_t d = static_cast<int32_t>(blockIdx.x * blockDim.x + threadIdx.x);
     const int32_t tok = static_cast<int32_t>(blockIdx.y);
     if (d >= kLatentDim) return;
@@ -3759,7 +3760,12 @@ __global__ void rt_reduce_grouped_y_kernel(
             sum += y_grouped_splits[row * kLatentDim + static_cast<size_t>(d)];
         }
     }
-    y_out[static_cast<size_t>(tok) * kLatentDim + static_cast<size_t>(d)] = sum;
+    const size_t out_idx = static_cast<size_t>(tok) * kLatentDim + static_cast<size_t>(d);
+    if (accumulate != 0) {
+        y_out[out_idx] += sum;
+    } else {
+        y_out[out_idx] = sum;
+    }
 }
 
 // Fine VRAM LRU ミス分散コピーカーネル (1 回の連続 H2D DMA + 1 回のデバイス内 uint4 並列コピー):
@@ -4651,6 +4657,17 @@ struct KimiV7MoeRuntime {
     // 所有権: KimiV7MoeRuntime が所有し `kimi_v7_moe_destroy()` で解放。
     // ページドメモリ経由のドライババウンス同期を排除し 10 GPU 並列 DMA を完全非同期化する。
     Sq2FastH2DPack* h_fast_h2d = nullptr;
+    // Prefill-HARQ 同一層 Hot 演算 || Cold ストリーミング並列化 (オプトイン: `KIMI_V7_MOE_HOT_COLD_OVERLAP=1`):
+    //   - `cold_copy_stream` は VRAM ミススロットへの H2D 転送専用ストリーム。
+    //   - `sq2_cache` の 2-Pass Hit-First ピン留めにより Hot スロットと Miss スロットは互いに素であり、
+    //     Hot 演算 (`stream`) と Cold H2D (`cold_copy_stream`) はデータ競合なしで並列実行できる。
+    //   - `cold_copy_done_ev` で転送完了を `stream` へ通知してから Cold 側カーネルを `d_y` へ加算する。
+    cudaStream_t cold_copy_stream = nullptr;
+    cudaEvent_t cold_copy_done_ev = nullptr;
+    Sq2FastH2DPack* h_fast_h2d_cold = nullptr;
+    Sq2FastH2DPack* d_fast_h2d_cold = nullptr;
+    int32_t hot_cold_overlap_enabled = 0;
+    int64_t hot_cold_overlap_batches = 0;
     float* h_y_pinned = nullptr;
 
     uint8_t* d_sq2 = nullptr;
@@ -4837,10 +4854,11 @@ public:
             tail_ = kInvalidSlot;
             nodes_.clear();
             key_to_slot_.clear();
-            hits_ = 0;
-            misses_ = 0;
-            cap_atomic_.store(0, std::memory_order_release);
-            return 0;
+        hits_ = 0;
+        misses_ = 0;
+        std::memset(layer_present_refcnt_, 0, sizeof(layer_present_refcnt_));
+        cap_atomic_.store(0, std::memory_order_release);
+        return 0;
         }
 
         const size_t total_bytes = static_cast<size_t>(max_experts) * entry_bytes;
@@ -4861,6 +4879,7 @@ public:
         key_to_slot_.reserve(static_cast<size_t>(cap_) * 2u + 16u);
         hits_ = 0;
         misses_ = 0;
+        std::memset(layer_present_refcnt_, 0, sizeof(layer_present_refcnt_));
         cap_atomic_.store(cap_, std::memory_order_release);
         return 0;
     }
@@ -4946,6 +4965,7 @@ public:
                 }
                 Node& nd = nodes_[static_cast<size_t>(slot)];
                 if (nd.occupied) {
+                    adjust_layer_presence_locked(nd.key, -1);
                     key_to_slot_.erase(nd.key);
                 }
                 nd.key = key;
@@ -4963,11 +4983,33 @@ public:
         {
             std::lock_guard<std::mutex> lk(mu_);
             nodes_[static_cast<size_t>(slot)].writing = false;
+            adjust_layer_presence_locked(key, +1);
             if (--inflight_ops_ == 0) {
                 idle_cv_.notify_all();
             }
         }
         return true;
+    }
+
+    // 指定層 `layer_idx` (`1..92`) で Host DRAM に書込完了・常駐済みのエキスパートを
+    // `out_bitmap_896[e] |= 1u` として O(896) で高速書き出しする (Prefill-HARQ 2 段ホット判定用)。
+    void fill_layer_bitmap(int32_t layer_idx, uint8_t* out_bitmap_896) const {
+        if (!out_bitmap_896 || layer_idx < 0 || layer_idx >= kNumLayersTotal) {
+            return;
+        }
+        if (cap_atomic_.load(std::memory_order_acquire) <= 0) {
+            return;
+        }
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!pool_ || cap_ <= 0) {
+            return;
+        }
+        const uint8_t* row = layer_present_refcnt_[layer_idx];
+        for (int32_t e = 0; e < kNumExpertsTotal; ++e) {
+            if (row[e] > 0u) {
+                out_bitmap_896[e] = 1u;
+            }
+        }
     }
 
     void get_stats(
@@ -5026,6 +5068,26 @@ private:
         push_front_node(s);
     }
 
+    void adjust_layer_presence_locked(uint64_t key, int32_t delta) {
+        // bit 63 (`kDramCacheV8MbKeyFlag`) を除いた `(layer_idx << 16) | exp_id` を復元する。
+        const uint64_t raw = key & 0x7FFFFFFFFFFFFFFFULL;
+        const int32_t layer_idx = static_cast<int32_t>((raw >> 16) & 0xFFFFu);
+        const int32_t exp_id = static_cast<int32_t>(raw & 0xFFFFu);
+        if (layer_idx < 0 || layer_idx >= kNumLayersTotal || exp_id < 0 || exp_id >= kNumExpertsTotal) {
+            return;
+        }
+        uint8_t& cnt = layer_present_refcnt_[layer_idx][exp_id];
+        if (delta > 0) {
+            if (cnt < 255u) {
+                ++cnt;
+            }
+        } else if (delta < 0) {
+            if (cnt > 0u) {
+                --cnt;
+            }
+        }
+    }
+
     mutable std::mutex mu_;
     std::condition_variable idle_cv_;
     std::atomic<int32_t> cap_atomic_{0};
@@ -5040,6 +5102,8 @@ private:
     int64_t  misses_ = 0;
     std::vector<Node> nodes_;
     std::unordered_map<uint64_t, int32_t> key_to_slot_;
+    // 層×エキスパートの常駐参照数 (通常 SQ2 と V8MB の両方が入る最大 2 に対応、83 KiB)
+    uint8_t  layer_present_refcnt_[kNumLayersTotal][kNumExpertsTotal] = {};
 };
 
 static void disconnect_rdma_internal(KimiV7MoeRuntime* rt) {
@@ -5422,10 +5486,12 @@ static int32_t fetch_sq2_entries_to_vram(
     bool sync_at_end,
     bool insert_into_dram_on_miss,
     double* out_io_ms,
-    double* out_h2d_ms) {
+    double* out_h2d_ms,
+    cudaStream_t transfer_stream = nullptr) {
     if (out_io_ms) *out_io_ms = 0.0;
     if (out_h2d_ms) *out_h2d_ms = 0.0;
     if (n_items <= 0) return 0;
+    const cudaStream_t xfer_stream = (transfer_stream != nullptr) ? transfer_stream : rt->stream;
 
     const bool use_rdma = (rt->rdma_client != nullptr && rt->rdma_client->is_connected());
     HostDramSq2Cache& dram_cache = HostDramSq2Cache::instance();
@@ -5449,7 +5515,7 @@ static int32_t fetch_sq2_entries_to_vram(
                             src_base + src_off,
                             copy_bytes,
                             cudaMemcpyHostToDevice,
-                            rt->stream);
+                            xfer_stream);
             i = j;
         }
         h2d_ms += (now_ms() - t_h0);
@@ -5476,7 +5542,7 @@ static int32_t fetch_sq2_entries_to_vram(
         for (int32_t w_beg = 0; w_beg < n_items; w_beg += max_rdma_sq2) {
             if (w_beg > 0) {
                 const double t_s0 = now_ms();
-                cudaStreamSynchronize(rt->stream);
+                cudaStreamSynchronize(xfer_stream);
                 h2d_ms += (now_ms() - t_s0);
             }
             const int32_t w_end = std::min(n_items, w_beg + max_rdma_sq2);
@@ -5600,7 +5666,7 @@ static int32_t fetch_sq2_entries_to_vram(
         for (int32_t w_beg = 0; w_beg < n_items; w_beg += rt->max_slots) {
             if (w_beg > 0) {
                 const double t_s0 = now_ms();
-                cudaStreamSynchronize(rt->stream);
+                cudaStreamSynchronize(xfer_stream);
                 h2d_ms += (now_ms() - t_s0);
             }
             const int32_t w_end = std::min(n_items, w_beg + rt->max_slots);
@@ -5754,7 +5820,7 @@ static int32_t fetch_sq2_entries_to_vram(
             if (open_err || io_err) break;
         }
         if (open_err) {
-            cudaStreamSynchronize(rt->stream);
+            cudaStreamSynchronize(xfer_stream);
             if (out_io_ms) *out_io_ms = io_ms;
             if (out_h2d_ms) *out_h2d_ms = h2d_ms;
             return -3;
@@ -5762,7 +5828,7 @@ static int32_t fetch_sq2_entries_to_vram(
     }
 
     if (io_err) {
-        cudaStreamSynchronize(rt->stream);
+        cudaStreamSynchronize(xfer_stream);
         if (out_io_ms) *out_io_ms = io_ms;
         if (out_h2d_ms) *out_h2d_ms = h2d_ms;
         return -5;
@@ -5770,7 +5836,7 @@ static int32_t fetch_sq2_entries_to_vram(
 
     if (sync_at_end) {
         const double t_s0 = now_ms();
-        cudaStreamSynchronize(rt->stream);
+        cudaStreamSynchronize(xfer_stream);
         h2d_ms += (now_ms() - t_s0);
         if (cudaGetLastError() != cudaSuccess) {
             if (out_io_ms) *out_io_ms = io_ms;
@@ -6680,16 +6746,20 @@ void* kimi_v7_moe_create_ex(
 
     if (cudaStreamCreateWithFlags(&rt->stream, cudaStreamNonBlocking) != cudaSuccess ||
         cudaEventCreateWithFlags(&rt->ev_y_ready, cudaEventDisableTiming) != cudaSuccess ||
+        cudaStreamCreateWithFlags(&rt->cold_copy_stream, cudaStreamNonBlocking) != cudaSuccess ||
+        cudaEventCreateWithFlags(&rt->cold_copy_done_ev, cudaEventDisableTiming) != cudaSuccess ||
         cudaMallocHost(&rt->h_sq2_pinned, sq2_cap) != cudaSuccess ||
         cudaMallocHost(&rt->h_fine_pinned, fine_cap) != cudaSuccess ||
         cudaMallocHost(&rt->h_top_ids, kMaxFineSlotIndices * sizeof(uint16_t)) != cudaSuccess ||
         cudaMallocHost(&rt->h_fine_slot_idx, kMaxFineSlotIndices * sizeof(int32_t)) != cudaSuccess ||
         cudaMallocHost(&rt->h_fast_h2d, sizeof(Sq2FastH2DPack)) != cudaSuccess ||
+        cudaMallocHost(&rt->h_fast_h2d_cold, sizeof(Sq2FastH2DPack)) != cudaSuccess ||
         cudaMallocHost(&rt->h_y_pinned, static_cast<size_t>(kMaxRuntimeTokens) * kLatentDim * sizeof(float)) != cudaSuccess ||
         cudaMalloc(&rt->d_sq2, sq2_cap) != cudaSuccess ||
         cudaMalloc(&rt->d_fine_gathered, fine_cap) != cudaSuccess ||
         cudaMalloc(&rt->d_fine_slot_idx, kMaxFineSlotIndices * sizeof(int32_t)) != cudaSuccess ||
         cudaMalloc(&rt->d_fast_h2d, sizeof(Sq2FastH2DPack)) != cudaSuccess ||
+        cudaMalloc(&rt->d_fast_h2d_cold, sizeof(Sq2FastH2DPack)) != cudaSuccess ||
         cudaMalloc(&rt->d_x, static_cast<size_t>(kMaxRuntimeTokens) * kLatentDim * sizeof(float)) != cudaSuccess ||
         cudaMalloc(&rt->d_x_rot, static_cast<size_t>(kMaxRuntimeTokens) * kLatentDim * sizeof(float)) != cudaSuccess ||
         cudaMalloc(&rt->d_slot_ids, static_cast<size_t>(kMaxRuntimeTokens) * kMaxRuntimeK * sizeof(int32_t)) != cudaSuccess ||
@@ -6703,6 +6773,9 @@ void* kimi_v7_moe_create_ex(
         std::fprintf(stderr, "[V7-RT] cudaMalloc / cudaMallocHost failed\n");
         kimi_v7_moe_destroy(static_cast<void*>(rt));
         return nullptr;
+    }
+    if (const char* env_ov = std::getenv("KIMI_V7_MOE_HOT_COLD_OVERLAP")) {
+        rt->hot_cold_overlap_enabled = (std::atoi(env_ov) != 0) ? 1 : 0;
     }
     rt->evict_worker = std::thread(evict_worker_loop, rt);
     return static_cast<void*>(rt);
@@ -6727,6 +6800,8 @@ void kimi_v7_moe_destroy(void* handle) {
         rt->shared_fd_acquired = false;
     }
     cudaSetDevice(rt->gpu_idx);
+    if (rt->cold_copy_done_ev) cudaEventDestroy(rt->cold_copy_done_ev);
+    if (rt->cold_copy_stream) cudaStreamDestroy(rt->cold_copy_stream);
     if (rt->ev_y_ready) cudaEventDestroy(rt->ev_y_ready);
     if (rt->stream) cudaStreamDestroy(rt->stream);
     if (rt->h_sq2_pinned) cudaFreeHost(rt->h_sq2_pinned);
@@ -6734,6 +6809,7 @@ void kimi_v7_moe_destroy(void* handle) {
     if (rt->h_top_ids) cudaFreeHost(rt->h_top_ids);
     if (rt->h_fine_slot_idx) cudaFreeHost(rt->h_fine_slot_idx);
     if (rt->h_fast_h2d) cudaFreeHost(rt->h_fast_h2d);
+    if (rt->h_fast_h2d_cold) cudaFreeHost(rt->h_fast_h2d_cold);
     if (rt->h_y_pinned) cudaFreeHost(rt->h_y_pinned);
     if (rt->h_full_sq4_pinned) cudaFreeHost(rt->h_full_sq4_pinned);
     if (rt->d_sq2) cudaFree(rt->d_sq2);
@@ -6742,6 +6818,7 @@ void kimi_v7_moe_destroy(void* handle) {
     if (rt->d_fine_gathered) cudaFree(rt->d_fine_gathered);
     if (rt->d_fine_slot_idx) cudaFree(rt->d_fine_slot_idx);
     if (rt->d_fast_h2d) cudaFree(rt->d_fast_h2d);
+    if (rt->d_fast_h2d_cold) cudaFree(rt->d_fast_h2d_cold);
     if (rt->d_x) cudaFree(rt->d_x);
     if (rt->d_x_rot) cudaFree(rt->d_x_rot);
     if (rt->d_slot_ids) cudaFree(rt->d_slot_ids);
@@ -7025,6 +7102,34 @@ int32_t kimi_v7_moe_get_layer_hot_bitmap(
         rt->sq2_cache.fill_layer_hot_bitmap(layer_idx, out_bitmap_896);
     }
     return 0;
+}
+
+// Prefill-HARQ 第 2 階層 (Host DRAM SQ2 キャッシュ) ホット判定 C ABI:
+// 指定層 `layer_idx` (`1..92`) でプロセス共有 Host DRAM キャッシュに常駐済みのエキスパートを
+// `out_bitmap_896[e] = 1` として OR 書き出しする (`handle` は対称性のための省略可引数)。
+int32_t kimi_v7_moe_get_layer_dram_bitmap(
+    void* handle,
+    int32_t layer_idx,
+    uint8_t* out_bitmap_896) {
+    (void)handle;
+    if (!out_bitmap_896) return -1;
+    if (layer_idx < 1 || layer_idx >= kNumLayersTotal) return -2;
+    HostDramSq2Cache::instance().fill_layer_bitmap(layer_idx, out_bitmap_896);
+    return 0;
+}
+
+// 同一層 Hot GPU 演算 || Cold ストリーミング並列化のオプトイン切替 C ABI (既定 OFF)。
+int32_t kimi_v7_moe_set_hot_cold_overlap(void* handle, int32_t enabled) {
+    if (!handle) return -1;
+    auto* rt = static_cast<KimiV7MoeRuntime*>(handle);
+    rt->hot_cold_overlap_enabled = (enabled != 0) ? 1 : 0;
+    return 0;
+}
+
+int64_t kimi_v7_moe_get_hot_cold_overlap_batches(void* handle) {
+    if (!handle) return -1;
+    auto* rt = static_cast<KimiV7MoeRuntime*>(handle);
+    return rt->hot_cold_overlap_batches;
 }
 
 // W-TinyLFU 頻度エイジング C ABI (話題・セッション切替時の LFU 居座り防止):
@@ -7820,6 +7925,8 @@ static int32_t kimi_v7_moe_forward_layer_impl(
     // 1B) SQ2 VRAM Hot-Expert LRU 照合 (完全スタック動作・ヒープ確保 0 回・ヒットは pread 0 / H2D 0 B)
     Sq2TransferItem sq2_misses[kMaxGroupedActivePairs];
     int32_t n_sq2_misses = 0;
+    int32_t n_sq2_hits = 0;
+    uint8_t exp_is_sq2_miss[kNumExpertsTotal] = {};
     int32_t exp_to_slot[kNumExpertsTotal];
     const uint8_t* sq2_dev_ptr = rt->d_sq2;
     bool use_sq2_lru = false;
@@ -7880,12 +7987,14 @@ static int32_t kimi_v7_moe_forward_layer_impl(
                 break;
             }
             exp_to_slot[e] = vram_slot;
+            exp_is_sq2_miss[e] = 1u;
             ++batch_sq2_misses;
             sq2_misses[n_sq2_misses++] = {e, vram_slot};
         }
 
         if (sq2_alloc_ok) {
             use_sq2_lru = true;
+            n_sq2_hits = static_cast<int32_t>(batch_sq2_hits);
             insert_into_dram_on_miss = (!scratch_only_mode) && vram_hot_was_full;
             sq2_dev_ptr = rt->d_sq2_cache;
             rt->sq2_lru_hits += batch_sq2_hits;
@@ -7894,6 +8003,7 @@ static int32_t kimi_v7_moe_forward_layer_impl(
             // 防御的フォールバック: 未充填スロットが次バッチで誤ヒットするのを防ぐためスロット索引のみ消去
             rt->sq2_cache.clear_slots();
             n_sq2_misses = 0;
+            n_sq2_hits = 0;
             if (n_uexp_i32 > rt->max_slots) {
                 std::fprintf(stderr, "[V7-RT] SQ2 LRU fallback: unique experts %d exceeds max_slots %d\n",
                              n_uexp_i32, rt->max_slots);
@@ -7924,56 +8034,6 @@ static int32_t kimi_v7_moe_forward_layer_impl(
     }
     rt->last_sq2_prefetch_hits = n_hits;
 
-    double sq2_io_ms = 0.0;
-    if (!use_sq2_lru || n_sq2_misses > 0) {
-        double sq2_io_only_ms = 0.0;
-        double sq2_h2d_submit_ms = 0.0;
-        int32_t fetch_rc = 0;
-        if (use_sq2_lru) {
-            fetch_rc = fetch_sq2_entries_to_vram(
-                rt,
-                sq2_path,
-                layer_idx,
-                sq2_misses,
-                n_sq2_misses,
-                rt->d_sq2_cache,
-                false,
-                insert_into_dram_on_miss,
-                &sq2_io_only_ms,
-                &sq2_h2d_submit_ms);
-        } else {
-            Sq2TransferItem direct_items[kMaxGroupedActivePairs];
-            for (int32_t i = 0; i < n_uexp_i32; ++i) {
-                direct_items[i] = {unique_exps[i], i};
-            }
-            fetch_rc = fetch_sq2_entries_to_vram(
-                rt,
-                sq2_path,
-                layer_idx,
-                direct_items,
-                n_uexp_i32,
-                rt->d_sq2,
-                false,
-                true,
-                &sq2_io_only_ms,
-                &sq2_h2d_submit_ms);
-        }
-        sq2_io_ms = sq2_io_only_ms + sq2_h2d_submit_ms;
-        if (fetch_rc != 0) {
-            if (use_sq2_lru) {
-                // I/O 途中失敗による未充填スロット残留を防止するためキャッシュスロット索引を全消去
-                rt->sq2_cache.clear_slots();
-            }
-            return fetch_rc;
-        }
-    }
-
-    // 3) GPU 実行:
-    //    - `m_active == 0` かつ `n_active_pairs <= 128`: Wave V4 高帯域ユニークエキスパート集約経路
-    //      (1-DMA ピン留め H2D + 転置コアレス FWHT64 + SMEM 0 B レジスタ復号 Gate+Up +
-    //       uint4 128-ニューロンタイル W2 [4/2/1 適応分割] + 1-DMA ピン留め D2H)
-    //    - それ以外 (`m_active > 0` または 1-GPU 巨大バッチ): 既存 4 カーネル経路を完全無改変維持
-    const double t_g0 = now_ms();
     const int32_t max_grouped_y_rows = kMaxRuntimeTokens * kWdownExpertSplits;  // 128 rows in existing d_y_splits
     const bool use_grouped_sq2_only =
         (m_active == 0 &&
@@ -7984,24 +8044,63 @@ static int32_t kimi_v7_moe_forward_layer_impl(
          n_uexp_i32 > 0 &&
          n_uexp_i32 <= kMaxGroupedUniqueExps);
 
+    // 同一層 Hot GPU 演算 || Cold ストリーミング並列化の適用判定 (オプトイン):
+    //   - Hot スロットと Miss スロットが完全に互いに素であることを防御確認してから有効化する。
+    bool use_hot_cold_overlap =
+        (rt->hot_cold_overlap_enabled != 0 &&
+         use_sq2_lru &&
+         use_grouped_sq2_only &&
+         n_sq2_hits > 0 &&
+         n_sq2_misses > 0 &&
+         rt->cold_copy_stream != nullptr &&
+         rt->cold_copy_done_ev != nullptr &&
+         rt->h_fast_h2d_cold != nullptr &&
+         rt->d_fast_h2d_cold != nullptr);
+    if (use_hot_cold_overlap) {
+        for (int32_t m = 0; m < n_sq2_misses && use_hot_cold_overlap; ++m) {
+            const int32_t miss_slot = sq2_misses[m].vram_slot;
+            for (int32_t s = 0; s < n_uexp_i32; ++s) {
+                const int32_t e = unique_exps[s];
+                if (exp_is_sq2_miss[e] == 0u && exp_to_slot[e] == miss_slot) {
+                    use_hot_cold_overlap = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    const size_t x_bytes = static_cast<size_t>(n_tokens) * kLatentDim * sizeof(float);
+    double sq2_io_ms = 0.0;
     double fine_io_ms = 0.0;
     int32_t n_total_fine_slots = 0;
     int32_t n_unique_fine_records = 0;
-    const size_t x_bytes = static_cast<size_t>(n_tokens) * kLatentDim * sizeof(float);
 
-    if (use_grouped_sq2_only) {
-        // O(T*K + U) でスタック配列のみから CSR グルーピングを構築 (ヒープ確保・ハッシュ表 0 回)
-        Sq2GroupedDispatchMeta* gm = &rt->h_fast_h2d->meta;
+    // 集約 SQ2 カーネル群を全件 (subset_mode=0) / Hot 限定 (=1) / Cold 限定 (=2) で起動する共通ヘルパ。
+    // `copy_x_lat == true` 時は `h_pack->x_lat` も同時 H2D し、`false` 時は既存 `rt->d_fast_h2d->x_lat` を再利用する。
+    auto launch_grouped_sq2_subset = [&](int32_t subset_mode,
+                                         Sq2FastH2DPack* h_pack,
+                                         Sq2FastH2DPack* d_pack,
+                                         bool copy_x_lat,
+                                         int32_t accumulate_y) {
+        Sq2GroupedDispatchMeta* gm = &h_pack->meta;
         int32_t exp_counts[kMaxGroupedUniqueExps] = {};
         int32_t exp_write_pos[kMaxGroupedUniqueExps] = {};
         int32_t exp_to_uid[kNumExpertsTotal];
         int32_t pair_to_uid[kMaxGroupedActivePairs];
 
-        for (int32_t uid = 0; uid < n_uexp_i32; ++uid) {
-            const int32_t e = unique_exps[uid];
-            exp_to_uid[e] = uid;
-            gm->exp_vram_slot[uid] = exp_to_slot[e];
+        int32_t sub_uexp = 0;
+        for (int32_t s = 0; s < n_uexp_i32; ++s) {
+            const int32_t e = unique_exps[s];
+            const bool is_miss = (exp_is_sq2_miss[e] != 0u);
+            if ((subset_mode == 1 && is_miss) || (subset_mode == 2 && !is_miss)) {
+                exp_to_uid[e] = -1;
+                continue;
+            }
+            exp_to_uid[e] = sub_uexp;
+            gm->exp_vram_slot[sub_uexp] = exp_to_slot[e];
+            ++sub_uexp;
         }
+        int32_t sub_active_pairs = 0;
         for (int32_t i = 0; i < total_pairs; ++i) {
             const int32_t e = exp_ids[i];
             if (e < 0) {
@@ -8010,18 +8109,26 @@ static int32_t kimi_v7_moe_forward_layer_impl(
             } else {
                 const int32_t uid = exp_to_uid[e];
                 pair_to_uid[i] = uid;
-                ++exp_counts[uid];
+                if (uid < 0) {
+                    gm->pair_to_grouped_rank[i] = -1;
+                } else {
+                    ++exp_counts[uid];
+                    ++sub_active_pairs;
+                }
             }
+        }
+        if (sub_uexp <= 0 || sub_active_pairs <= 0) {
+            return;
         }
         int32_t acc_off = 0;
         int32_t max_group_size = 0;
-        for (int32_t uid = 0; uid < n_uexp_i32; ++uid) {
+        for (int32_t uid = 0; uid < sub_uexp; ++uid) {
             gm->exp_pair_off[uid] = acc_off;
             exp_write_pos[uid] = acc_off;
             if (exp_counts[uid] > max_group_size) max_group_size = exp_counts[uid];
             acc_off += exp_counts[uid];
         }
-        gm->exp_pair_off[n_uexp_i32] = acc_off;
+        gm->exp_pair_off[sub_uexp] = acc_off;
 
         for (int32_t i = 0; i < total_pairs; ++i) {
             const int32_t uid = pair_to_uid[i];
@@ -8034,25 +8141,24 @@ static int32_t kimi_v7_moe_forward_layer_impl(
 
         // V100 80 SM を少数ユニーク時 (1〜4 個/GPU) でも完全飽和させる適応 4 / 2 / 1 ニューロン分割
         int32_t w2_nsplits = 1;
-        if (n_uexp_i32 <= kSq2W2Split4UniqueThreshold &&
-            n_active_pairs * kSq2W2QuadNeuronSplits <= max_grouped_y_rows) {
+        if (sub_uexp <= kSq2W2Split4UniqueThreshold &&
+            sub_active_pairs * kSq2W2QuadNeuronSplits <= max_grouped_y_rows) {
             w2_nsplits = kSq2W2QuadNeuronSplits;
-        } else if (n_uexp_i32 < kSq2W2Split2UniqueThreshold &&
-                   n_active_pairs * kSq2W2DualNeuronSplits <= max_grouped_y_rows) {
+        } else if (sub_uexp < kSq2W2Split2UniqueThreshold &&
+                   sub_active_pairs * kSq2W2DualNeuronSplits <= max_grouped_y_rows) {
             w2_nsplits = kSq2W2DualNeuronSplits;
         }
 
-        // 1 回のピン留め非同期 H2D DMA で `meta` + `x_lat` を一括転送 (ページドバウンス同期ゼロ!)
-        std::memcpy(rt->h_fast_h2d->x_lat, x_lat, x_bytes);
-        const size_t h2d_bytes = offsetof(Sq2FastH2DPack, x_lat) + x_bytes;
-        cudaMemcpyAsync(rt->d_fast_h2d, rt->h_fast_h2d, h2d_bytes, cudaMemcpyHostToDevice, rt->stream);
+        if (copy_x_lat) {
+            std::memcpy(h_pack->x_lat, x_lat, x_bytes);
+            const size_t h2d_bytes = offsetof(Sq2FastH2DPack, x_lat) + x_bytes;
+            cudaMemcpyAsync(d_pack, h_pack, h2d_bytes, cudaMemcpyHostToDevice, rt->stream);
+        } else {
+            const size_t meta_bytes = offsetof(Sq2FastH2DPack, x_lat);
+            cudaMemcpyAsync(d_pack, h_pack, meta_bytes, cudaMemcpyHostToDevice, rt->stream);
+        }
+        const float* d_x_src = copy_x_lat ? d_pack->x_lat : rt->d_fast_h2d->x_lat;
 
-        // Wave V7.3 アーキテクチャ適応 4 経路ディスパッチ:
-        //   - `kT1SmemV100` (`max_group_size <= 1 && sm_major == 7`): V100 実測最速 `t1` (0.285 ms / 260.8 GB/s 保持)
-        //   - `kT1NoSmemSimt` (`max_group_size <= 1 && sm_major != 7`): GB10 `sm_121a` / 3090 `sm_86` 向け
-        //     0-SMEM・0-バリア・スピルゼロ `t1_nosmem` (GB10 `4.364 ms -> <= 0.43 ms` 解消!)
-        //   - `kWmmaFp16` (`max_group_size >= 2 && sm_major >= 7`): FP16 WMMA 16x16x16 Tensor Core (1 パス重み読込)
-        //   - `kSimtMultiFallback`: Wave V4 高速 SIMT フォールバック
         int32_t eff_sq2_active = rt->sq2_active_neurons;
         if (layer_idx >= 0 && layer_idx < kNumLayersTotal) {
             const int32_t ls = rt->layer_sq2_active_neurons[layer_idx];
@@ -8064,7 +8170,7 @@ static int32_t kimi_v7_moe_forward_layer_impl(
         }
         KimiNeuronAnomalyDevice* anomaly_ptr =
             (rt->anomaly_monitor_enabled != 0) ? rt->d_anomaly_dev : nullptr;
-        const dim3 w2_grid(kHadamardBlocksPerVec, n_uexp_i32, w2_nsplits);
+        const dim3 w2_grid(kHadamardBlocksPerVec, sub_uexp, w2_nsplits);
         const bool use_subtractive_sparse_sq2 =
             (KIMI_HAS_WMMA != 0) &&
             (rt->sm_major >= kSq2WmmaMinSmMajor) &&
@@ -8075,76 +8181,163 @@ static int32_t kimi_v7_moe_forward_layer_impl(
         if (use_subtractive_sparse_sq2) {
 #if KIMI_HAS_WMMA
             const int32_t m_sub = eff_sq2_active;
-            // m_sub / w2_nsplits が 64 の倍数になるように安全調整
             while (w2_nsplits > 1 && ((m_sub % (kSq2W2WmmaTileNeurons * w2_nsplits)) != 0)) {
                 w2_nsplits /= 2;
             }
-            const dim3 sparse_w2_grid(kHadamardBlocksPerVec, n_uexp_i32, w2_nsplits);
+            const dim3 sparse_w2_grid(kHadamardBlocksPerVec, sub_uexp, w2_nsplits);
             rt_fwht64_input_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
-                rt->d_fast_h2d->x_lat, rt->d_x_rot);
-            const dim3 w1_grid(kFfnNeurons / kSq2SparseNeuronsPerCta, n_uexp_i32);
+                d_x_src, rt->d_x_rot);
+            const dim3 w1_grid(kFfnNeurons / kSq2SparseNeuronsPerCta, sub_uexp);
             rt_sq2_grouped_w1_gate_only_wmma_kernel<<<w1_grid, 128, 0, rt->stream>>>(
-                sq2_dev_ptr, rt->d_x_rot, &rt->d_fast_h2d->meta, rt->d_act_sq2, rt->d_score);
-            rt_sq2_grouped_select_topm_neurons_kernel<<<n_uexp_i32, kSq2SparseSelectThreads, 0, rt->stream>>>(
+                sq2_dev_ptr, rt->d_x_rot, &d_pack->meta, rt->d_act_sq2, rt->d_score);
+            rt_sq2_grouped_select_topm_neurons_kernel<<<sub_uexp, kSq2SparseSelectThreads, 0, rt->stream>>>(
                 rt->d_score, rt->d_sparse_u, m_sub, anomaly_ptr, rt->anomaly_spike_thresh);
-            const dim3 w3_grid(m_sub / kSq2SparseNeuronsPerCta, n_uexp_i32);
+            const dim3 w3_grid(m_sub / kSq2SparseNeuronsPerCta, sub_uexp);
             rt_sq2_grouped_sparse_w3_wmma_kernel<<<w3_grid, 128, 0, rt->stream>>>(
-                sq2_dev_ptr, rt->d_x_rot, &rt->d_fast_h2d->meta, rt->d_sparse_u, rt->d_act_sq2,
+                sq2_dev_ptr, rt->d_x_rot, &d_pack->meta, rt->d_sparse_u, rt->d_act_sq2,
                 rt->d_act_sparse, m_sub);
             rt_sq2_grouped_sparse_w2_wmma_fused_fwht_kernel<<<sparse_w2_grid, 128, 0, rt->stream>>>(
-                sq2_dev_ptr, rt->d_act_sparse, rt->d_sparse_u, &rt->d_fast_h2d->meta, rt->d_y_splits,
+                sq2_dev_ptr, rt->d_act_sparse, rt->d_sparse_u, &d_pack->meta, rt->d_y_splits,
                 m_sub, w2_nsplits);
 #endif
         } else {
-        Sq2GroupedDispatchPath dispatch_path =
-            select_sq2_grouped_dispatch_path(max_group_size, rt->sm_major, KIMI_HAS_WMMA != 0);
-        // V8MB オーバーレイ有効時は単一トークン Dense でも V8MB 対応 WMMA 経路へ統一 (100% 整合)
-        if (rt->v8mb_overlay_loaded != 0 && (KIMI_HAS_WMMA != 0) && rt->sm_major >= kSq2WmmaMinSmMajor) {
-            dispatch_path = Sq2GroupedDispatchPath::kWmmaFp16;
-        }
-        if (dispatch_path == Sq2GroupedDispatchPath::kT1SmemV100) {
-            rt_fwht64_input_grouped_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
-                rt->d_fast_h2d->x_lat, reinterpret_cast<float4*>(rt->d_x_rot), n_tokens);
-            const dim3 t1_gate_up_grid(kFfnNeurons / kSq2T1GateUpNeuronsPerCta, n_uexp_i32);
-            rt_sq2_grouped_gate_up_only_t1_kernel<<<t1_gate_up_grid, 256, 0, rt->stream>>>(
-                sq2_dev_ptr, reinterpret_cast<const float4*>(rt->d_x_rot), &rt->d_fast_h2d->meta, rt->d_act_sq2, n_tokens);
-            rt_sq2_grouped_w2_fused_fwht_t1_kernel<<<w2_grid, 256, 0, rt->stream>>>(
-                sq2_dev_ptr, rt->d_act_sq2, &rt->d_fast_h2d->meta, rt->d_y_splits, w2_nsplits);
-        } else if (dispatch_path == Sq2GroupedDispatchPath::kT1NoSmemSimt) {
-            rt_fwht64_input_grouped_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
-                rt->d_fast_h2d->x_lat, reinterpret_cast<float4*>(rt->d_x_rot), n_tokens);
-            const dim3 t1_nosmem_grid(kFfnNeurons / kSq2SimtGateUpNeuronsPerCta, n_uexp_i32);
-            rt_sq2_grouped_gate_up_simt_t1_nosmem_kernel<<<t1_nosmem_grid, 256, 0, rt->stream>>>(
-                sq2_dev_ptr, reinterpret_cast<const float4*>(rt->d_x_rot), &rt->d_fast_h2d->meta, rt->d_act_sq2, n_tokens);
-            rt_sq2_grouped_w2_fused_fwht_t1_kernel<<<w2_grid, 256, 0, rt->stream>>>(
-                sq2_dev_ptr, rt->d_act_sq2, &rt->d_fast_h2d->meta, rt->d_y_splits, w2_nsplits);
-        } else if (dispatch_path == Sq2GroupedDispatchPath::kWmmaFp16) {
+            Sq2GroupedDispatchPath dispatch_path =
+                select_sq2_grouped_dispatch_path(max_group_size, rt->sm_major, KIMI_HAS_WMMA != 0);
+            if (rt->v8mb_overlay_loaded != 0 && (KIMI_HAS_WMMA != 0) && rt->sm_major >= kSq2WmmaMinSmMajor) {
+                dispatch_path = Sq2GroupedDispatchPath::kWmmaFp16;
+            }
+            if (dispatch_path == Sq2GroupedDispatchPath::kT1SmemV100) {
+                rt_fwht64_input_grouped_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
+                    d_x_src, reinterpret_cast<float4*>(rt->d_x_rot), n_tokens);
+                const dim3 t1_gate_up_grid(kFfnNeurons / kSq2T1GateUpNeuronsPerCta, sub_uexp);
+                rt_sq2_grouped_gate_up_only_t1_kernel<<<t1_gate_up_grid, 256, 0, rt->stream>>>(
+                    sq2_dev_ptr, reinterpret_cast<const float4*>(rt->d_x_rot), &d_pack->meta, rt->d_act_sq2, n_tokens);
+                rt_sq2_grouped_w2_fused_fwht_t1_kernel<<<w2_grid, 256, 0, rt->stream>>>(
+                    sq2_dev_ptr, rt->d_act_sq2, &d_pack->meta, rt->d_y_splits, w2_nsplits);
+            } else if (dispatch_path == Sq2GroupedDispatchPath::kT1NoSmemSimt) {
+                rt_fwht64_input_grouped_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
+                    d_x_src, reinterpret_cast<float4*>(rt->d_x_rot), n_tokens);
+                const dim3 t1_nosmem_grid(kFfnNeurons / kSq2SimtGateUpNeuronsPerCta, sub_uexp);
+                rt_sq2_grouped_gate_up_simt_t1_nosmem_kernel<<<t1_nosmem_grid, 256, 0, rt->stream>>>(
+                    sq2_dev_ptr, reinterpret_cast<const float4*>(rt->d_x_rot), &d_pack->meta, rt->d_act_sq2, n_tokens);
+                rt_sq2_grouped_w2_fused_fwht_t1_kernel<<<w2_grid, 256, 0, rt->stream>>>(
+                    sq2_dev_ptr, rt->d_act_sq2, &d_pack->meta, rt->d_y_splits, w2_nsplits);
+            } else if (dispatch_path == Sq2GroupedDispatchPath::kWmmaFp16) {
 #if KIMI_HAS_WMMA
-            rt_fwht64_input_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
-                rt->d_fast_h2d->x_lat, rt->d_x_rot);
-            const dim3 wmma_gate_up_grid(kFfnNeurons / kSq2GateUpWmmaNeuronsPerCta, n_uexp_i32);
-            rt_sq2_grouped_gate_up_wmma_kernel<<<wmma_gate_up_grid, 128, 0, rt->stream>>>(
-                sq2_dev_ptr, rt->d_x_rot, &rt->d_fast_h2d->meta, rt->d_act_sq2);
-            rt_sq2_grouped_w2_wmma_fused_fwht_kernel<<<w2_grid, 128, 0, rt->stream>>>(
-                sq2_dev_ptr, rt->d_act_sq2, &rt->d_fast_h2d->meta, rt->d_y_splits, w2_nsplits);
+                rt_fwht64_input_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
+                    d_x_src, rt->d_x_rot);
+                const dim3 wmma_gate_up_grid(kFfnNeurons / kSq2GateUpWmmaNeuronsPerCta, sub_uexp);
+                rt_sq2_grouped_gate_up_wmma_kernel<<<wmma_gate_up_grid, 128, 0, rt->stream>>>(
+                    sq2_dev_ptr, rt->d_x_rot, &d_pack->meta, rt->d_act_sq2);
+                rt_sq2_grouped_w2_wmma_fused_fwht_kernel<<<w2_grid, 128, 0, rt->stream>>>(
+                    sq2_dev_ptr, rt->d_act_sq2, &d_pack->meta, rt->d_y_splits, w2_nsplits);
 #endif
-        } else {
-            rt_fwht64_input_grouped_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
-                rt->d_fast_h2d->x_lat, reinterpret_cast<float4*>(rt->d_x_rot), n_tokens);
-            const dim3 simt_gate_up_grid(kFfnNeurons / kSq2SimtGateUpNeuronsPerCta, n_uexp_i32);
-            rt_sq2_grouped_gate_up_only_kernel<<<simt_gate_up_grid, 256, 0, rt->stream>>>(
-                sq2_dev_ptr, reinterpret_cast<const float4*>(rt->d_x_rot), &rt->d_fast_h2d->meta, rt->d_act_sq2, n_tokens);
-            rt_sq2_grouped_w2_fused_fwht_kernel<<<w2_grid, 256, 0, rt->stream>>>(
-                sq2_dev_ptr, rt->d_act_sq2, &rt->d_fast_h2d->meta, rt->d_y_splits, w2_nsplits);
-        }
-        if (anomaly_ptr != nullptr) {
-            rt_neuron_anomaly_scan_kernel<<<n_active_pairs, kSq2SparseSelectThreads, 0, rt->stream>>>(
-                rt->d_act_sq2, n_active_pairs, anomaly_ptr, rt->anomaly_spike_thresh);
-        }
+            } else {
+                rt_fwht64_input_grouped_kernel<<<dim3(kHadamardBlocksPerVec, n_tokens), 32, 0, rt->stream>>>(
+                    d_x_src, reinterpret_cast<float4*>(rt->d_x_rot), n_tokens);
+                const dim3 simt_gate_up_grid(kFfnNeurons / kSq2SimtGateUpNeuronsPerCta, sub_uexp);
+                rt_sq2_grouped_gate_up_only_kernel<<<simt_gate_up_grid, 256, 0, rt->stream>>>(
+                    sq2_dev_ptr, reinterpret_cast<const float4*>(rt->d_x_rot), &d_pack->meta, rt->d_act_sq2, n_tokens);
+                rt_sq2_grouped_w2_fused_fwht_kernel<<<w2_grid, 256, 0, rt->stream>>>(
+                    sq2_dev_ptr, rt->d_act_sq2, &d_pack->meta, rt->d_y_splits, w2_nsplits);
+            }
+            if (anomaly_ptr != nullptr) {
+                rt_neuron_anomaly_scan_kernel<<<sub_active_pairs, kSq2SparseSelectThreads, 0, rt->stream>>>(
+                    rt->d_act_sq2, sub_active_pairs, anomaly_ptr, rt->anomaly_spike_thresh);
+            }
         }
         rt_reduce_grouped_y_kernel<<<dim3((kLatentDim + 255) / 256, n_tokens), 256, 0, rt->stream>>>(
-            rt->d_y_splits, &rt->d_fast_h2d->meta, rt->d_y, k_active, w2_nsplits);
+            rt->d_y_splits, &d_pack->meta, rt->d_y, k_active, w2_nsplits, accumulate_y);
+    };
+
+    double t_g0 = 0.0;
+    if (use_hot_cold_overlap) {
+        // Phase 1: Hot 側エキスパートを即座に GPU `rt->stream` へ投入 (I/O 待機 0 ms)
+        t_g0 = now_ms();
+        launch_grouped_sq2_subset(/*hot_only=*/1, rt->h_fast_h2d, rt->d_fast_h2d, /*copy_x_lat=*/true, /*accumulate=*/0);
+
+        // Phase 2: GPU が Hot 側を演算している裏で Cold ミス分を `cold_copy_stream` へ並列ストリーム転送
+        double sq2_io_only_ms = 0.0;
+        double sq2_h2d_submit_ms = 0.0;
+        const int32_t fetch_rc = fetch_sq2_entries_to_vram(
+            rt,
+            sq2_path,
+            layer_idx,
+            sq2_misses,
+            n_sq2_misses,
+            rt->d_sq2_cache,
+            false,
+            insert_into_dram_on_miss,
+            &sq2_io_only_ms,
+            &sq2_h2d_submit_ms,
+            rt->cold_copy_stream);
+        sq2_io_ms = sq2_io_only_ms + sq2_h2d_submit_ms;
+        if (fetch_rc != 0) {
+            cudaStreamSynchronize(rt->cold_copy_stream);
+            cudaStreamSynchronize(rt->stream);
+            rt->sq2_cache.clear_slots();
+            return fetch_rc;
+        }
+        cudaEventRecord(rt->cold_copy_done_ev, rt->cold_copy_stream);
+        cudaStreamWaitEvent(rt->stream, rt->cold_copy_done_ev, 0);
+
+        // Phase 3: Cold 側重みが VRAM へ到着次第、既存 `d_y` へ加算 (`accumulate=1`) して完全一致させる
+        launch_grouped_sq2_subset(/*cold_only=*/2, rt->h_fast_h2d_cold, rt->d_fast_h2d_cold, /*copy_x_lat=*/false, /*accumulate=*/1);
+        rt->hot_cold_overlap_batches += 1;
     } else {
+        if (!use_sq2_lru || n_sq2_misses > 0) {
+            double sq2_io_only_ms = 0.0;
+            double sq2_h2d_submit_ms = 0.0;
+            int32_t fetch_rc = 0;
+            if (use_sq2_lru) {
+                fetch_rc = fetch_sq2_entries_to_vram(
+                    rt,
+                    sq2_path,
+                    layer_idx,
+                    sq2_misses,
+                    n_sq2_misses,
+                    rt->d_sq2_cache,
+                    false,
+                    insert_into_dram_on_miss,
+                    &sq2_io_only_ms,
+                    &sq2_h2d_submit_ms);
+            } else {
+                Sq2TransferItem direct_items[kMaxGroupedActivePairs];
+                for (int32_t i = 0; i < n_uexp_i32; ++i) {
+                    direct_items[i] = {unique_exps[i], i};
+                }
+                fetch_rc = fetch_sq2_entries_to_vram(
+                    rt,
+                    sq2_path,
+                    layer_idx,
+                    direct_items,
+                    n_uexp_i32,
+                    rt->d_sq2,
+                    false,
+                    true,
+                    &sq2_io_only_ms,
+                    &sq2_h2d_submit_ms);
+            }
+            sq2_io_ms = sq2_io_only_ms + sq2_h2d_submit_ms;
+            if (fetch_rc != 0) {
+                if (use_sq2_lru) {
+                    // I/O 途中失敗による未充填スロット残留を防止するためキャッシュスロット索引を全消去
+                    rt->sq2_cache.clear_slots();
+                }
+                return fetch_rc;
+            }
+        }
+
+        // 3) GPU 実行:
+        //    - `m_active == 0` かつ `n_active_pairs <= 128`: Wave V4 高帯域ユニークエキスパート集約経路
+        //    - それ以外 (`m_active > 0` または 1-GPU 巨大バッチ): 既存 4 カーネル経路を完全無改変維持
+        t_g0 = now_ms();
+        if (use_grouped_sq2_only) {
+            launch_grouped_sq2_subset(/*all=*/0, rt->h_fast_h2d, rt->d_fast_h2d, /*copy_x_lat=*/true, /*accumulate=*/0);
+        }
+    }
+
+    if (!use_grouped_sq2_only) {
         int32_t local_slot_ids[kMaxGroupedActivePairs];
         for (int32_t i = 0; i < total_pairs; ++i) {
             local_slot_ids[i] = (exp_ids[i] < 0) ? -1 : exp_to_slot[exp_ids[i]];

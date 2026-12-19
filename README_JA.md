@@ -1,10 +1,14 @@
 # KISNnoichigeki 日本語ガイド
 
-[🇬🇧 English](README.md) · **📄 [論文プレプリント PDF v3.1 (英語)](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)） · **📘 [なぜ動くか・ECC精度回復 図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **📊 [速度・精度の測定法と結果](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** · **[コード構造図解](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md) · 🎨 **[`kisn-visual-ep` (FP16 画像・動画エンジン)](kisn-visual-ep/README_JA.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA 行列オートマトン)](kisn-matrix-automaton/README_JA.md)**
+[🇬🇧 English](README.md) · **📄 [論文プレプリント PDF v3.2 (英語)](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)） · **📘 [なぜ動くか・ECC精度回復 図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **📊 [速度・精度の測定法と結果](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** · **[コード構造図解](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md) · 🎨 **[`kisn-visual-ep` (FP16 画像・動画エンジン)](kisn-visual-ep/README_JA.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA 行列オートマトン)](kisn-matrix-automaton/README_JA.md)**
 
 **KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1 台、または OCuLink 接続の中古 V100×6 ＋ RTX 3090×2 を組んだ約 5,000 ドル級の単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
 
-> **配布範囲と誠実な検証契約**：本リポジトリは **独自実装コード・パッチ・スクリプト・未編集の生ベンチマークログのみ** を収録し、モデル重みは一切再配布しません。また、`KTR4` は **適応的混合精度（Adaptive Mixed-Precision）推論** であり、全トークンのビット完全一致（Lossless）を数学的に保証するものではありません。
+> **魔法ではない — 正確なバイト計算（なぜ 144 GiB VRAM で 2.78T が動くのか）**：
+> - **2.78T を 100 GiB の VRAM に丸ごと圧縮しているわけではありません。** ディスク（ローカル NVMe RAID）上では `Kimi-K3.1-Pro`（`2.78T`・`92` MoE 層 × `896` 体 = 計 `82,432` 体）は **2-bit SQ2/V8MB で `713.6 GiB`**（1 体 `8.865 MiB`）、さらに **公式 4-bit 原本（`Full-SQ4` HARQ 用）が `1.56 TB`** あります。
+> - **`144 GiB` VRAM**（`6× V100 16GB + 2× RTX 3090 24GB`）には **`41.7 GiB` の Dense/Attention Spine** と **使用頻度の高いホット体 `9,021〜9,843` 体（全 `82,432` 体の約 11〜12%）** を常駐させ、**Host DRAM Tier-2 キャッシュ（`52 GiB`）に `6,000` 体** を保持し、必要なコールド体と 4-bit HARQ 補正だけを NVMe RAID から選択的に読み込みます。
+> - `128〜144 GiB` に 100% 完全常駐（SSD 読込ゼロ）するのは `552B` **`DeepSeek-V4.1`**（`KTR3` `97.44 GiB`）および `560B` **`LingSante-3.1`**（`100.22 GiB`）です。
+> - **配布範囲と誠実な検証契約**：本リポジトリは **独自実装コード・パッチ・スクリプト・未編集の生ベンチマークログのみ** を収録し、モデル重みは一切再配布しません。`KTR4` は **適応的混合精度（Adaptive Mixed-Precision）推論** であり、全トークンのビット完全一致（Lossless）を数学的に保証するものではありません。
 
 ---
 
@@ -72,6 +76,18 @@
 | **約5,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **公開フルスタック `SPINE-TP4` × 4-GPU EP** (`run_kimi_ktr4_spine_tp4_full_stack.sh`, 有界先読み `2T/32`) | **ON / OFF** *(3条件・冷起動 E2E)* | **軽量 `2.81` / Full-SQ4 `2.08` / Direct-AR OFF `4.95` tok/s** *(各問平均 E2E；総計 `2.26 / 1.89 / 4.69`)* | `41/76` (`54.0%`)・`47/88` (`53.4%`) Top-1反転修復・`code_cuda 1.85`（無制限4T `0.44` から `4.20×` 改善）・`math_euler 7.54` (OFF) | [`spine_tp4_3arm`](kimi-k31-pro-gb10/results/bench_kimi_public_spine_tp4_full_stack.json) |
 | **約5,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **`SPINE-TP4` × `8-GPU EP` 高速 Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, 厳密 `FP32` AR) | **OFF** *(高速モード)* | **`10.0〜11.2`** *(93層 `88.6〜90.7 ms`, 実測日本語 `11.22`, HTTP `9.52〜10.44`)*<br/>*(参考 `k=8`: **`13.1`** [`76.1 ms`])* | 自然な日本語・英語ライブ対話（`9,843` VRAM スロット・`6,624` `V8MB`・厳密 `FP32` AllReduce；上の実機ムービー） | [`測定法と結果`](docs/BENCHMARKS_AND_METHODOLOGY_JA.md) |
 | **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`pipeline_3gpu` 高速チャット Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **OFF** *(高速モード)* | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | 日本語解説・通常会話クリーン（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [詳細ページ参照](kimi-k31-pro-gb10/README_JA.md) |
+
+#### Prefill-HARQ & `SPINE-TP4` Rev 2（Kimi 2.78T 冷起動 5 群 TTFT 実機比較・`ECC-KTR4` ON・`T=0`・6 問）
+
+*※ベースラインの VRAM 満杯 LRU 異常スパイク（`code_cuda 39.4s`・`ja_keigo 83.8s`）で平均を水増ししないよう、**通常 4 問平均・全 6 問中央値・最大テール TTFT** を正直に分離記載しています（[生ログ JSON](kimi-k31-pro-gb10/results/bench_kimi_prefill_harq_5arm_orch.json)）。なお英語版 1.0 倍速ライブ録画も **Prefill-HARQ + `SPINE-TP4` Rev 2** 適用版（Kimi TTFT **`6.79s / 8.47s`**、旧 `10.49s / 23.64s` からマルチターン **`2.79×` 短縮**）へ更新済み（[`demo_food_debate_en.mp4`](docs/demo_food_debate_en.mp4)）。*
+
+| 構成（冷起動・`DRAM=6000` [`52 GiB`]） | VRAM `sq2_cap` | 通常 4 問平均 TTFT | 全 6 問中央値 TTFT | 最大テール TTFT | 正直な 6 問出力監査 |
+|---|---:|---:|---:|---:|---|
+| `0. Baseline` (`PREFILL_MAX_COLD=4`) | `7,608` | `12.60 s` | `16.20 s` | `83.85 s` | `5/6` 非空（`code_cuda` 0t・VRAM 満杯 LRU スラッシュ） |
+| **`1. Method A（online・1-Pass＋同一層 Hot∥Cold 重畳）`** | `7,608` | **`9.12 s`** (`1.38×`) | **`8.45 s`** (`1.92×`) | **`12.84 s`** (`6.5×`) | **`6/6` 全問クリーン**・全 6 問 **`100%` LRU ヒット** |
+| **`2. Method B（spec・2-Pass 4並列 RAID バースト）`** | `7,608` | **`6.81 s`** (`1.85×`) | **`6.18 s`** (`2.62×`) | **`10.38 s`** (`8.1×`) | `5/6`（RAID バースト `1.26〜1.47s`・`ja_chat` エコー） |
+| `3. Hybrid`（`spec`＋`online`・4-GPU MoE） | `7,608` | `12.25 s` | `10.93 s` | `18.87 s` | `5/6`（Pass-1＋バースト＋Method A Pass-2） |
+| **`4. SPINE-TP4 Rev 2（8-GPU 共有 MoE ＋ Fused AR）`** | **`9,021`** (`+18.6%`) | `12.16 s` | `11.06 s` | `18.11 s` | **`6/6` 最高品質**（157t CoT 漏れ 0・Decode `+29%`・AR 0 bit 差） |
 
 ---
 

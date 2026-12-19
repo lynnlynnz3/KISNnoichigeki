@@ -398,6 +398,36 @@ int32_t kimi_tp8_loop_set_spec_ffn_approx(
     int32_t branch_expert_pool_cap,
     const uint8_t* layer_skip_mask_93);
 
+// ---- Prefill-HARQ 方式 A (層内露出ゲート + 第 2 階層 DRAM ホット + プロンプト単位コールド上限) ----
+// すべて既定 OFF のオプトイン制御 (既存 ABI 構造体サイズ無変更)。
+//   - `dram_bitmap_fn`: `kimi_v7_moe_get_layer_dram_bitmap` 相当の関数ポインタ (NULL で無効)。
+//   - `enabled != 0`: プリフィル (`tree_plan == NULL && n_tok > 1 && max_cold_experts > 0`) 時に
+//     各層の無バイアス NVMe コールド露出率 `max_cold_exposure` を算出し、
+//     `max_cold_exposure < exposure_thresh` なら ACK (NVMe コールド読込 0)、
+//     `>= exposure_thresh` なら 2 段階 NACK として必要数のみ許可する。
+//   - `prompt_cap_per_layer > 0`: 1 プロンプト内の複数 32-tok チャンクを通じた層あたり累積 NVMe コールド上限。
+int32_t kimi_tp8_loop_set_dram_bitmap_fn(
+    void* handle,
+    KimiMoeGetLayerHotBitmapFn dram_bitmap_fn);
+
+int32_t kimi_tp8_loop_set_prefill_harq_config(
+    void* handle,
+    int32_t enabled,
+    float exposure_thresh,
+    float mid_exposure_thresh,
+    int32_t dram_free_enabled,
+    int32_t prompt_cap_per_layer);
+
+int32_t kimi_tp8_loop_reset_prefill_harq_prompt_budget(
+    void* handle);
+
+int32_t kimi_tp8_loop_get_prefill_harq_stats(
+    void* handle,
+    int64_t* out_layers_ack,
+    int64_t* out_layers_nack,
+    int64_t* out_dram_free_hits,
+    int64_t* out_nvme_cold_loaded);
+
 // ---- 1-Call 全 93 層シングルループ実行 ----
 // 入力前提:
 //   - `1 <= n_tok <= kTp8LoopMaxStepTokens (32)`、`1 <= n_layers <= kTp8LoopNumLayersTotal (93)`

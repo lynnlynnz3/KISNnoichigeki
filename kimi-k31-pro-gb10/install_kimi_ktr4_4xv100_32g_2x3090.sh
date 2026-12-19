@@ -150,6 +150,9 @@ if [[ -f "${SRC_DIR}/patch_kimi_ktr4_server.py" && -f "${SRC_DIR}/kimi_v7_server
     --src "${SRC_DIR}/kimi_v7_server.py" \
     --dst "${BUILD_DIR}/kimi_ktr4_server.py"
   cp -f "${SRC_DIR}/kimi_ktr4_automaton_ecc.py" "${BUILD_DIR}/kimi_ktr4_automaton_ecc.py"
+  if [[ -f "${SRC_DIR}/kimi_v7_prefill_harq.py" ]]; then
+    cp -f "${SRC_DIR}/kimi_v7_prefill_harq.py" "${BUILD_DIR}/kimi_v7_prefill_harq.py"
+  fi
 fi
 
 # 4. Gate-1 自己検証 (KTR4 Automaton ECC 11/11 + Product Automaton 13/13)
