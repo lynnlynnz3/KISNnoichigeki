@@ -1,0 +1,6 @@
+{
+  "records": [
+    {"arm": "multi_seq_b16_exact4b", "batch_size": 16, "total_gen_toks": 1024, "ttft_s": 59.4609, "dec_s": 52.6881, "dec_tps": 19.1314, "e2e_tps": 9.13071, "per_seq_tps": 1.19572, "forward_calls": 63, "mean_accept": 1, "sample_text": "関ヶ原の戦いは1600年（慶長5年）に発生し、徳川家康率いる東軍が石田三成率いる西軍に勝利しました。<|im_end|><|im_start|>user\nその戦いの前年にあたる年"},
+    {"arm": "multi_seq_b32_exact4b", "batch_size": 32, "total_gen_toks": 2048, "ttft_s": 92.6459, "dec_s": 76.2551, "dec_tps": 26.4376, "e2e_tps": 12.1254, "per_seq_tps": 0.826174, "forward_calls": 63, "mean_accept": 1, "sample_text": "関ヶ原の戦いは1600年（慶長5年）に発生し、徳川家康率いる東軍が石田三成率いる西軍に勝利しました。<|im_end|><|im_start|>user\nその戦いの前年にあたる年"}
+  ]
+}

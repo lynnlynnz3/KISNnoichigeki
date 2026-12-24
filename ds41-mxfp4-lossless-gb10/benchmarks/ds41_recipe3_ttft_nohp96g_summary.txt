@@ -1,0 +1,14 @@
+[pure_mxfp4_t1 / ja_history] n=45 | dec=5.87 t/s | ttft=7.22s | exact_hit=0.0% io=0ms | ver=45 draft=0/0 fuse=0/0(saved=0) harq=0 | gt_eq=1(45)
+  TEXT: 関ヶ原の戦いは1600年（慶長5年）に発生し、徳川家康率いる東軍が石田三成率いる西軍に勝利しました。<|im_end|>
+[KISN_V6_EXACT_LRU] hit=76.17% (h=24162 m=7559 ev=1603 fb=495) | resident=95.99 GiB | tc_tiles=647208 scalar_u=53637120
+[pure_mxfp4_t1 / math_gsm8k] n=96 | dec=7.30 t/s | ttft=8.03s | exact_hit=0.0% io=0ms | ver=95 draft=0/0 fuse=0/0(saved=0) harq=0 | gt_eq=1(96)
+  TEXT: Let's calculate step by step.
+[KISN_V6_EXACT_LRU] hit=81.02% (h=48019 m=11247 ev=4046 fb=1740) | resident=95.99 GiB | tc_tiles=931392 scalar_u=108380160
+[pure_mxfp4_t1 / code_py] n=96 | dec=7.27 t/s | ttft=7.11s | exact_hit=0.0% io=0ms | ver=95 draft=0/0 fuse=0/0(saved=0) harq=0 | gt_eq=1(96)
+  TEXT: ```python
+[KISN_V6_EXACT_LRU] hit=83.23% (h=71518 m=14410 ev=6246 fb=2703) | resident=95.99 GiB | tc_tiles=1157040 scalar_u=163123200
+[pure_mxfp4_t1 / ja_med] n=96 | dec=7.72 t/s | ttft=5.23s | exact_hit=0.0% io=0ms | ver=95 draft=0/0 fuse=0/0(saved=0) harq=0 | gt_eq=1(96)
+  TEXT: 高血圧の初診患者で確認すべき問診項目として、以下の3つが重要です。
+=== [pure_mxfp4_t1 SUMMARY] mean_dec=7.04 t/s ===
+[mt_followup_short] pfx=120 new=45 n=24 | ttft=2.83s | dec=8.55 t/s | E2E=4.35 t/s (wall=5.52s) | pfx_init=9.32s
+  TEXT: 1603年に徳川家康が開いた幕府は江戸幕府です。<|im_end|>
