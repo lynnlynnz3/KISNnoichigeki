@@ -1,179 +1,122 @@
-# KISNnoichigeki 日本語ガイド
+# KISNnoichigeki V8 — 汎用 `'ASCH'` オートマトン・コンパイラ ＆ 100% ロスレス Pure MXFP4 `llama.cpp` エンジン
 
-[🇬🇧 English](README.md) · ⚡ **[NEW: V8 汎用 `'ASCH'` コンパイラ ＆ 100% ロスレス Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · **📄 [論文プレプリント PDF v3.3 (英語)](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)） · **📘 [なぜ動くか・ECC精度回復 図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **📊 [速度・精度の測定法と結果](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** · **[コード構造図解](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md) · 🎨 **[`kisn-visual-ep` (FP16 画像・動画エンジン)](kisn-visual-ep/README_JA.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA 行列オートマトン)](kisn-matrix-automaton/README_JA.md)**
+[🇬🇧 English](README.md) · 📦 **[V8 パッケージ詳細 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 📘 **[ASCH 仕様・解説書](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
 
-> **⚡ KISNnoichigeki V8.1 (`v8.1-roce-multimodel`, 2026-12-26)**: **汎用 `'ASCH'` v1.1 オートマトン・コンパイラ ＋ 100% 無改変 4-bit MXFP4 完全ロスレス (`KL = 0.000`) `llama.cpp` エンジン ＋ Zero-Sudo 100GbE/200GbE RoCEv2 (`80 GiB` Tier-2 RAM キャッシュ付き)** を公開。**DeepSeek-V4.1-Flash (552B)・LingSante-3.1-flash (560B)・NemoChonk-Flash (422B-A24B)・Kimi-3.1-Pro (2.78T)** に共通対応します。標準 Gen 4 DGX Spark 単機（`4.85 GiB/s`, `Swap = 0 B`）で **同一文脈 `19.30〜28.35 tok/s`・6ドメイン切替 `COLD 10.13 / WARM 10.18 tok/s`・公式 `knapcio/speedbench --mode quick` `8.41 tok/s`（ドロップ 0・SSD帯域正規化で専用C++比 `83.5%`）**、さらに **100GbE RoCEv2（GB10 ローカル SSD 使用 0 B）** にて DS41 **`9.61 COLD / 9.15 WARM / 18.9〜26.3 同文脈`**・LingSante-560B 純 AR **`2.75〜3.32 tok/s`**（68 MoE `L04..L71`）・NemoChonk-422B 実重み 36 層 MXFP4 **`67.1〜174.8 ms`**（`cos=1.000000000`, Tier-2 RAM ヒット `70%`）を実測。→ **[V8.1 パッケージ詳細・ポスター・生ログ](ds41-mxfp4-lossless-gb10/README_JA.md)**
-
-**KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1 台、または OCuLink 接続の中古 V100×6 ＋ RTX 3090×2 を組んだ約 5,000 ドル級の単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
-
-> **魔法ではない — 正確なバイト計算（なぜ 144 GiB VRAM で 2.78T が動くのか）**：
-> - **2.78T を 100 GiB の VRAM に丸ごと圧縮しているわけではありません。** ディスク（ローカル NVMe RAID）上では `Kimi-K3.1-Pro`（`2.78T`・`92` MoE 層 × `896` 体 = 計 `82,432` 体）は **2-bit SQ2/V8MB で `713.6 GiB`**（1 体 `8.865 MiB`）、さらに **公式 4-bit 原本（`Full-SQ4` HARQ 用）が `1.56 TB`** あります。
-> - **`144 GiB` VRAM**（`6× V100 16GB + 2× RTX 3090 24GB`）には **`41.7 GiB` の Dense/Attention Spine** と **使用頻度の高いホット体 `9,021〜9,843` 体（全 `82,432` 体の約 11〜12%）** を常駐させ、**Host DRAM Tier-2 キャッシュ（`52 GiB`）に `6,000` 体** を保持し、必要なコールド体と 4-bit HARQ 補正だけを NVMe RAID から選択的に読み込みます。
-> - `128〜144 GiB` に 100% 完全常駐（SSD 読込ゼロ）するのは `552B` **`DeepSeek-V4.1`**（`KTR3` `97.44 GiB`）および `560B` **`LingSante-3.1`**（`100.22 GiB`）です。
-> - **配布範囲と誠実な検証契約**：本リポジトリは **独自実装コード・パッチ・スクリプト・未編集の生ベンチマークログのみ** を収録し、モデル重みは一切再配布しません。`KTR4` は **適応的混合精度（Adaptive Mixed-Precision）推論** であり、全トークンのビット完全一致（Lossless）を数学的に保証するものではありません。
-
----
-
-<details>
-<summary><b>実機写真：約 5,000 ドル級の中古パーツ構成（OCuLink 接続 6× V100 16GB + 2× RTX 3090 24GB）</b></summary>
+> **100% 無改変公式 4-bit MXFP4 (`KL = 0.000`) · 汎用 `llama.cpp` ドロップイン CUDA エンジン · 汎用 `'ASCH'` v1.1 オートマトン・コンパイラ · Zero-Sudo 100GbE/200GbE RoCEv2 ＋ Tier-2 RAM キャッシュ · 全 4 モデル対応 (`DeepSeek-V4.1-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · `Swap = 0 B`**
 
 <p align="center">
-  <img src="docs/orchestra_oculink_4k_rig.jpg" alt="約5,000ドル級の実機写真：OCuLink 接続の 6x Tesla V100 16GB + 2x RTX 3090 24GB" width="600" />
+  <img src="ds41-mxfp4-lossless-gb10/docs/asch_v1_technical_poster.png" alt="KISNnoichigeki V8 ASCH v1.1 オートマトン・スケジューラ・コンパイラ 技術ポスター" width="960" />
 </p>
 
-</details>
+---
+
+## KISNnoichigeki V8 の特長
+
+128 GB の単独ワークステーション（**NVIDIA DGX Spark GB10**）で 400B〜600B 級の超巨大 Sparse MoE を動かす際、従来は「単一モデル専用の独自エンジンを書く」か「非可逆な低ビット圧縮で品質を削る」しかありませんでした。**KISNnoichigeki V8** は **公式 4-bit MXFP4 重みを 1 ビットも改変せず (`KL = 0.000`)**、汎用 **`llama.cpp` ドロップイン CUDA エンジン** のまま初回起動時にハードウェア最適スケジューラ（**`'ASCH'` v1.1**）を自動コンパイルします：
+
+1. **初回ロスレス自己プロファイラ ＋ `'ASCH'` v1.1 オートマトン・コンパイラ（`ds41-mxfp4-lossless-gb10/asch/automaton_scheduler_compiler.py`）**:
+   - 初回起動時（約 15 秒）に実機の LPDDR5X 帯域（`m = 1..4`）と NVMe/RoCE 帯域を自動計測し、全候補 CUDA カーネルを FP32 厳密参照と照合（**`max_abs_err = 1.49e-08`**）したうえで、`460〜908 B` の超軽量バイナリ・スケジューラ（`'ASCH'`）を自動生成します。
+   - **PCIe Gen 4 ×4 NVMe (`4.85 GiB/s`)・Gen 5 ×4 NVMe (`10.5 GiB/s`)・100G/200G RoCEv2 (`9〜20 GiB/s`)** へ自動スケールします。
+2. **Blackwell `sm_121a` Pure MXFP4 エンジン（`ds41-mxfp4-lossless-gb10/src/unit_gpu_v8_asch_mxfp4.cu`）**:
+   - 非 volatile Blackwell PTX `cvt.rn.f16x2.e2m1x2` 2-ニューロン融合 GEMV（**`152.1 GiB/s`** @ `m=1`, **`max_abs_err = 1.77e-08`**）＋ Dual-Stream `Fused (m=1..2) ∥ TC16 (m>=3)` 同時実行。
+   - **ゼロショット全トークン次層ルータ先読み (`'ZR72'`)**：複数トークン投票（`min_votes=2`）・ノンブロッキング回収 `try_reap`・**2-Hop `L → L+2` フォールバック**により先読み的中率 **`87.0%`** を達成。
+   - **ステップ差分 `reap_delta_ms` 閉ループ制御 ＋ S3-FIFO 頻度ゲート昇格保護 (`FREQ_GATE_ADMIT=1`)**。
+   - 連続層・オフセット層（`LingSante L04..L71`）・インターリーブ層（`NemoChonk 36/92層`）を自動認識（最大 `1024` エキスパート対応）。
+3. **Zero-Sudo 100GbE/200GbE RoCEv2 ＋ 80 GiB Tier-2 RAM キャッシュ（`kisn_v8_roce_pack_server.cpp` / `kisn_v8_roce_pack_client.hpp`）**:
+   - リモート SSD RAID0 の手前に **インプロセス CLOCK-LRU RAM キャッシュ**（Linux OS ページキャッシュの folio 競合・スラッシングを完全回避）を配置し、生 RDMA **`97.81 Gb/s`** / 4 スレッドコピー込み **`9.02 GiB/s`** を達成。**GB10 ローカル SSD 使用 0 B・`Swap = 0 B`** で 422B〜560B モデルを直接推論できます。
 
 ---
 
-## 1. ひと目でわかる実機ベンチマーク一覧（最新）
+## 1. 実機ベンチマーク — 標準 Gen 4 DGX Spark GB10 単機（`4.85 GiB/s` NVMe, `Swap = 0 B`）
 
-> **詳しい測定方法と全結果**：Decode/E2E 計測ルール・Gate-1 検証・4群アブレーション・1 トークン逐次 AR PPL・33 問監査の詳細は **[速度・精度の測定方法と実測結果まとめ](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** をご覧ください。
+すべて **100% 無改変公式 4-bit MXFP4 (`DeepSeek-V4.1-Flash-1214`, `KL = 0.000`)**・標準 1 TB GB10（`PCIe Gen 4 ×4`, 実測 `4.85 GiB/s` = `5.2 GB/s`）での実測値です。
 
-### 1-1. `DeepSeek-V4.1-Flash-1214`（552B, 40 MoE 層 × 384 体）
+### 1A. 単一ユーザー `B = 1`（`T = 0.0`, 同一文脈チャット vs 6 ドメイン強制切替）
 
-| マシン | モード・用途 | 実測デコード速度 (`tok/s`) | 精度・品質（実機検証） | 生ログ |
-|---|---|---:|---|---|
-| **単体 `1× DGX Spark`** (`128 GB` UMA, `Swap = 0 B`) | **`KTR4` Pure AR** *(通常チャット推奨・4-bit 動的修復 ON)* | **日本語 `16.4〜17.5`** / Rust `17.24` / 数学 `16.2〜18.7`<br/>*(※意図的エラー誘発5問込み8問平均 `15.64`)* | **`probes48` `47/48` (`97.9%`)**・**改悪 `0/38`**・KL **`17.3×` 改善**・WikiText-2 PPL **`4.49`** (`-27.1%`)・GSM8K `19/20` (数学 `20/20`)・LCB **`6/6`**・AIME24 **`4/5`**・既知誤答 **`5/5` 修復** | [`bench_ktr4_ar`](ds41-trellis-v2/benchmarks/bench_ktr4_lowbit_ar_nvme_v3_fullpre.json) · [`4arm`](ds41-trellis-v2/benchmarks/ktr4_4arm_ablation_summary.json) · [`std_eval`](ds41-trellis-v2/benchmarks/ktr4_v31_std_eval_results.json) |
-| **単体 `1× DGX Spark`** (`128 GB` UMA, `Swap = 0 B`) | **`KTR4` All-in-One** *(DSpark Q8_0 + BF16 Vision 同居)* | **Vision JSON `35.93`** / 数列 **`29.10`** / 長文 **`25.76`** / Code `16.50`<br/>*(※Vision+DSpark同居時の日本語自由文のみ `11.5〜14.0`)* | 再検証率 `5.6%` (`173.4 ms`)、Vision OCR / JSON 正答 | [`bench8_ktr4`](ds41-trellis-v2/benchmarks/bench8_ktr4_dspark_vision_v31_nvme_gb10.json) |
-| **単体 `1× DGX Spark`** (`128 GB` UMA, `Swap = 0 B`) | **`KTR3` Pure AR** *(100% Zero-SSD ベースライン)* | **日本語 `19.7〜20.3`** *(全体平均 **`19.95`**)* | `probes48` `38/48` (`79.2%`)・Top-5 `47/48`・PPL `6.16`（4-bit 修復なし） | [`bench6_ktr3`](ds41-trellis-v2/benchmarks/bench6_ktr3_mit_97g_zerossd_gb10.json) |
-| **約5,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **`KTR4` Pure AR** *(8-GPU EP, `24 GiB` Exact-4bit Host DRAM)* | **日本語 `30.28`** / Rust **`30.21`** / 数学 `28.3〜29.0`<br/>*(8問平均 **`27.56`**)* | **`probes48` `48/48` (`100.0%` Top-1完全一致！)**・Mean KL **`0.0200`**（中央値 `0.0007`）・検証率 `5.7%`（`57.2 ms`） | [`bench_ktr4_orch_ar`](ds41-trellis-v2/benchmarks/bench_ds41_ktr4_ar_orch_8gpu.json) · [`probes48`](ds41-trellis-v2/benchmarks/probes48_orch_ktr4_ar.json) |
-| **約5,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **`KTR4` All-in-One** *(8-GPU EP + `DSpark` + `BF16 Vision`)* | **Vision JSON `66.96`** / 数学 **`36.54`** / 数列 **`35.06`** / Code **`29.62`** / Vision OCR **`28.38`** / 会話 `20.0〜21.2` *(8問平均 **`32.29`**)* | 検証率 `4.3%`（`74.6 ms`）・Vision JSON DSpark採択 `100%`・OCR/JSON完全正答 | [`bench8_ktr4_orch`](ds41-trellis-v2/benchmarks/bench8_ds41_ktr4_dspark_vision_orch_8gpu.json) |
-| **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`KTR3` All-in-One** *(100% Zero-SSD EP + DSpark + Vision)* | **Vision JSON `67.44`** / 数列 **`56.11`** / Code **`52.60`** / **日英会話 `29.7〜30.4`** | Prefill `197〜218 tok/s`・MoE SSD 読込 **`0.000 GB`** | [`bench8_orch`](ds41-trellis-v2/benchmarks/bench8_ktr3_dspark_vision_grouped_orch_8gpu.json) |
+| エンジン版 | 6 ドメイン切替 **COLD** | 6 ドメイン切替 **WARM** (E2E) | 同一文脈 **日本語** | 同一文脈 **英語数学** | Swap | 生ログ JSON |
+|---|---:|---:|---:|---:|---:|---|
+| `v7.0c` (`'ASCH'` + FP32 `__shfl_sync`) | `9.46 tok/s` | `9.76 tok/s` (`8.43`) | — | **`28.35 tok/s`** (`n_max=5`) | `0 B` | [`v70c`](ds41-mxfp4-lossless-gb10/benchmarks/ds41_gb10_mxfp4_v70c_asch.json) |
+| `v7.2b` (Dual-Stream + `'ZR72'` 精度 `87.0%`) | `9.68 tok/s` | `9.93 tok/s` (`8.53`) | `19.09 tok/s` | `25.80 tok/s` | `0 B` | [`v72b`](ds41-mxfp4-lossless-gb10/benchmarks/ds41_gb10_mxfp4_v72b.json) |
+| **★ V8 (`v7.3`: 差分 `reap` + S3-FIFO + 2-Hop `'ZR72'`)** | **`10.13 tok/s`** | **`10.18 tok/s`** (**`8.75`**) | **`19.30 tok/s`** *(E2E `18.62`)* | **`25.75 tok/s`** *(E2E `23.42`)* | **`0 B`** | [`v73_break10`](ds41-mxfp4-lossless-gb10/benchmarks/ds41_gb10_mxfp4_v73_break10.json) |
 
-> **※なぜ `1× DGX Spark` の All-in-One だけ日本語が `11.5〜14.0 tok/s` なのか？**  
-> `128 GB` UMA に `DSpark Q8_0 (7.43 GiB)`＋`BF16 Vision (0.91 GiB)` を同時常駐させると、MoE 常駐枠が `97.44 → 88.5 GiB` に削られて日本語で `~9 GiB` のコールド層が NVMe に逃げるためです。**通常チャット用の Pure AR 構成（`100% Zero-SSD`）なら単体 Spark でも日本語 `16.4〜17.5 tok/s` (`KTR4`) / `19.95 tok/s` (`KTR3`)** が出ます。`144 GiB` VRAM の単独 PC では全部入りでも日本語 `29.7〜30.4 tok/s` を維持します。
+### 1B. 公式 [`knapcio/speedbench`](https://github.com/knapcio/speedbench) `--mode quick`（6 カテゴリ交互 30 問 × 160 tok, エラー 0, `Swap = 0 B`）
 
-### 1-2. `Kimi-K3.1-Pro`（2.78T, 93 層・92 MoE 層 × 896 体）
+| カテゴリ (`n`問) | **KISN V8 (`llama.cpp` + ASCH) — 標準 Gen 4 NVMe (`5.2 GB/s`)** | 参考: `ds41-fast` TP=1 (専用C++) — Gen 5 NVMe (`10.0 GB/s`) | SSD 帯域正規化効率 |
+|---|---:|---:|---:|
+| **ALL（幾何平均, `n=30`）** | **`8.41 tok/s`** `[8.1, 8.8]` *(中央値 TTFT `156.8 ms`)* | `19.4 tok/s` | **KISN V8 `1.62`** vs `1.94` (**`83.5%`**) |
+| Structured / Multilingual / Code | **`9.4` / `8.8` / `8.3 tok/s`** | `21.4` / `18.5` / `19.8 tok/s` | [`speedbench_v73_quick_gb10_gen4.json`](ds41-mxfp4-lossless-gb10/benchmarks/speedbench_v73_quick_gb10_gen4.json) |
+| Agentic / LongCtx / Prose | **`8.2` / `8.1` / `8.1 tok/s`** | `19.5` / `18.5` / `19.2 tok/s` | エラー 0・`Swap = 0 B` |
 
-> **約 5,000 ドル級 PC（`6× V100 16GB [OCuLink] + 2× RTX 3090`, `144 GiB` VRAM）の要点**：**`ECC-KTR4` ON（精度優先）で `~5+ tok/s`**（日本語対話 `5.09〜5.18 tok/s` / GSM8K・コード `6.3〜16.2 tok/s`・非コード 15Q `90.9〜100%`）、**`ECC-KTR4` なし（`SPINE-TP4` 高速モード）で `10〜11.2 tok/s`**。
-
-| マシン | モード・用途 | `ECC-KTR4` | 実測デコード速度 (`tok/s`) | 精度・品質（正直な実測） | 生ログ |
-|---|---|---|---:|---|---|
-| **約5,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **軽量 `KTR4` + Auto-AR** *(精度優先・推奨、`Full k=16`, `PREFILL_MAX_COLD=4`)* | **ON** | **日本語対話 `5.09〜5.18`** *(E2E `19.5〜20.7s`)* / **GSM8K・コード `6.3〜16.2`** | 非コード 15Q **`10/11 (90.9%)`**・GSM8K `7/10`・監査 `3/4`・Python 実行 `2/9` | [`eval15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval15q_v2.json) · [`eval18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_ktr4_prefill4_eval18q.json) |
-| **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`V8MB` + `Fast-GEMV` + Top-4 選択的 Full-SQ4 `KTR4`** (`KEEP_PAGECACHE=1`) | **ON (Full-SQ4)** | **日本語対話 `3.37〜4.21`** / `B1・B2` `5.0` E2E<br/>*(検証 `6,119 → 2,008 ms`, `3.05×` 高速化)* | **公式 15Q `12/15`（非コード全 `11/11` [100%] PASS！）**・タイムアウト `0`・DRAM 命中 `76.2%` *(※`CODE_MAX_COLD=0` 時は Python `1/9` の課題あり)* | [`fix4_15q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval15q_v2.json) · [`fix4_18q`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_eval18q.json) · [`fix4_4t`](kimi-k31-pro-gb10/results/orchestra_8gpu_kimi_v8mb_fastgemv_fix4_4t.json) |
-| **約5,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **公開フルスタック `SPINE-TP4` × 4-GPU EP** (`run_kimi_ktr4_spine_tp4_full_stack.sh`, 有界先読み `2T/32`) | **ON / OFF** *(3条件・冷起動 E2E)* | **軽量 `2.81` / Full-SQ4 `2.08` / Direct-AR OFF `4.95` tok/s** *(各問平均 E2E；総計 `2.26 / 1.89 / 4.69`)* | `41/76` (`54.0%`)・`47/88` (`53.4%`) Top-1反転修復・`code_cuda 1.85`（無制限4T `0.44` から `4.20×` 改善）・`math_euler 7.54` (OFF) | [`spine_tp4_3arm`](kimi-k31-pro-gb10/results/bench_kimi_public_spine_tp4_full_stack.json) |
-| **約5,000ドル級 単独 PC `6× V100 16GB (OCuLink) + 2× RTX 3090`** (`144 GiB` VRAM) | **`SPINE-TP4` × `8-GPU EP` 高速 Direct-AR** (`Full k=16`, `V8MB`, `Fast-GEMV T=1`, 厳密 `FP32` AR) | **OFF** *(高速モード)* | **`10.0〜11.2`** *(93層 `88.6〜90.7 ms`, 実測日本語 `11.22`, HTTP `9.52〜10.44`)*<br/>*(参考 `k=8`: **`13.1`** [`76.1 ms`])* | 自然な日本語・英語ライブ対話（`9,843` VRAM スロット・`6,624` `V8MB`・厳密 `FP32` AllReduce；上の実機ムービー） | [`測定法と結果`](docs/BENCHMARKS_AND_METHODOLOGY_JA.md) |
-| **単独 PC `6× V100 16GB + 2× RTX 3090`** (`144 GiB` VRAM) | **`pipeline_3gpu` 高速チャット Direct-AR** (`Full k=16`, `V8MB` 4-bit Top-1,024, `Fast-GEMV`) | **OFF** *(高速モード)* | **`8.15〜8.85`** *(E2E `5.96〜7.02`)*<br/>*(参考 `k=8`: `9.73`)* | 日本語解説・通常会話クリーン（追加 VRAM `0 B` で `6,624` 体を `V8MB` 常駐） | [詳細ページ参照](kimi-k31-pro-gb10/README_JA.md) |
-
-#### Prefill-HARQ & `SPINE-TP4` Rev 2（Kimi 2.78T 冷起動 5 群 TTFT 実機比較・`ECC-KTR4` ON・`T=0`・6 問）
-
-*※ベースラインの VRAM 満杯 LRU 異常スパイク（`code_cuda 39.4s`・`ja_keigo 83.8s`）で平均を水増ししないよう、**通常 4 問平均・全 6 問中央値・最大テール TTFT** を正直に分離記載しています（[生ログ JSON](kimi-k31-pro-gb10/results/bench_kimi_prefill_harq_5arm_orch.json)）。なお英語版 1.0 倍速ライブ録画も **Prefill-HARQ + `SPINE-TP4` Rev 2** 適用版（Kimi TTFT **`6.79s / 8.47s`**、旧 `10.49s / 23.64s` からマルチターン **`2.79×` 短縮**）へ更新済み（[`demo_food_debate_en.mp4`](docs/demo_food_debate_en.mp4)）。*
-
-| 構成（冷起動・`DRAM=6000` [`52 GiB`]） | VRAM `sq2_cap` | 通常 4 問平均 TTFT | 全 6 問中央値 TTFT | 最大テール TTFT | 正直な 6 問出力監査 |
-|---|---:|---:|---:|---:|---|
-| `0. Baseline` (`PREFILL_MAX_COLD=4`) | `7,608` | `12.60 s` | `16.20 s` | `83.85 s` | `5/6` 非空（`code_cuda` 0t・VRAM 満杯 LRU スラッシュ） |
-| **`1. Method A（online・1-Pass＋同一層 Hot∥Cold 重畳）`** | `7,608` | **`9.12 s`** (`1.38×`) | **`8.45 s`** (`1.92×`) | **`12.84 s`** (`6.5×`) | **`6/6` 全問クリーン**・全 6 問 **`100%` LRU ヒット** |
-| **`2. Method B（spec・2-Pass 4並列 RAID バースト）`** | `7,608` | **`6.81 s`** (`1.85×`) | **`6.18 s`** (`2.62×`) | **`10.38 s`** (`8.1×`) | `5/6`（RAID バースト `1.26〜1.47s`・`ja_chat` エコー） |
-| `3. Hybrid`（`spec`＋`online`・4-GPU MoE） | `7,608` | `12.25 s` | `10.93 s` | `18.87 s` | `5/6`（Pass-1＋バースト＋Method A Pass-2） |
-| **`4. SPINE-TP4 Rev 2（8-GPU 共有 MoE ＋ Fused AR）`** | **`9,021`** (`+18.6%`) | `12.16 s` | `11.06 s` | `18.11 s` | **`6/6` 最高品質**（157t CoT 漏れ 0・Decode `+29%`・AR 0 bit 差） |
-
-#### マルチワード Attention 刷新（`KIMI_V7_ATTN_FAST=1`, v3.3）と運用ガードレール
-- **厳密 Split-KV マルチワード FlashDecoding DSA ＋ Split-V KDA（追加 VRAM `0 B`・[`kimi_v7_v100_spine_tp8.cu`](kimi-k31-pro-gb10/src/kimi_v7_v100_spine_tp8.cu)）**：`4× V100`（`ctx=3072, T=1`）で DSA が **`3.227 → 0.643 ms/層`（`5.02×`）**、93 層 Attention 合計が **`99.7 → 37.6 ms`（`2.65×`）** に短縮。`T=8`（マルチワード/ツリー検証）でも DSA **`3.708 → 1.444 ms`（`2.57×`）**・93 層 Attention **`146.8 → 92.7 ms`（`1.58×`）**。実重み 4 層 Gate-1（[`test_kimi_v7_attn_fast_gate1.py`](kimi-k31-pro-gb10/src/test_kimi_v7_attn_fast_gate1.py)）で `T=1` **`cos = 1.0000000`**（`max_diff = 1.43e-6`）、`T=8 / T=32 / Tree(n=8)` **`0.9999999`** を確認。
-- **93 層実機検証**：`~3,800` トークン長文の **Needle-in-a-Haystack で 100% 厳密抽出**（`ECC-KTR4` ON）、構造化 JSON でのマルチワード **`DSpark`（`tree_budget=12, pool_cap=24`）は `tau = 7.44` tok/round（デコード `17.6 tok/s` / E2E `13.20 tok/s`）** を達成。オプトインの 64 次元 **Crossword 多次元 DSA（`KIMI_V7_DSA_CROSSWORD=1`）** も実重みで KV ドリフト 0 のまま **`cos = 0.9985〜0.9991`** を実証。
-- **事実精度ガードレール（`--ktr4-verify-max-cold 2`）**：`verify_max_cold=0` では歴史固有名詞・年号の HARQ 修復が `0/48 (0%)` に落ち込む一方、`--ktr4-verify-max-cold 2`＋`--prose-spec-branch-pool-cap 0` を設定することで Open WebUI 実運用でも **`12/19 (63.2%)`** の Top-1 事実修復（`TTFT 3.43s`・`3.92 tok/s`）を回復することを確認。
+- **並列マルチシーケンス**: `B = 16`: **`19.13 tok/s`**（E2E `9.13`） · `B = 32`: **`26.44〜29.37 tok/s`**（E2E **`16.38`** @ 128t）— [`par16_32`](ds41-mxfp4-lossless-gb10/benchmarks/ds41_gb10_mxfp4_par16_32.json), [`b32_e2e`](ds41-mxfp4-lossless-gb10/benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json)。
 
 ---
 
-## 2. 3 ステップでわかる仕組み：`KTR4`（ECC-KTR4）
+## 2. 実機ベンチマーク — 100GbE RoCEv2 ＋ 80 GiB Tier-2 RAM キャッシュ マルチモデル（GB10 ローカル SSD 使用 0 B, `Swap = 0 B`）
 
-従来の超低ビット量子化（1.5〜2.2 bit）は高速ですが、**数式・コードの閉じ括弧・固有名詞・歴史年号など、ごく一部の難しいトークンで 1 位候補が誤反転する**弱点がありました。`KTR4` は無線通信の誤り訂正 **Type-II HARQ** を MoE 推論へ組み込み、**「普段は超低ビット常駐で爆速、怪しい数%だけ 4-bit で外科的再検証」** を行います。
+リモート SSD RAID0（`2× Lexar NQ790 4TB`）の手前に **80 GiB インプロセス Tier-2 RAM CLOCK-LRU キャッシュ**（`kisn_v8_roce_pack_server` v8.2）を挟み、100% 無改変公式 MXFP4 重みを 100GbE RoCEv2 で GB10 へ直接ストリーミングした実測値です：
 
-![KISNnoichigeki KTR4 推論アーキテクチャ全体図](docs/kisnnoichigeki_ktr4_overview_ja.jpg)
-
-1. **普段の 92〜95% は超低ビット常駐で追加 I/O ゼロ**
-   - DS41 は `KTR3` (`97.44 GiB` UMA / `106.97 GiB` EP) で全 384 体を常駐、Kimi は `V8MB`（同一 `8.86 MiB` 枠に重要上位 1,024 ニューロンを 4-bit 混載）で主要 6,624 体を VRAM 常駐させます。
-2. **`< 10 µs` の C++ 直積オートマトンが「危ない瞬間」だけを検出**
-   - 1 位と 2 位のロジット差（マージン `z1 - z2`）、ルータ重み付き低ビット被曝度、2-gram 反転記憶表、構文状態（`CODE_SYNTAX` / 数字保護 `FACT_LOCK` / UTF-8 / 反復抑止）を同時監視します。
-3. **静的切り捨てではなく「動的補償」で難所の `5〜10%` だけ 4-bit 回復**
-   - 重みや専門エキスパートを静的に切り捨てて知識を永久喪失するのではなく、4-bit 原本を Host DRAM / NVMe に無傷で保持。通常文章の `90〜95%` は VRAM 常駐で高速に流し、年号・単位・固有名詞・コード括弧など危ない瞬間だけ外科的に 4-bit 補償（DS41 は公式 4-bit MXFP4、Kimi は Full-SQ4＋専門コールド補償）することで、速度と精度を両立します。
-
-![ECC-KTR4 の仕組み：通信理論 Type-II HARQ による MoE 動的誤り訂正](docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
-
-![KISNnoichigeki C++ 直積オートマトン内部構造図](docs/kisnnoichigeki_product_automaton_ja.jpg)
-
-> **より詳しい技術図解**：なぜ 1.56 TB の 2.78T モデルが 144 GiB に収まり高速に動くのか（ニューロン関数・直積オートマトン・異種並列）と ECC-KTR4 の精度回復メカニズムは **[`docs/HOW_IT_FITS_AND_RUNS_JA.md`](docs/HOW_IT_FITS_AND_RUNS_JA.md)** を、ソースファイル別の構造・Gate-1 検証手順は **[`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md)** をご覧ください。
+| 対象モデル | 測定スコープ | リモートパック | 100GbE RoCEv2 + 80G Tier-2 RAM 実測 | 実効 RoCE 帯域 | 品質・パリティ検証 | 生ログ JSON |
+|---|---|---:|---|---:|---|---|
+| **DeepSeek-V4.1-Flash (552B)** *(40 MoE `L00..L39`, DSpark)* | **フル E2E `llama-server`** (`T = 0`) | `271 GiB` (`18 MiB/exp`) | **COLD `9.61` / WARM `9.15`** (E2E `7.98`) / **同文脈 `18.91〜26.30 tok/s`** | **`6.32 GiB/s`** | 100% 無劣化 MXFP4・全回答正常 | [`ds41_roce`](ds41-mxfp4-lossless-gb10/benchmarks/ds41_gb10_mxfp4_v8_roce_ramcache.json) |
+| **LingSante-3.1-flash (560B)** *(68 MoE `L04..L71`, 純 AR)* | **フル E2E `llama-server`** (`T = 0`, ドラフタ無し) | `341 GiB` (`10 MiB/exp`) | **COLD `2.75`**（最高 `3.32`） / **WARM `2.69`** (E2E `2.54`) / **同文脈 `3.11 tok/s`** | **`4.1〜5.00 GiB/s`** | 100% 無劣化 MXFP4・`'ZR72'` 先読み **`15,015`** 回・日本語医療/数学/コード `11/11` 正常 | [`lingsante_roce`](ds41-mxfp4-lossless-gb10/benchmarks/lingsante_gb10_mxfp4_v8_roce.json) |
+| **NemoChonk-Flash (422B-A24B)** *(36 インターリーブ MoE / 92層, top-10)* | **実重み 36 層 MoE コンポーネント実測** *(Spine `+45 ms` 推定は別枠表示)* | `200.8 GiB` (`11.16 MiB/exp`) | **36 層 MoE 実測**: `T=1` 95%ヒット **`67.1 ms`** *(フル推定 `8.92 tok/s`)* / `T=1` WARM 切替 **`194.5 ms`**（COLD `363 ms` 比 **`1.87×`**, Tier-2 RAM ヒット **`70%`**） / `T=4` 内蔵 MTP 95%ヒット **`174.8 ms`** *(推定 `14.56 tok/s`)* / `T=4` WARM **`394.0 ms`** *(推定 `7.29 tok/s`)* | **`4.38〜6.52 GiB/s`** | **Gate-1 `max_abs_err = 8.382e-09`, `cos = 1.000000000`（100% 無劣化）**（実 `L05.E00` `squared_relu`） | [`nemochonk_roce`](ds41-mxfp4-lossless-gb10/benchmarks/nemochonk_gb10_mxfp4_v8_roce.json) |
 
 ---
 
-## 3. なぜ「Exact Prefill × Decode 検証」の両方が必要か（DS41 4 群実機実証）
+## 3. 全 4 モデル `'ASCH'` v1.1 コンパイル一覧 ＆ アーキテクチャ図
 
-![KTR4 実機実証：4群アブレーションと Spine T=1 Fast-GEMV 最適化](docs/kisnnoichigeki_ablation_and_fastgemv_ja.jpg)
+<p align="center">
+  <img src="ds41-mxfp4-lossless-gb10/docs/gb10_mxfp4_v70c_block_diagram.png" alt="KISN V8 ブロック図" width="880" /><br/>
+  <img src="ds41-mxfp4-lossless-gb10/docs/gb10_mxfp4_improved_timing_chart.png" alt="KISN V8 帯域占有タイミングチャート" width="880" />
+</p>
 
-`1× DGX Spark` (`Swap = 0 B`, `T = 0`) でプロンプト処理（Exact Prefill）と生成時再検証（Decode HARQ）を切り分けた 2×2 統制実験の結果です：
+| 対象モデル | MoE 構成 | GB10 Gen 4 (`4.85 GiB/s`) | GB10 Gen 5 (`10.5 GiB/s`) | 200G RoCE (`20 GiB/s`) | `'ASCH'` バイナリ | 起動スクリプト |
+|---|---|---|---|---|---|---|
+| **DeepSeek-V4.1-Flash (552B)** | 40 MoE (`L00..L39`), 384体, top-8 | `wrap_k=4, zr_k=1, mb=4` | `wrap_k=8, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `492 B` | [`run_v8_asch_mxfp4.sh`](ds41-mxfp4-lossless-gb10/scripts/run_v8_asch_mxfp4.sh) |
+| **LingSante-3.1-flash (560B)** | 68 MoE (`L04..L71`), 512体, top-8 | `wrap_k=4, zr_k=1, lv69=1` | `wrap_k=10, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `716 B` | [`run_v8_lingsante.sh`](ds41-mxfp4-lossless-gb10/scripts/run_v8_lingsante.sh) |
+| **NemoChonk-Flash (422B-A24B)** | 36 インターリーブ MoE / 92層, 512体, top-10 | `wrap_k=4, zr_k=1, mb=4` | `wrap_k=10, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `460 B` | [`run_v8_nemochonk.sh`](ds41-mxfp4-lossless-gb10/scripts/run_v8_nemochonk.sh) |
+| **Kimi-3.1-Pro (2.78T)** | 92 MoE (`L01..L92`), 896体, top-8 | *(Orchestra 136G RAID0: `wrap_k=8, zr_k=3, mb=8, lv69=1`)* | — | — | `908 B` | [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README_JA.md) |
 
-| 実験群 | Exact Prefill | Decode 選択検証 | `probes48` Top-1 | Mean KL (`nats`) | 改悪率 | デコード速度 | 既知 5 問修復 |
-|---|---|---|---:|---:|---:|---:|---:|
-| Arm A (`KTR3` 単体) | OFF | OFF | `38/48` (`79.2%`) | `0.3087` | `0/38` | `19.67 tok/s` | `3/5` |
-| Arm B (Prefill のみ) | **ON** | OFF | `45/48` (`93.8%`) | `0.0272` (`11.3×` 改善) | `1/38` | **`19.06 tok/s`** | `4/5` |
-| Arm C (Decode のみ) | OFF | **ON** | `39/48` (`81.2%`) | `0.2841` | `0/38` | `14.60 tok/s` | `2/5` |
-| **Arm D (フル `KTR4`)** | **ON** | **ON** | **`47/48` (`97.9%`)** | **`0.0178` (`17.3×` 改善)** | **`0/38` (`0.0%`)** | `15.22 tok/s` | **`5/5`** |
+### クイックスタート
 
----
-
-## 4. 対応する 4 つのハードウェア構成 ＋ 10GbE 構想
-
-![3階層メモリ配置と10GbE疎結合クラスタ図解](docs/kisnnoichigeki_memory_and_cluster_ja.jpg)
-
-| # | ハードウェア構成 | 対象モデル | 導入・起動スクリプト | 状態 |
-|---|---|---|---|---|
-| **1** | **単独 `1× DGX Spark`** (`128 GB` UMA, 内蔵 NVMe) | `DeepSeek-V4.1` (552B) | [`install_ktr4_dgx_spark.sh`](ds41-trellis-v2/install_ktr4_dgx_spark.sh) · [`run_server_dgx_spark.sh`](ds41-trellis-v2/scripts/run_server_dgx_spark.sh) | **実機検証済み** |
-| **2** | **`2× 4TB DGX Spark`** (`256 GB` UMA, 200GbE) | `Kimi-K3.1-Pro` (2.78T) | [`install_kimi_ktr4_dgx_spark.sh`](kimi-k31-pro-gb10/install_kimi_ktr4_dgx_spark.sh) · [`run_kimi_ktr4_dual_dgx_spark.sh`](kimi-k31-pro-gb10/run_kimi_ktr4_dual_dgx_spark.sh) | ターンキー構築済 *(2台未実測)* |
-| **3** | **`V100×N + RTX 3090×N` 単独 PC** (`sm_70;sm_86`) | `DeepSeek-V4.1` (552B) | [`install_ktr4_v100_32g_3090.sh`](ds41-trellis-v2/install_ktr4_v100_32g_3090.sh) · [`run_server_ktr4_4xv100_32g_2x3090.sh`](ds41-trellis-v2/scripts/run_server_ktr4_4xv100_32g_2x3090.sh) | **実機検証済み** |
-| **4** | **`V100×N + RTX 3090×N` 単独 PC** (`sm_70;sm_86`, NVMe RAID) | `Kimi-K3.1-Pro` (2.78T) | [`install_kimi_ktr4_4xv100_32g_2x3090.sh`](kimi-k31-pro-gb10/install_kimi_ktr4_4xv100_32g_2x3090.sh) · [`run_kimi_ktr4_6xv100_16g_2x3090.sh`](kimi-k31-pro-gb10/run_kimi_ktr4_6xv100_16g_2x3090.sh) | **実機検証済み** |
-
-> **将来構想（※設計図・実機未検証）：10GbE 疎結合クラスタ**  
-> 余剰 PC 群（例：`8 GB GPU + 32 GB RAM × 32 台`）を普通の 10GbE LAN で結び、重み (`9〜18 MiB`) の代わりに FP16 活性ベクトル (`10〜14 KiB` = 約 1/1,000) だけを往復させる Near-Memory MoE RPC 設計図（詳細は [`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md) 第 6 節）。
-
----
-
-## 5. かんたん導入・起動コマンド
-
-### `DeepSeek-V4.1-Flash` (552B) — `1× DGX Spark`
 ```bash
-git clone https://github.com/lynnlynnz3/KISNnoichigeki.git
-cd KISNnoichigeki/ds41-trellis-v2
-./install_ktr4_dgx_spark.sh --llama-src /path/to/llama-src
-LLAMA_KTR4_ECC=1 ./scripts/run_server_dgx_spark.sh
+# 1. 実機プロファイルとモデル構成から 'ASCH' バイナリをコンパイル:
+python3 ds41-mxfp4-lossless-gb10/asch/automaton_scheduler_compiler.py \
+  --hw-profile ds41-mxfp4-lossless-gb10/asch/compiled_examples/hw_profile_gb10_gen5.json \
+  --model-profile ds41-mxfp4-lossless-gb10/asch/compiled_examples/ds41_per_layer_allocation.json \
+  --cache-gib 94.5 --out-dir /tmp/asch_v8_compiled
+
+# 2. ローカル NVMe で DS41-552B を起動（LLAMA_UNIT_GPU_ROCE_HOST=<ip> 指定でローカル SSD 0 B の RoCEv2 動作）:
+MODEL_GGUF=/path/to/DeepSeek-V4.1-Flash-1214-MXFP4-experts-r844-00001-of-00044.gguf \
+EXACT_PACK=/path/to/ds41_1214_exact_pack \
+H64_STUB=/path/to/ds41_1214_meta_h64_stub \
+DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
+  ./ds41-mxfp4-lossless-gb10/scripts/run_v8_asch_mxfp4.sh
+
+# 3. （任意）80 GiB Tier-2 RAM キャッシュ付き Zero-Sudo 100GbE/200GbE RoCEv2 サーバ:
+g++ -O3 -std=c++17 ds41-mxfp4-lossless-gb10/src/kisn_v8_roce_pack_server.cpp -libverbs -lpthread -o kisn_v8_roce_pack_server
+./kisn_v8_roce_pack_server --pack-dir /mnt/nvme0/ds41_1214_exact_pack --host 192.168.100.11 --port 19420 --dram-cache-gib 80
 ```
 
-### `Kimi-K3.1-Pro` (2.78T) — `V100×N + RTX 3090×N` 単独 PC
-```bash
-cd KISNnoichigeki/kimi-k31-pro-gb10
-./install_kimi_ktr4_4xv100_32g_2x3090.sh
-# ※CUDA_VISIBLE_DEVICES の先頭 2 枚に 24GB RTX 3090 を指定
-CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 ./run_kimi_ktr4_6xv100_16g_2x3090.sh
-```
+---
 
-*(他構成や `Kimi 2.78T ↔ DeepSeek 552B` 2ノード母娘対話デモ [`scripts/kimi_ds41_oyako_chat.py`](scripts/kimi_ds41_oyako_chat.py) の手順は各フォルダ README を参照してください。)*
+## 4. 旧世代アーカイブ（V8 以前 ＆ 各サブモジュール）
+
+V8 以前のトップページ（`ECC-KTR4` 適応混合精度・中古 `6× V100 + 2× RTX 3090` PC での Kimi 2.78T・画像動画/FPGA モジュール等）は下層ページへ移動しました：
+
+- **V8 以前の旧トップページ（アーカイブ）**: [`docs/LEGACY_V1_V7_README_JA.md`](docs/LEGACY_V1_V7_README_JA.md) · [`docs/LEGACY_V1_V7_README_EN.md`](docs/LEGACY_V1_V7_README_EN.md)
+- **各サブモジュール**: [`ds41-mxfp4-lossless-gb10/`](ds41-mxfp4-lossless-gb10/README_JA.md)（V8 本体） · [`ds41-trellis-v2/`](ds41-trellis-v2/README_JA.md)（`ECC-KTR4`） · [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README_JA.md)（Kimi 2.78T） · [`kisn-visual-ep/`](kisn-visual-ep/README_JA.md) · [`kisn-matrix-automaton/`](kisn-matrix-automaton/README_JA.md) · [測定法・解説](docs/BENCHMARKS_AND_METHODOLOGY_JA.md) · [論文 PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)
 
 ---
 
-## 6. ドキュメント案内・リポジトリ構成
+## 5. クリーンルーム監査・謝辞・ライセンス
 
-| 読みたい内容 | リンク |
-|---|---|
-| **なぜこの容量で動くか（ニューロン関数・オートマトン・並列）＋ ECC 精度回復 完全図解** | **[`docs/HOW_IT_FITS_AND_RUNS_JA.md`](docs/HOW_IT_FITS_AND_RUNS_JA.md)** |
-| **速度・精度の測定方法と全実測結果・オフライン再検証手順** | **[`docs/BENCHMARKS_AND_METHODOLOGY_JA.md`](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** |
-| **ソースコードの読み方・CUDA 詳細・Gate-1 検証** | [`docs/KTR4_ARCHITECTURE_JA.md`](docs/KTR4_ARCHITECTURE_JA.md) |
-| **V100×6 + 3090×2 単独 PC で Kimi 2.78T を動かす手順書** | [`docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md`](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) |
-| **Kimi 2.78T 圧縮アーキテクチャ PowerPoint（12 枚）** | [`docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx`](docs/Kimi_K31_Pro_2.78T_Compression_Architecture_JA.pptx) |
-| **DeepSeek-V4.1 (552B) 詳細・生ログ・エンコーダ（日本語）** | [`ds41-trellis-v2/README_JA.md`](ds41-trellis-v2/README_JA.md) |
-| **Kimi-K3.1-Pro (2.78T) 詳細・33 問監査・生ログ（日本語）** | [`kimi-k31-pro-gb10/README_JA.md`](kimi-k31-pro-gb10/README_JA.md) |
-| **V6 シリーズ（Lossless 投機・Apple Silicon Mac・医療 560B）** | [`docs/V6_SERIES.md`](docs/V6_SERIES.md) · [`docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md`](docs/LINGSANTE_BEGINNER_INSTALL_GUIDE.md) |
+V8 の全ソースコード（`unit_gpu_v8_asch_mxfp4.cu`, `automaton_scheduler_compiler.py`, `kisn_v8_roce_pack_server.cpp`, `kisn_v8_roce_pack_client.hpp`, `bench_nemochonk_v8_roce_gb10.cu`）は **100% クリーンルーム独自実装（MIT ライセンス・外部エンジンからのコード流用ゼロ）** です（`knapcio/ds41-fast` 全 809 ファイルとの自動照合で共通関数名 0 件・独自ロジック一致 0 件）。モデル重みの再配布は一切行いません。
 
----
+着想元となった公開プロジェクト・先行研究に深く感謝いたします：
+- **[`llama.cpp` / `ggml`](https://github.com/ggml-org/llama.cpp)** — 基盤推論エンジン、GGUF、CUDA バックエンド、OpenAI 互換サーバ。
+- **[DeepSeek AI (`DeepSeek-V4.1-Flash-1214` / `DSpark`)](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)**・**Mistral AI (`NemoChonk-Flash-422B-A24B`)**・**LingSante-3.1-flash** — 公式 4-bit MXFP4 重みおよびモデルアーキテクチャ。
+- **[`knapcio/ds41-fast`](https://github.com/knapcio/ds41-fast) (MIT)**・**[`knapcio/speedbench`](https://github.com/knapcio/speedbench)** — 以下の 3 点の着想元（いずれもゼロから独自実装）：層別不均等ホット枠配分（`CAP_PROFILE=routed`）、実モデル次層ルータによるゼロショット先読み（`DS41_OFFLOAD_ROUTER_PRED` → 全トークン投票＋2-Hop 独自 `'ZR72'`）、低再現率スキップ層（`L0, L1, L15, L16`）。またクロスドメイン標準計測に `speedbench` を使用しました。
+- **先行研究**: **AdapMoE** (2024), **MoE-Infinity** (2024), **HOBBIT** (2024) ／ **Pre-gated MoE** (ISCA 2024), **Fate** (2025), **ProMoE** (2024) ／ **S3-FIFO** (Yang et al., SOSP 2023)。
 
-## 7. オリジナル DGX（`DGX-1 V100`・`DGX-2`・`DGX A100`）および `2× 4TB DGX Spark` について
-
-- **オリジナル NVIDIA DGX（`DGX-1` / `DGX-2` / `DGX A100` — ※帯域・NVLink 物理に基づく見込み・実機未検証）**：約 5,000 ドル級検証機（OCuLink 接続 `6× V100 16GB` ＋ `2× RTX 3090` = `144 GiB` VRAM・合計 `7.27 TB/s`）自体が `sm_70` V100 を PCIe/OCuLink 越しで動かしているため、**オリジナル DGX では同等〜それ以上のパフォーマンスが見込めます**（詳細は [帯域・NVLink 根拠解説](docs/HOW_IT_FITS_AND_RUNS_JA.md#5-1-オリジナル-dgx-dgx-1--dgx-2--dgx-a100-での性能見込み) 参照）：
-  - **`DGX-1`（`8× V100-SXM2 32GB`, `256 GiB` VRAM, `512 GB` RAM, `7.2 TB/s` HBM2, `300 GB/s` NVLink）**：総 VRAM 帯域が検証機とほぼ同等（`7.2` vs `7.27 TB/s`）であるうえ、GPU 間接続が OCuLink の **10〜40 倍高速な NVLink**、VRAM `+112 GiB`・RAM `4 倍`（`512 GB`）。DS41 552B `ECC-KTR4` は **同等〜高速**、Kimi 2.78T は NVLink により TP AllReduce（`~8〜11 ms` → `~1〜2 ms` 級）が大幅短縮され、`~200 GiB` MoE VRAM ＋ `512 GB` RAM が Full-SQ4 HARQ の SSD 読込もほぼ吸収するため **明確に高速化** する見込みです。
-  - **`DGX-1`（`8× V100-SXM2 16GB`, `128 GiB` VRAM, `512 GB` RAM, NVLink）**：Kimi 2.78T は余裕で収まり（Spine `42.5 GiB` ＋ MoE VRAM `~78 GiB` ＋ `512 GB` RAM）NVLink の恩恵で **同等以上**；DS41 552B Pure AR `ECC-KTR4` も `LLAMA_TRELLIS_CACHE_GB=96〜100` と `512 GB` RAM により同等水準で動作見込み。
-  - **`DGX-2`（`16× V100 32GB`, `512 GiB`, NVSwitch） / `DGX A100`（`8× A100 80GB`, `640 GiB`, `16 TB/s`）**：`DGX-2` は Kimi の `V8MB`＋Spine を **ほぼ丸ごと VRAM 常駐（Zero-SSD / Zero-PCIe）** でき、`DGX A100` は HBM2e 帯域自体が `2.2 倍` のため **検証機の約 1.5〜3 倍高速** が見込めます。
-- **`2× 4TB DGX Spark`（2 台構成）**：**`Kimi-K3.1-Pro` (2.78T)** を **`2× 4TB DGX Spark`**（`256 GB` UMA・`200GbE`）で動かすためのスクリプト（`install_kimi_ktr4_dgx_spark.sh`・`run_kimi_ktr4_dual_dgx_spark.sh`）は用意しましたが、手元に 2 台環境がないため実機では試せていません。現在は堅実な **1 台計算＋1 台 `200GbE` RoCEv2 バッキング**構成ですが、物理的には **`200GbE` RoCEv2 越しの `TP2 × EP2`（Spine を TP2・MoE を EP2 分散）** により単一ユーザーでも 2 倍帯域（`546 GB/s`）・両機合計 `~170〜180 GiB`（約 19,000 体）ローカル常駐（AllReduce 遅延 `< 3 ms/tok`、Kimi 素 `~9.5〜10.5 tok/s` / `ECC-KTR4` `~5.5〜7.5 tok/s`、DS41 `~28〜35 tok/s` 級）が狙えます。**2 台目の DGX Spark をお持ちの方は、ぜひ `TP2 × EP2` 実装・検証に挑戦していただけると嬉しいです！** 手順は [`kimi-k31-pro-gb10/README_JA.md`](kimi-k31-pro-gb10/README_JA.md) に記載しています。
-
----
-
-## 8. 謝辞・ライセンス
-
-- 独自ソースコード・スクリプト・パッチは **MIT License**（[`LICENSE`](LICENSE)）で公開しています（モデル重みは非同梱）。
-- 基盤ランタイム [`llama.cpp`](https://github.com/ggml-org/llama.cpp)、および DS41 エキスパート別ビット配分の着想源となった [akakeishin 氏の DS41-1214 ルーティング解析](https://gist.github.com/akakeishin/88e5bd2cf0a4a9c9d5992f53c2dac781)（ビットマップは MIT 下で独自再計測）に感謝いたします。
+**ライセンス**: MIT License.
