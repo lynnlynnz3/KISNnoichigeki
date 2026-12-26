@@ -89,7 +89,7 @@
 |---|---|---|---|---|---|---|
 | **DeepSeek-V4.1-Flash-1214 (552B)** | 40 MoE (`L00..L39`), 384体, top-8 | `wrap_k=4, zr_k=1, mb=4` | `wrap_k=8, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `492 B` | [`run_v8_asch_mxfp4.sh`](scripts/run_v8_asch_mxfp4.sh) |
 | **LingSante-3.1-flash (560B)** | 68 MoE (`L04..L71`), 512体, top-8 | `wrap_k=4, zr_k=1, lv69=1` | `wrap_k=10, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `716 B` | [`run_v8_lingsante.sh`](scripts/run_v8_lingsante.sh) |
-| **NemoChonk-Flash (422B-A24B)** | 36 インターリーブ MoE / 92層, 512体, top-10 | `wrap_k=4, zr_k=1, mb=4` | `wrap_k=10, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `460 B` | [`run_v8_nemochonk.sh`](scripts/run_v8_nemochonk.sh) |
+| **NemoChonk-Flash (422B-A24B)** | 36 インターリーブ MoE / 92層, 512体, top-10 | `wrap_k=4, zr_k=1, mb=4` | `wrap_k=10, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `460 B` | [`install_nemochonk_v8_gb10.sh`](scripts/install_nemochonk_v8_gb10.sh) |
 | **Kimi-3.1-Pro (2.78T)** | 92 MoE (`L01..L92`), 896体, top-8 | *(Orchestra 136G RAID0: `wrap_k=8, zr_k=3, mb=8, lv69=1`)* | — | — | `908 B` | [`kimi-k31-pro-gb10/`](../kimi-k31-pro-gb10/) |
 
 ---

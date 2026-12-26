@@ -96,6 +96,9 @@ DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
 # 3. （任意）80 GiB Tier-2 RAM キャッシュ付き Zero-Sudo 100GbE/200GbE RoCEv2 サーバ:
 g++ -O3 -std=c++17 ds41-mxfp4-lossless-gb10/src/kisn_v8_roce_pack_server.cpp -libverbs -lpthread -o kisn_v8_roce_pack_server
 ./kisn_v8_roce_pack_server --pack-dir /mnt/nvme0/ds41_1214_exact_pack --host 192.168.100.11 --port 19420 --dram-cache-gib 80
+
+# 4. NemoChonk-Flash-422B & NemoChonk-Nano-95B ワンコマンド導入キット（最新 llama.cpp + V8 MXFP4 Latent-MoE CUDA 統合）:
+./ds41-mxfp4-lossless-gb10/scripts/install_nemochonk_v8_gb10.sh --install-dir /opt/kisn-v8-nemochonk
 ```
 
 ---
