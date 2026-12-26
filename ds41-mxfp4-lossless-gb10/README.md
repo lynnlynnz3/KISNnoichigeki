@@ -1,11 +1,11 @@
 # KISNnoichigeki V8 — Universal `'ASCH'` Automaton Compiler & 100% Lossless Pure MXFP4 Engine for `llama.cpp`
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 📘 **[ASCH Spec & Guide](docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Core Tech One-Pager](docs/CORE_TECH_ONEPAGER.md)** · 🖼️ **[Technical Poster](docs/asch_v1_technical_poster.png)** · 📊 **[Raw Benchmark Logs](benchmarks/)**
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 📘 **[ASCH Spec & Guide](docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Core Tech One-Pager](docs/CORE_TECH_ONEPAGER.md)** · 🖼️ **[Technical Poster (EN)](docs/asch_v8_technical_poster_en.png)** · 📊 **[Raw Benchmark Logs](benchmarks/)**
 
 > **100% Unmodified Official 4-bit MXFP4 (`KL = 0.000`) · Generic `llama.cpp` Drop-In Engine · Multi-Model (`DS41-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · Auto-Adapts to Gen 4 NVMe, Gen 5 NVMe & 200G RoCE NVMe-oF · `Swap = 0 B`**
 
 <p align="center">
-  <img src="docs/asch_v1_technical_poster.png" alt="KISNnoichigeki V8 ASCH v1.1 Automaton Scheduler Compiler Technical Poster" width="960" />
+  <img src="docs/asch_v8_technical_poster_en.png" alt="KISNnoichigeki V8 ASCH v1.1 Automaton Scheduler Compiler Technical Poster (English)" width="960" />
 </p>
 
 ---
