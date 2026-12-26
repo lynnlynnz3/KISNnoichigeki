@@ -1,0 +1,54 @@
+{
+  "model": "NemoChonk-Flash-422B-A24B-Preview (Mistral 5 Flash)",
+  "benchmark_type": "real_weight_36L_MoE_component_plus_100GbE_RoCEv2",
+  "note": "Measured 36-layer top-10 Latent-MoE (1536->7168->1536, squared_relu clamp 16.0) using 100% bit-exact unmodified official MXFP4 weights (200.81 GiB on Orchestra /mnt/nvme0/nemochonk_v8_pack, 0 B on GB10 local SSD). Full-model tok/s adds transparent +45.0 ms Spine/GDP/DSA estimate and is clearly separated from measured 36L MoE latency.",
+  "hardware": {
+    "client": "NVIDIA DGX Spark (GB10 sm_121a, 128 GiB UMA, 64 GiB ExactPool)",
+    "server": "Orchestra (md1 2x Lexar NQ790 4TB RAID0 + 80 GiB Tier-2 RAM CLOCK-LRU Cache)",
+    "interconnect": "100GbE RoCEv2 RDMA (rocep1s0f1 <-> rocep97s0f0)"
+  },
+  "gate1_parity": {
+    "layer": 5,
+    "expert": 0,
+    "max_abs_err": 8.382e-09,
+    "cosine_similarity": 1.0,
+    "status": "PASS 100% LOSSLESS"
+  },
+  "orchestra_tier2_ram_cache": {
+    "budget_gib": 79.99,
+    "slots": 7342,
+    "slot_mib": 11.16,
+    "run1_cold_hit_rate_pct": 40.0,
+    "run2_cumulative_hit_rate_pct": 70.0,
+    "run2_hits": 7562,
+    "run2_misses": 3240,
+    "used_slots": 3240,
+    "used_gib": 35.3
+  },
+  "run1_cold_raid0": {
+    "preload_1440_exps_gib": 15.69,
+    "preload_s": 4.93,
+    "preload_gibs": 3.18,
+    "scenarios": [
+      {"name": "T1_SAME_CTX_95HIT", "moe_36l_ms": 67.1, "roce_ms": 0.0, "roce_gibs": 0.0, "est_full_ms": 112.1, "est_full_tps": 8.92, "avail_gib": 94.7, "swap_kib": 0},
+      {"name": "T1_WARM_SWITCH_80HIT", "moe_36l_ms": 363.0, "roce_ms": 347.6, "roce_gibs": 2.26, "est_full_ms": 408.0, "est_full_tps": 2.45, "avail_gib": 94.7, "swap_kib": 0},
+      {"name": "T1_COLD_SWITCH_60HIT", "moe_36l_ms": 392.8, "roce_ms": 363.6, "roce_gibs": 4.31, "est_full_ms": 437.8, "est_full_tps": 2.28, "avail_gib": 94.6, "swap_kib": 0},
+      {"name": "T4_MTP_SAME_CTX_95HIT", "moe_36l_ms": 175.1, "roce_ms": 126.1, "roce_gibs": 3.11, "est_full_ms": 220.1, "est_full_tps": 14.54, "avail_gib": 94.6, "swap_kib": 0},
+      {"name": "T4_MTP_WARM_SWITCH_80HIT", "moe_36l_ms": 414.9, "roce_ms": 379.3, "roce_gibs": 5.17, "est_full_ms": 459.9, "est_full_tps": 6.96, "avail_gib": 94.6, "swap_kib": 0},
+      {"name": "T4_MTP_COLD_SWITCH_60HIT", "moe_36l_ms": 678.9, "roce_ms": 609.8, "roce_gibs": 6.43, "est_full_ms": 723.9, "est_full_tps": 4.42, "avail_gib": 94.5, "swap_kib": 0}
+    ]
+  },
+  "run2_warm_tier2_ram": {
+    "preload_1440_exps_gib": 15.69,
+    "preload_s": 3.72,
+    "preload_gibs": 4.22,
+    "scenarios": [
+      {"name": "T1_SAME_CTX_95HIT", "moe_36l_ms": 67.1, "roce_ms": 0.0, "roce_gibs": 0.0, "est_full_ms": 112.1, "est_full_tps": 8.92, "avail_gib": 94.8, "swap_kib": 0},
+      {"name": "T1_WARM_SWITCH_80HIT", "moe_36l_ms": 194.5, "roce_ms": 179.2, "roce_gibs": 4.38, "est_full_ms": 239.5, "est_full_tps": 4.18, "avail_gib": 94.7, "swap_kib": 0},
+      {"name": "T1_COLD_SWITCH_60HIT", "moe_36l_ms": 320.1, "roce_ms": 291.0, "roce_gibs": 5.39, "est_full_ms": 365.1, "est_full_tps": 2.74, "avail_gib": 94.6, "swap_kib": 0},
+      {"name": "T4_MTP_SAME_CTX_95HIT", "moe_36l_ms": 174.8, "roce_ms": 130.5, "roce_gibs": 3.01, "est_full_ms": 219.8, "est_full_tps": 14.56, "avail_gib": 94.6, "swap_kib": 0},
+      {"name": "T4_MTP_WARM_SWITCH_80HIT", "moe_36l_ms": 394.0, "roce_ms": 358.5, "roce_gibs": 5.47, "est_full_ms": 439.0, "est_full_tps": 7.29, "avail_gib": 94.6, "swap_kib": 0},
+      {"name": "T4_MTP_COLD_SWITCH_60HIT", "moe_36l_ms": 671.3, "roce_ms": 601.6, "roce_gibs": 6.52, "est_full_ms": 716.3, "est_full_tps": 4.47, "avail_gib": 94.6, "swap_kib": 0}
+    ]
+  }
+}

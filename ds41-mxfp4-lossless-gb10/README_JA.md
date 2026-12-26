@@ -62,6 +62,16 @@
 > - **キャッシュヒット主体（同一文脈の通常会話）**: LPDDR5X ＋ CUDA カーネル律速 → Gen 4 環境でも **`19.3〜28.4 tok/s`** を達成。
 > - **キャッシュミス主体（毎問ドメイン切替 `speedbench`）**: NVMe 帯域律速（Gen 4 は `3.62 ms/exp`、Gen 5 は `1.67 ms/exp`、200G RoCE NVMe-oF は `0.88 ms/exp`）。Gen 5 搭載 Spark や 200G RoCE 構成では `'ASCH'` v1.1 が自動的に `zr_k=2..4 / wrap_pf_k=8..12 / miss_batch=8` を解放します。
 
+### 3. Zero-Sudo 100GbE RoCEv2 ＋ 80 GiB Tier-2 RAM キャッシュ マルチモデル実測（GB10 ローカル SSD 使用 0 B, `Swap = 0 B`）
+
+リモート SSD RAID0（`2× Lexar NQ790 4TB`）の手前に **80 GiB インプロセス Tier-2 RAM CLOCK-LRU キャッシュ**（`src/kisn_v8_roce_pack_server.cpp` v8.2 + `src/kisn_v8_roce_pack_client.hpp`、生 RDMA `97.81 Gb/s` / 4 スレッドコピー込み `9.02 GiB/s` 検証済み）を挟み、100% 無改変公式 MXFP4 重みを **100GbE RoCEv2** 経由で GB10 へ直接ストリーミングした実測結果です（GB10 ローカル SSD 使用 **0 B**・`Swap = 0 B`）：
+
+| 対象モデル | 測定スコープ | リモート RAID0 上のパック | 100GbE RoCEv2 + 80G Tier-2 RAM 実測 | 実効 RoCE 帯域 | 品質・パリティ検証 | 生ログ JSON |
+|---|---|---:|---|---:|---|---|
+| **DeepSeek-V4.1-Flash (552B)** *(40 MoE `L00..L39`, DSpark)* | **フル E2E `llama-server`** (`T = 0`) | `271 GiB` (`18 MiB/exp`) | **COLD `9.61` / WARM `9.15`** (E2E `7.98`) / **同文脈 `18.91〜26.30 tok/s`** | **`6.32 GiB/s`** | 100% 無劣化 MXFP4・全回答正常 *(※QLC RAID0 の GC 発火時のみ単発遅延あり)* | [`ds41_gb10_mxfp4_v8_roce_ramcache.json`](benchmarks/ds41_gb10_mxfp4_v8_roce_ramcache.json) |
+| **LingSante-3.1-flash (560B)** *(68 MoE `L04..L71`, 純 AR)* | **フル E2E `llama-server`** (`T = 0`, ドラフタ無し) | `341 GiB` (`10 MiB/exp`) | **COLD `2.75`（最高 `3.32`） / WARM `2.69`** (E2E `2.54`) / **同文脈 `3.11 tok/s`** | **`4.1〜5.00 GiB/s`** | 100% 無劣化 MXFP4・`'ZR72'` 先読み **`15,015`** 回・日本語医療/数学/コード `11/11` 正常 | [`lingsante_gb10_mxfp4_v8_roce.json`](benchmarks/lingsante_gb10_mxfp4_v8_roce.json) |
+| **NemoChonk-Flash (422B-A24B)** *(36 インターリーブ MoE / 92層, top-10)* | **実重み 36 層 MoE コンポーネント実測** *(Spine `+45 ms` 推定は別枠表示)* | `200.8 GiB` (`11.16 MiB/exp`) | **36 層 MoE 実測**: `T=1` 95%ヒット **`67.1 ms`** *(フル推定 `8.92 tok/s`)* / `T=1` WARM 切替 **`194.5 ms`**（COLD `363 ms` 比 **`1.87×`**・Tier-2 RAM ヒット **`70%`**） / `T=4` 内蔵 MTP 95%ヒット **`174.8 ms`** *(フル推定 `14.56 tok/s`)* / `T=4` WARM **`394.0 ms`** *(推定 `7.29 tok/s`)* | **`4.38〜6.52 GiB/s`** | **Gate-1 `max_abs_err = 8.382e-09`, `cos = 1.000000000`（100% 無劣化）**（実 `L05.E00` `squared_relu`） | [`nemochonk_gb10_mxfp4_v8_roce.json`](benchmarks/nemochonk_gb10_mxfp4_v8_roce.json) |
+
 ---
 
 ## アーキテクチャ図 ＆ 帯域占有タイミングチャート

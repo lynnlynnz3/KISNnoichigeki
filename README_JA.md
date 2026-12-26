@@ -2,7 +2,7 @@
 
 [🇬🇧 English](README.md) · ⚡ **[NEW: V8 汎用 `'ASCH'` コンパイラ ＆ 100% ロスレス Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · **📄 [論文プレプリント PDF v3.3 (英語)](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)） · **📘 [なぜ動くか・ECC精度回復 図解](docs/HOW_IT_FITS_AND_RUNS_JA.md)** · **📊 [速度・精度の測定法と結果](docs/BENCHMARKS_AND_METHODOLOGY_JA.md)** · **[コード構造図解](docs/KTR4_ARCHITECTURE_JA.md)** · **[V100+3090 手順書](docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README_JA.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README_JA.md) · 🎨 **[`kisn-visual-ep` (FP16 画像・動画エンジン)](kisn-visual-ep/README_JA.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA 行列オートマトン)](kisn-matrix-automaton/README_JA.md)**
 
-> **⚡ KISNnoichigeki V8 (`v8.0-asch-mxfp4`, 2026-12-26)**: **汎用 `'ASCH'` v1.1 オートマトン・コンパイラ ＋ 100% 無改変 4-bit MXFP4 完全ロスレス (`KL = 0.000`) `llama.cpp` エンジン** を公開。**DeepSeek-V4.1-Flash (552B)・LingSante-3.1-flash (560B)・NemoChonk-Flash (422B-A24B)・Kimi-3.1-Pro (2.78T)** に共通対応し、**PCIe Gen 4 / Gen 5 / 200G RoCE NVMe-oF** へ自動スケールします。標準 Gen 4 DGX Spark 単機（`4.85 GiB/s`, `Swap = 0 B`）で **同一文脈 `19.30〜28.35 tok/s`・6ドメイン切替 `COLD 10.13 / WARM 10.18 tok/s`・公式 `knapcio/speedbench --mode quick` `8.41 tok/s`（ドロップ 0・SSD帯域正規化で専用C++比 `83.5%`）** を達成。→ **[V8 パッケージ詳細・ポスター・生ログ](ds41-mxfp4-lossless-gb10/README_JA.md)**
+> **⚡ KISNnoichigeki V8.1 (`v8.1-roce-multimodel`, 2026-12-26)**: **汎用 `'ASCH'` v1.1 オートマトン・コンパイラ ＋ 100% 無改変 4-bit MXFP4 完全ロスレス (`KL = 0.000`) `llama.cpp` エンジン ＋ Zero-Sudo 100GbE/200GbE RoCEv2 (`80 GiB` Tier-2 RAM キャッシュ付き)** を公開。**DeepSeek-V4.1-Flash (552B)・LingSante-3.1-flash (560B)・NemoChonk-Flash (422B-A24B)・Kimi-3.1-Pro (2.78T)** に共通対応します。標準 Gen 4 DGX Spark 単機（`4.85 GiB/s`, `Swap = 0 B`）で **同一文脈 `19.30〜28.35 tok/s`・6ドメイン切替 `COLD 10.13 / WARM 10.18 tok/s`・公式 `knapcio/speedbench --mode quick` `8.41 tok/s`（ドロップ 0・SSD帯域正規化で専用C++比 `83.5%`）**、さらに **100GbE RoCEv2（GB10 ローカル SSD 使用 0 B）** にて DS41 **`9.61 COLD / 9.15 WARM / 18.9〜26.3 同文脈`**・LingSante-560B 純 AR **`2.75〜3.32 tok/s`**（68 MoE `L04..L71`）・NemoChonk-422B 実重み 36 層 MXFP4 **`67.1〜174.8 ms`**（`cos=1.000000000`, Tier-2 RAM ヒット `70%`）を実測。→ **[V8.1 パッケージ詳細・ポスター・生ログ](ds41-mxfp4-lossless-gb10/README_JA.md)**
 
 **KISNnoichigeki** は、データセンター級の巨大クラスタや InfiniBand を使わず、**手元のワークステーション（DGX Spark 1 台、または OCuLink 接続の中古 V100×6 ＋ RTX 3090×2 を組んだ約 5,000 ドル級の単独 PC）** で超巨大 Sparse MoE モデル（**`DeepSeek-V4.1-Flash` 552B**・**`Kimi-K3.1-Pro` 2.78T**）を実用速度で動かすための MIT オープンソース CUDA カーネル／推論ランタイム／自動制御キット集です。
 
@@ -14,36 +14,12 @@
 
 ---
 
-## 実機 1.0倍速ノーカット動画：Kimi 2.78T（約5,000ドル級 PC）× DeepSeek 552B（1× DGX Spark）食べ物ディベート
-
-![実機 1.0倍速ノーカット動画：Kimi-K3.1-Pro (2.78T, 単独PC) × DeepSeek-V4.1 (552B, DGX Spark) ラーメン vs 寿司ディベート](docs/demo_food_debate_ja.gif)
-
-*完全ノーカット 1.0 倍速 SSE 録画（`102.0s`）：[MP4 動画 (`589 KB`)](docs/demo_food_debate_ja.mp4) · [未編集・全トークン時刻付き生ログ JSON](docs/demo_food_debate_ja_raw_log.json)*
-
 <details>
 <summary><b>実機写真：約 5,000 ドル級の中古パーツ構成（OCuLink 接続 6× V100 16GB + 2× RTX 3090 24GB）</b></summary>
 
 <p align="center">
   <img src="docs/orchestra_oculink_4k_rig.jpg" alt="約5,000ドル級の実機写真：OCuLink 接続の 6x Tesla V100 16GB + 2x RTX 3090 24GB" width="600" />
 </p>
-
-</details>
-
-> **Prefill 遅延（TTFT）についての正直な解説（動画内にもキャプション明記・両機とも `ECC-KTR4` ON）**：
-> - **`DeepSeek-V4.1`（552B / `1× DGX Spark`, `ECC-KTR4` ON, `Swap = 0 B`）** は `KTR3` 全 `384/384` 体が `128 GB` UMA に完全常駐（SSD 読込ゼロ）するため、Prefill は **`1.21〜1.31 秒`** で即応し、そのまま **`16.23〜16.87 tok/s`** で流暢にストリーミング生成します。
-> - **`Kimi-K3.1-Pro`（2.78T・公式 `1.56 TB` / 約 5,000 ドル級 `144 GiB` VRAM PC, `ECC-KTR4` ON）** は 1 層 896 体と超巨大なため、全コールド体を VRAM に載せ切ることは原理的に不可能です。そのため **Prefill 時のみ KV キャッシュ精度を守る目的でローカル NVMe RAID からコールド体を読込む遅延（TTFT `13.86〜16.69s`）** が発生します。一方、**Decode（生成）に入ると常駐 `6,612` 体 (`V8MB`) ＋ `ECC-KTR4` 動的 4-bit 検証により誤字ゼロで `3.83〜4.75 tok/s`（英語 `7.19〜7.59 tok/s`、`ECC-KTR4` OFF 高速モードは `10〜11.2 tok/s`）** で生成します。
-
-<details>
-<summary><b>未編集・完全チャットログを見る — 両機とも ECC-KTR4 ON（クリックで展開）</b></summary>
-
-- **Turn 1 — `Kimi-K3.1-Pro` (2.78T / 約5,000ドル級 PC, `ECC-KTR4` ON)**（`78 tok` · `TTFT 16.69s` · **`4.75 tok/s`** · `Wall 32.92s`）:  
-  > ラーメンこそ日本最強！熱々スープの一口で心まで温まるし、麺と具の無限の組み合わせは冒険そのもの。寿司も確かに美味しいが、今夜は湯気と満足感でラーメンに軍配を上げたい。
-- **Turn 2 — `DeepSeek-V4.1` (552B / `1× DGX Spark`, `ECC-KTR4` ON)**（`90 tok` · `TTFT 1.31s` · **`16.87 tok/s`** · `Wall 6.58s`）:  
-  > 熱々スープの一口で心が温まるのは確かに魅力的ですが、寿司は冷たいシャリとネタの温度差まで計算された繊細な味わいが魅力です。麺と具の無限の組み合わせより、旬の魚と職人の握り加減に宿る一期一会の満足感こそ今夜は寿司に軍配を上げたいですね。
-- **Turn 3 — `Kimi-K3.1-Pro` (2.78T / 約5,000ドル級 PC, `ECC-KTR4` ON)**（`84 tok` · `TTFT 13.86s` · **`3.83 tok/s`** · `Wall 35.51s`）:  
-  > 寿司の繊細さは認めますが、ラーメンはスープの濃さや麺の硬さまで自分好みにでき、同じ店でも一杯ごとに新しい出会いがあります。冷たい旬の贈り物より、今夜は湯気ごと心へ届く熱い満足感を推します！
-- **Turn 4 — `DeepSeek-V4.1` (552B / `1× DGX Spark`, `ECC-KTR4` ON)**（`101 tok` · `TTFT 1.21s` · **`16.23 tok/s`** · `Wall 7.37s`）:  
-  > 一杯ごとに味を変えられる自由度はラーメンの魅力ですが、寿司は旬魚の鮮度と職人の握り加減が一貫して守られ、同じ店でも季節ごとに新しい出会いがあります。冷たい旬の贈り物より湯気の熱さを推す気持ちも分かりますが、今夜は温度差まで設計された寿司の繊細な満足感に軍配を上げたいですね。
 
 </details>
 

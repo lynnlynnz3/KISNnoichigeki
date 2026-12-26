@@ -1,0 +1,191 @@
+{
+  "model": "LingSante-3.1-flash-560B",
+  "transport": "100GbE_RoCEv2_Orchestra_RAID0_plus_80G_Tier2_RAM",
+  "gb10_cache_gb": 86.0,
+  "phases": {
+    "COLD": {
+      "agg_dec_tps": 2.747379690912573,
+      "agg_e2e_tps": 2.00653219177894,
+      "items": [
+        {
+          "name": "ja_med_htn",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 23375.551,
+          "pred_ms": 29888.837,
+          "wall_s": 53.27127001597546,
+          "dec_tps": 3.211901486832693,
+          "e2e_tps": 1.802097077302844,
+          "avail_gib": 6.065650939941406,
+          "swap_kib": 0,
+          "reasoning": "The user asks in Japanese: for a newly diagnosed hypertension patient, list 3 important history-taking items, concise bullet points.\n\nKey items: \n1. 既往歴・合併症（糖尿病、腎疾患、脳卒中・心血管疾患、痛風/高尿酸、睡眠時無呼吸症）、および薬剤・サプリ・NSAIDs・甘草・交感神経作動薬など二次性",
+          "output": ""
+        },
+        {
+          "name": "ja_med_dm",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 8468.37,
+          "pred_ms": 30151.196,
+          "wall_s": 38.84694641898386,
+          "dec_tps": 3.1839532998956326,
+          "e2e_tps": 2.471236708404097,
+          "avail_gib": 5.271934509277344,
+          "swap_kib": 0,
+          "reasoning": "The user asks in Japanese for a concise explanation of type 2 diabetes diagnostic criteria (fasting glucose, HbA1c, 75g OGTT). I should give the Japanese Diabetes Society (JDS) criteria, and note ADA/WHO differences.\n\nKey points (JDS 2024/2020 criteria):\n- 糖尿病型 (diabetic type): 空腹時血糖 ≥126 mg/dL (7.0",
+          "output": ""
+        },
+        {
+          "name": "ja_history",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 8848.399,
+          "pred_ms": 28874.789,
+          "wall_s": 37.97601348301396,
+          "dec_tps": 3.324699619450033,
+          "e2e_tps": 2.5279114681939747,
+          "avail_gib": 4.492362976074219,
+          "swap_kib": 0,
+          "reasoning": "ユーザーは関ヶ原の戦いについて2文で簡潔に説明するよう求めている。\n\n関ヶ原の戦いは1600年（慶長5年）10月15日に、美濃国関ヶ原（現在の岐阜県不破郡関ケ原町）で行われた、徳川家康率いる東軍と石田三成率いる西",
+          "output": ""
+        },
+        {
+          "name": "math_gsm8k",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 12111.661,
+          "pred_ms": 39648.04,
+          "wall_s": 51.97353902691975,
+          "dec_tps": 2.4213050632515505,
+          "e2e_tps": 1.8470937672779353,
+          "avail_gib": 3.6827621459960938,
+          "swap_kib": 0,
+          "reasoning": "This is a simple arithmetic problem. Let me work through it step by step.\n\nMaya buys:\n- 7 notebooks at $3 each\n- 9 pens at $2 each\n\nStep 1: Cost of notebooks = 7 × $3 = $21\nStep 2: Cost of pens = 9 × $2 = $18\nStep 3: Total cost = $21 + $18 = $39\n",
+          "output": ""
+        },
+        {
+          "name": "code_py",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 10776.892,
+          "pred_ms": 46149.065,
+          "wall_s": 57.15091987885535,
+          "dec_tps": 2.0802154929899443,
+          "e2e_tps": 1.6797629890034018,
+          "avail_gib": 2.873729705810547,
+          "swap_kib": 0,
+          "reasoning": "The user wants a concise Python function `is_prime(n: int) -> bool` using trial division.\n\nKey considerations:\n- Handle n < 2 (not prime)\n- Handle 2 and 3 (prime)\n- Handle even numbers and multiples of 3\n- Trial division up to sqrt(n), checking 6k±1 candidates\n\nA concise but correct implementation:\n\n```python\ndef is_prime(n: int) -> bool",
+          "output": ""
+        }
+      ]
+    },
+    "WARM": {
+      "agg_dec_tps": 2.6921595329318584,
+      "agg_e2e_tps": 2.537143733002767,
+      "items": [
+        {
+          "name": "ja_med_htn",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 2150.649,
+          "pred_ms": 31512.983,
+          "wall_s": 33.92038299608976,
+          "dec_tps": 3.0463634623228146,
+          "e2e_tps": 2.830156723497686,
+          "avail_gib": 2.7268028259277344,
+          "swap_kib": 0,
+          "reasoning": "The user asks in Japanese: list 3 important history-taking items for a newly diagnosed hypertension patient, concise bullet points.\n\nKey items: \n1. 既往歴・合併症（糖尿病、脂質異常症、CKD、脳卒中/心疾患、痛風など）と家族歴\n2. 現血圧管理状況：血圧値の経過、測定状況（家庭血圧",
+          "output": ""
+        },
+        {
+          "name": "ja_med_dm",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 1195.117,
+          "pred_ms": 30987.536,
+          "wall_s": 32.45620917901397,
+          "dec_tps": 3.0980197973791785,
+          "e2e_tps": 2.9578315653102565,
+          "avail_gib": 2.683635711669922,
+          "swap_kib": 0,
+          "reasoning": "The user asks in Japanese for a concise explanation of type 2 diabetes diagnostic criteria (fasting glucose, HbA1c, 75g OGTT). I should give the Japanese Diabetes Society (JDS) criteria, and note ADA/WHO differences.\n\nKey points (JDS 2024/2020 criteria):\n- 糖尿病型 (diabetic type): 空腹時血糖 ≥126 mg/dL (7.0",
+          "output": ""
+        },
+        {
+          "name": "ja_history",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 1825.872,
+          "pred_ms": 29761.268,
+          "wall_s": 31.851527920924127,
+          "dec_tps": 3.2256690138336848,
+          "e2e_tps": 3.0139841403631698,
+          "avail_gib": 2.663677215576172,
+          "swap_kib": 0,
+          "reasoning": "ユーザーは関ヶ原の戦いについて2文で簡潔に説明するよう求めている。\n\n関ヶ原の戦いは1600年（慶長5年）10月15日に、美濃国関ヶ原（現在の岐阜県不破郡関ケ原町）で行われた、徳川家康率いる東軍と石田三成率いる西",
+          "output": ""
+        },
+        {
+          "name": "math_gsm8k",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 2025.672,
+          "pred_ms": 40371.354,
+          "wall_s": 42.659430764149874,
+          "dec_tps": 2.377923712937644,
+          "e2e_tps": 2.250381645520607,
+          "avail_gib": 2.8044052124023438,
+          "swap_kib": 0,
+          "reasoning": "This is a simple arithmetic problem. Let me work through it step by step.\n\nMaya buys:\n- 7 notebooks at $3 each\n- 9 pens at $2 each\n\nStep 1: Cost of notebooks = 7 × $3 = $21\nStep 2: Cost of pens = 9 × $2 = $18\nStep 3: Total cost = $21 + $18 = $39\n",
+          "output": ""
+        },
+        {
+          "name": "code_py",
+          "n_pred": 96,
+          "finish_reason": "length",
+          "prompt_ms": 2366.343,
+          "pred_ms": 45662.385,
+          "wall_s": 48.30157301807776,
+          "dec_tps": 2.102386898976039,
+          "e2e_tps": 1.9875129111027132,
+          "avail_gib": 2.8327598571777344,
+          "swap_kib": 0,
+          "reasoning": "The user wants a concise Python function `is_prime(n: int) -> bool` using trial division.\n\nKey considerations:\n- Handle edge cases: n < 2 is not prime, 2 and 3 are prime.\n- Even numbers > 2 are not prime.\n- Trial division up to sqrt(n), checking odd divisors starting from 3.\n- Keep it concise.\n\nA clean implementation:\n\n```python\ndef is_prime",
+          "output": ""
+        }
+      ]
+    }
+  },
+  "same_ctx_2nd": {
+    "name": "ja_med_htn_2nd",
+    "n_pred": 96,
+    "finish_reason": "length",
+    "prompt_ms": 2208.602,
+    "pred_ms": 30917.515,
+    "wall_s": 33.38100214116275,
+    "dec_tps": 3.105036093618779,
+    "e2e_tps": 2.8758872964338167,
+    "avail_gib": 2.7472877502441406,
+    "swap_kib": 0,
+    "reasoning": "The user asks in Japanese: for a newly diagnosed hypertension patient, list 3 important history-taking items, concise bullet points.\n\nKey items: \n1. 既往歴・合併症（糖尿病、脂質異常症、CKD、脳卒中・心疾患、痛風など）と家族歴\n2. 現在使用薬・生活習慣（塩分・アルコール・喫煙",
+    "output": ""
+  },
+  "prof_tail": [
+    "[PREFILL_PROF] tc=46 | hits=951 admit_miss=4383 stream_fb=0 | io=11779.6ms (43830.0 MiB, 3.63 GiB/s) | tail_sync=0.0ms | gap_pf=0/0 (neural=0/0 reap=0.0ms) | v70_fused=6847 at_k=3 wrap=18.0ms",
+    "[PREFILL_PROF] tc=4 | hits=1229 admit_miss=2263 stream_fb=316 | io=6415.4ms (25790.0 MiB, 3.93 GiB/s) | tail_sync=1.5ms | gap_pf=0/0 (neural=0/0 reap=0.0ms) | v70_fused=9342 at_k=3 wrap=18.0ms",
+    "[PREFILL_PROF] tc=42 | hits=2026 admit_miss=0 stream_fb=1772 | io=3660.8ms (17820.0 MiB, 4.75 GiB/s) | tail_sync=16.3ms | gap_pf=1354/1819 (neural=1342/0 reap=2077.5ms) | v70_fused=62692 at_k=3 wrap=21.0ms",
+    "[PREFILL_PROF] tc=4 | hits=1900 admit_miss=163 stream_fb=1723 | io=3890.2ms (18860.0 MiB, 4.73 GiB/s) | tail_sync=13.6ms | gap_pf=1414/1821 (neural=1386/0 reap=2080.0ms) | v70_fused=64017 at_k=3 wrap=21.0ms",
+    "[PREFILL_PROF] tc=26 | hits=1100 admit_miss=0 stream_fb=1840 | io=3987.2ms (18510.0 MiB, 4.53 GiB/s) | tail_sync=18.3ms | gap_pf=3206/3964 (neural=3055/0 reap=4545.2ms) | v70_fused=116947 at_k=2 wrap=17.7ms",
+    "[PREFILL_PROF] tc=4 | hits=1196 admit_miss=348 stream_fb=1477 | io=3799.4ms (18250.0 MiB, 4.69 GiB/s) | tail_sync=13.1ms | gap_pf=3259/3964 (neural=3099/0 reap=4545.2ms) | v70_fused=118064 at_k=2 wrap=17.7ms",
+    "[PREFILL_PROF] tc=37 | hits=1338 admit_miss=0 stream_fb=2379 | io=4801.0ms (23890.0 MiB, 4.86 GiB/s) | tail_sync=16.8ms | gap_pf=4909/5908 (neural=4659/0 reap=6438.0ms) | v70_fused=171150 at_k=2 wrap=18.8ms",
+    "[PREFILL_PROF] tc=4 | hits=1128 admit_miss=369 stream_fb=2628 | io=6146.5ms (29970.0 MiB, 4.76 GiB/s) | tail_sync=15.7ms | gap_pf=4971/5908 (neural=4711/0 reap=6438.0ms) | v70_fused=172323 at_k=2 wrap=18.8ms",
+    "[PREFILL_PROF] tc=25 | hits=783 admit_miss=0 stream_fb=2392 | io=4902.7ms (24450.0 MiB, 4.87 GiB/s) | tail_sync=17.0ms | gap_pf=6613/7687 (neural=6183/0 reap=8275.0ms) | v70_fused=225108 at_k=2 wrap=15.9ms",
+    "[PREFILL_PROF] tc=4 | hits=1409 admit_miss=541 stream_fb=1952 | io=4865.5ms (24930.0 MiB, 5.00 GiB/s) | tail_sync=15.0ms | gap_pf=6689/7687 (neural=6243/0 reap=8275.0ms) | v70_fused=226649 at_k=2 wrap=15.9ms",
+    "[PREFILL_PROF] tc=4 | hits=282 admit_miss=481 stream_fb=0 | io=1388.8ms (5800.0 MiB, 4.08 GiB/s) | tail_sync=0.0ms | gap_pf=8165/9266 (neural=7475/0 reap=10057.5ms) | v70_fused=279671 at_k=4 wrap=19.3ms",
+    "[PREFILL_PROF] tc=4 | hits=541 admit_miss=191 stream_fb=0 | io=483.3ms (1980.0 MiB, 4.00 GiB/s) | tail_sync=0.0ms | gap_pf=9752/11162 (neural=8885/0 reap=12111.4ms) | v70_fused=332484 at_k=2 wrap=18.1ms",
+    "[PREFILL_PROF] tc=4 | hits=369 admit_miss=379 stream_fb=0 | io=884.5ms (3860.0 MiB, 4.26 GiB/s) | tail_sync=0.0ms | gap_pf=11586/13279 (neural=10581/0 reap=14514.3ms) | v70_fused=385355 at_k=2 wrap=16.3ms",
+    "[PREFILL_PROF] tc=4 | hits=371 admit_miss=379 stream_fb=0 | io=894.3ms (3860.0 MiB, 4.22 GiB/s) | tail_sync=0.0ms | gap_pf=13240/15111 (neural=12103/0 reap=16277.1ms) | v70_fused=438165 at_k=2 wrap=16.5ms",
+    "[PREFILL_PROF] tc=4 | hits=219 admit_miss=568 stream_fb=0 | io=1461.0ms (6150.0 MiB, 4.11 GiB/s) | tail_sync=0.0ms | gap_pf=14930/16888 (neural=13618/0 reap=18124.2ms) | v70_fused=491054 at_k=2 wrap=15.8ms",
+    "[PREFILL_PROF] tc=4 | hits=279 admit_miss=483 stream_fb=0 | io=1381.5ms (6030.0 MiB, 4.26 GiB/s) | tail_sync=0.0ms | gap_pf=16550/18502 (neural=15015/0 reap=19940.4ms) | v70_fused=544073 at_k=4 wrap=19.5ms"
+  ]
+}

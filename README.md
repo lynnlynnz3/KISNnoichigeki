@@ -2,7 +2,7 @@
 
 [🇯🇵 日本語 (Japanese)](README_JA.md) · ⚡ **[NEW: V8 `ASCH` Universal Compiler & 100% Lossless Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 📄 **[Preprint PDF (v3.3)](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)) · 📘 **[How It Fits & ECC Guide](docs/HOW_IT_FITS_AND_RUNS_EN.md)** · 📊 **[Benchmarks & Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md)** · [`ds41-trellis-v2` (DeepSeek 552B)](ds41-trellis-v2/README.md) · [`kimi-k31-pro-gb10` (Kimi 2.78T)](kimi-k31-pro-gb10/README.md) · 🎨 **[`kisn-visual-ep` (FP16 Image/Video Engine)](kisn-visual-ep/README.md)** · 🧩 **[`kisn-matrix-automaton` (GPU/FPGA Matrix Automaton)](kisn-matrix-automaton/README.md)**
 
-> **⚡ KISNnoichigeki V8 (`v8.0-asch-mxfp4`, 2026-12-26)**: Introduces the **Universal `'ASCH'` v1.1 Automaton Scheduler Compiler** + **100% Lossless Pure MXFP4 (`KL = 0.000`) `llama.cpp` Engine** supporting **DeepSeek-V4.1-Flash (552B)**, **LingSante-3.1-flash (560B)**, **NemoChonk-Flash (422B-A24B)**, and **Kimi-3.1-Pro (2.78T)** with automatic scaling across **PCIe Gen 4 NVMe, Gen 5 NVMe, and 200G RoCE NVMe-oF**. On a single stock Gen 4 DGX Spark (`4.85 GiB/s`, `Swap = 0 B`): **`19.30–28.35 tok/s`** same-context chat, **`10.13 COLD / 10.18 WARM tok/s`** 6-domain switching, and **`8.41 tok/s`** (`0` drops) on official `knapcio/speedbench --mode quick` (**`83.5%`** SSD-bandwidth-normalized efficiency vs. custom single-model C++). → **[Full V8 Package, Poster & Raw Logs](ds41-mxfp4-lossless-gb10/README.md)**
+> **⚡ KISNnoichigeki V8.1 (`v8.1-roce-multimodel`, 2026-12-26)**: Introduces the **Universal `'ASCH'` v1.1 Automaton Scheduler Compiler**, **100% Lossless Pure MXFP4 (`KL = 0.000`) `llama.cpp` Engine**, and **Zero-Sudo 100GbE/200GbE RoCEv2 + 80 GiB Tier-2 RAM Cache Transport** across **DeepSeek-V4.1-Flash (552B)**, **LingSante-3.1-flash (560B)**, **NemoChonk-Flash (422B-A24B)**, and **Kimi-3.1-Pro (2.78T)**. On a single stock Gen 4 DGX Spark (`4.85 GiB/s`, `Swap = 0 B`): **`19.30–28.35 tok/s`** same-context chat, **`10.13 COLD / 10.18 WARM tok/s`** 6-domain switching, and **`8.41 tok/s`** (`0` drops) on official `knapcio/speedbench --mode quick` (**`83.5%`** SSD-bandwidth-normalized efficiency vs. custom single-model C++). Over **100GbE RoCEv2 (`0 B` local SSD on GB10)**: DS41 **`9.61 COLD / 9.15 WARM / 18.9–26.3 Same-Ctx`**, LingSante-560B Pure AR **`2.75–3.32 tok/s`** (68 MoE `L04..L71`), and NemoChonk-422B real-weight 36L MXFP4 **`67.1–174.8 ms`** (`cos=1.000000000`, `70%` Tier-2 RAM hit). → **[Full V8.1 Package, Poster & Raw Logs](ds41-mxfp4-lossless-gb10/README.md)**
 
 Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `< 10 µs` Product-Automaton controllers, and turnkey kits for running frontier sparse MoE models (**`DeepSeek-V4.1-Flash-1214` 552B** & **`Kimi-K3.1-Pro` 2.78T**) on **single workstations (`1× DGX Spark`) or an around `$5,000` used-parts standalone PC (`6× V100 16GB via OCuLink + 2× RTX 3090 24GB`)** via **`KTR4` (`ECC-KTR4` — Adaptive Mixed-Precision MoE with Selective 4-Bit HARQ Re-Verification)**.
 
@@ -14,36 +14,12 @@ Open-source MIT CUDA kernels, `llama.cpp` runtime integrations, deterministic `<
 
 ---
 
-## Live 1.0x Uncut Streaming Demo: Kimi 2.78T (`~$5,000` PC) vs. DeepSeek 552B (`1× DGX Spark`)
-
-![Live 1.0x Uncut Food Debate: Kimi-K3.1-Pro (2.78T, 6x V100 + 2x RTX 3090 PC) vs DeepSeek-V4.1 (552B, 1x DGX Spark)](docs/demo_food_debate_en.gif)
-
-*100% uncut 1.0x real-time live SSE capture (`72.8s`, updated with **Prefill-HARQ + `SPINE-TP4` Rev 2**): [Download MP4 (`514 KB`)](docs/demo_food_debate_en.mp4) · [Unedited Per-Token Timestamp JSON Log](docs/demo_food_debate_en_raw_log.json)*
-
 <details>
 <summary><b>Hardware Photo: The Actual ~$5,000 Used-Parts Rig (6× V100 16GB via OCuLink + 2× RTX 3090 24GB)</b></summary>
 
 <p align="center">
   <img src="docs/orchestra_oculink_4k_rig.jpg" alt="Around $5,000 standalone rig: 6x Tesla V100 16GB via OCuLink + 2x RTX 3090 24GB" width="600" />
 </p>
-
-</details>
-
-> **Honest Note on Prefill Delay (Shown Uncut with In-Video Captions, Both Sides `ECC-KTR4` ON)**:
-> - **`DeepSeek-V4.1` (552B on `1× DGX Spark`, `ECC-KTR4` ON + `KMA` GPU Automaton, `Swap = 0 B`)** keeps all `384/384` `KTR3` experts resident in `128 GB` UMA (`0.000 GB` MoE SSD reads), so prefill TTFT is **`1.14–1.45s`** (`7.74–8.58 tok/s` here while `ECC-KTR4` 4-bit MXFP4 NVMe HARQ dynamically verifies low-margin English tokens; `16.2–16.9 tok/s` on Japanese).
-> - **`Kimi-K3.1-Pro` (2.78T on `~$5,000` `144 GiB` VRAM PC, `SPINE-TP4` Rev 2 + `Prefill-HARQ online` + Full-SQ4 `ECC-KTR4` ON)** holds `9,021` hot experts in 8-GPU VRAM (`~11%` of `82,432`) + `6,000` warm experts in Host DRAM (`52 GiB`) and gates NVMe cold prefill via **Prefill-HARQ** with same-layer Hot∥Cold CUDA overlap — cutting uncut live TTFT down to **`6.79s` (Turn 1) / `8.47s` (Turn 3)** (down from `10.49s / 23.64s`, **`2.79×` faster multi-turn TTFT**!). Decode runs Full-SQ4 `ECC-KTR4` live at **`2.90–3.68 tok/s`** here (`5.09–7.59 tok/s` lightweight `KTR4`; `10.0–11.2 tok/s` Direct-AR with `ECC-KTR4` OFF).
-
-<details>
-<summary><b>Full Verbatim Unedited Streaming Chat Log — Both Models ECC-KTR4 ON (Click to Expand)</b></summary>
-
-- **Turn 1 — `Kimi-K3.1-Pro` (2.78T, `~$5,000` PC, `Prefill-HARQ` + `ECC-KTR4` ON)** (`49 tok` · **`TTFT 6.79s`** · `2.90 tok/s` Full-SQ4 · `Wall 23.33s`):  
-  > Ramen is Japan's ultimate comfort food—hot broth, hand-made noodles, and toppings that hug you back for bed! Sushi may be pretty, but it's cold, one-bite, and mostly leaves the fish to do the work.
-- **Turn 2 — `DeepSeek-V4.1` (552B, `1× DGX Spark`, `ECC-KTR4` ON)** (`69 tok` · `TTFT 1.14s` · **`7.74 tok/s`** · `Wall 9.92s`):  
-  > Ramen hugs your stomach with warmth, but sushi delivers precision: every bite balances rice, fish, and wasabi in a deliberate act of flavor engineering, not just comfort. Calling sushi "cold" misses its point—fresh nigiri is served at body temperature, and its clean simplicity lets pristine fish speak louder than any broth ever could.
-- **Turn 3 — `Kimi-K3.1-Pro` (2.78T, `~$5,000` PC, `Prefill-HARQ` + `ECC-KTR4` ON)** (`61 tok` · **`TTFT 8.47s`** · `3.68 tok/s` Full-SQ4 · `Wall 24.77s`):  
-  > Sure, sushi is a tidy little recrect—one bite and you're gone; ramen gives you broth, noodles, egg, pork, and another slurp! Precision is lovely, but if pristine fish speaks louder than broth ever could, that's deaf—ramen's long simmered stock talks in bass notes.
-- **Turn 4 — `DeepSeek-V4.1` (552B, `1× DGX Spark`, `ECC-KTR4` ON)** (`61 tok` · `TTFT 1.45s` · **`8.58 tok/s`** · `Wall 8.44s`):  
-  > Precision is tidy theater, but ramen's simmered stock sings bass notes across a whole bowl—that's sustained flavor dialogue, not one-act sushi. A single bite ends the conversation; ramen keeps slurping verse after verse, egg and pork harmonizing into comfort you can't rush.
 
 </details>
 

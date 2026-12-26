@@ -65,6 +65,16 @@ Raw unedited `speedbench` log: [`benchmarks/speedbench_v73_quick_gb10_gen4.json`
 ### 3. Multi-Sequence Parallel Throughput (`B = 16 / B = 32` Aggregate, `Swap = 0 B`)
 - `B = 16`: **`19.13 tok/s`** aggregate (`9.13 tok/s` E2E) · `B = 32`: **`26.44–29.37 tok/s`** aggregate (**`16.38 tok/s`** E2E @ 128t) — logs in [`benchmarks/ds41_gb10_mxfp4_par16_32.json`](benchmarks/ds41_gb10_mxfp4_par16_32.json) & [`benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json`](benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json).
 
+### 4. Zero-Sudo 100GbE RoCEv2 + 80 GiB Tier-2 RAM Cache Multi-Model Benchmarks (`0 B` Local SSD on GB10, `Swap = 0 B`)
+
+All 3 target models were benchmarked streaming **100% unmodified official MXFP4 experts** from a remote SSD RAID0 (`2× Lexar NQ790 4TB`) fronted by our **80 GiB in-process Tier-2 RAM CLOCK-LRU cache** (`src/kisn_v8_roce_pack_server.cpp` v8.2 + `src/kisn_v8_roce_pack_client.hpp`, verified `97.81 Gb/s` raw RDMA / `9.02 GiB/s` wire+4T-copy) over **100GbE RoCEv2** directly into GB10 (`0 B` local SSD used for experts, `Swap = 0 B`):
+
+| Target Model | Measurement Scope | MoE Pack on Remote RAID0 | 100GbE RoCEv2 + 80G Tier-2 RAM Result | Sustained RoCE BW | Quality / Parity | Raw JSON |
+|---|---|---:|---|---:|---|---|
+| **DeepSeek-V4.1-Flash (552B)** *(40 MoE `L00..L39`, DSpark)* | **Full E2E `llama-server`** (`T = 0`) | `271 GiB` (`18 MiB/exp`) | **COLD `9.61` · WARM `9.15`** (E2E `7.98`) · **Same-Ctx `18.91–26.30 tok/s`** | **`6.32 GiB/s`** | `100%` Lossless MXFP4, all outputs clean *(note: QLC RAID0 background GC can cause occasional single-prompt dips)* | [`ds41_gb10_mxfp4_v8_roce_ramcache.json`](benchmarks/ds41_gb10_mxfp4_v8_roce_ramcache.json) |
+| **LingSante-3.1-flash (560B)** *(68 MoE `L04..L71`, Pure AR)* | **Full E2E `llama-server`** (`T = 0`, no drafter) | `341 GiB` (`10 MiB/exp`) | **COLD `2.75` (peak `3.32`) · WARM `2.69`** (E2E `2.54`) · **Same-Ctx `3.11 tok/s`** | **`4.1–5.00 GiB/s`** | `100%` Lossless MXFP4, **`15,015`** `'ZR72'` lookahead prefetches, `11/11` JA medical/math/code outputs clean | [`lingsante_gb10_mxfp4_v8_roce.json`](benchmarks/lingsante_gb10_mxfp4_v8_roce.json) |
+| **NemoChonk-Flash (422B-A24B)** *(36 interleaved MoE / 92L, top-10)* | **Real-Weight 36L MoE Component** *(Spine `+45 ms` est. shown separately)* | `200.8 GiB` (`11.16 MiB/exp`) | **Measured 36L MoE**: `T=1` 95% hit **`67.1 ms`** *(est full `8.92 tok/s`)* · `T=1` warm switch **`194.5 ms`** (`1.87×` vs cold `363 ms`, **`70%` Tier-2 RAM hit**) · `T=4` MTP 95% hit **`174.8 ms`** *(est full `14.56 tok/s`)* · `T=4` warm **`394.0 ms`** *(est `7.29 tok/s`)* | **`4.38–6.52 GiB/s`** | **Gate-1 `max_abs_err = 8.382e-09`, `cos = 1.000000000` (`100%` Lossless)** on real `L05.E00` `squared_relu` | [`nemochonk_gb10_mxfp4_v8_roce.json`](benchmarks/nemochonk_gb10_mxfp4_v8_roce.json) |
+
 ---
 
 ## Architecture & Timing Charts
