@@ -1,0 +1,751 @@
+{
+  "compiler": "automaton_scheduler_compiler v1 ('ASCH')",
+  "model": "LingSante-3.1-flash (560B MoE)",
+  "gpu_name": "NVIDIA GB10",
+  "sm": "sm_121",
+  "lossless_verified": true,
+  "cache_gib": 94.5,
+  "binary_path": "/tmp/KISNnoichigeki_v8_stage/ds41-mxfp4-lossless-gb10/asch/compiled_examples/lingsante_gb10_gen4/automaton_schedule.asch",
+  "binary_bytes": 716,
+  "summary": {
+    "n_layers": 68,
+    "n_experts": 512,
+    "total_slots": 6048,
+    "expert_mib": 16.0,
+    "nvme_bw_gibs": 4.85,
+    "exp_nvme_ms": 3.22,
+    "storage_tier": "PCIe Gen 4 x4 NVMe",
+    "wrap_gap_ms": 20.0,
+    "wrap_pf_k": 4,
+    "zr_prefetch_k": 1,
+    "zr_min_votes": 2,
+    "zr_two_hop": true,
+    "use_lv69_on_wrap": true,
+    "miss_batch_exps": 4,
+    "reap_guard_ms": 5.0,
+    "boost_layers": [
+      18,
+      19,
+      64,
+      65
+    ],
+    "shrink_layers": [
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      38,
+      39
+    ],
+    "async_gap_layers": []
+  },
+  "kernel_dispatch": {
+    "fused_max_m": 2,
+    "fused_ctas_per_exp": 24,
+    "m1": {
+      "kernel": 1,
+      "ctas": 24,
+      "bw_gibs": 152.1
+    },
+    "m2": {
+      "kernel": 1,
+      "ctas": 24,
+      "bw_gibs": 142.4
+    },
+    "m3": {
+      "kernel": 2,
+      "ctas": 1,
+      "bw_gibs": 115.5
+    },
+    "m4": {
+      "kernel": 2,
+      "ctas": 1,
+      "bw_gibs": 140.25
+    }
+  },
+  "layers": [
+    {
+      "layer": 0,
+      "quota_slots": 79,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 1,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 1,
+      "quota_slots": 81,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 2,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 2,
+      "quota_slots": 82,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 3,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 3,
+      "quota_slots": 84,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 4,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 4,
+      "quota_slots": 85,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 5,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 5,
+      "quota_slots": 87,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 6,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 6,
+      "quota_slots": 88,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 7,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 7,
+      "quota_slots": 90,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 8,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 8,
+      "quota_slots": 90,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 9,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 9,
+      "quota_slots": 93,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 10,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 10,
+      "quota_slots": 95,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 11,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 11,
+      "quota_slots": 98,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 12,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 12,
+      "quota_slots": 94,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 13,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 13,
+      "quota_slots": 91,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 14,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 14,
+      "quota_slots": 95,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 15,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 15,
+      "quota_slots": 97,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 16,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 16,
+      "quota_slots": 98,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 17,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 17,
+      "quota_slots": 98,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 18,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 18,
+      "quota_slots": 104,
+      "init_ref": 3,
+      "tier": "BOOST",
+      "pf_mode": 0,
+      "pf_target": 19,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 19,
+      "quota_slots": 101,
+      "init_ref": 3,
+      "tier": "BOOST",
+      "pf_mode": 0,
+      "pf_target": 20,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 20,
+      "quota_slots": 94,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 21,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 21,
+      "quota_slots": 91,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 22,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 22,
+      "quota_slots": 94,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 23,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 23,
+      "quota_slots": 95,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 24,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 24,
+      "quota_slots": 93,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 25,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 25,
+      "quota_slots": 90,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 26,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 26,
+      "quota_slots": 90,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 27,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 27,
+      "quota_slots": 86,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 28,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 28,
+      "quota_slots": 82,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 29,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 29,
+      "quota_slots": 79,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 30,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 30,
+      "quota_slots": 77,
+      "init_ref": 1,
+      "tier": "SHRINK",
+      "pf_mode": 0,
+      "pf_target": 31,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 31,
+      "quota_slots": 78,
+      "init_ref": 1,
+      "tier": "SHRINK",
+      "pf_mode": 0,
+      "pf_target": 32,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 32,
+      "quota_slots": 73,
+      "init_ref": 1,
+      "tier": "SHRINK",
+      "pf_mode": 0,
+      "pf_target": 33,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 33,
+      "quota_slots": 75,
+      "init_ref": 1,
+      "tier": "SHRINK",
+      "pf_mode": 0,
+      "pf_target": 34,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 34,
+      "quota_slots": 76,
+      "init_ref": 1,
+      "tier": "SHRINK",
+      "pf_mode": 0,
+      "pf_target": 35,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 35,
+      "quota_slots": 77,
+      "init_ref": 1,
+      "tier": "SHRINK",
+      "pf_mode": 0,
+      "pf_target": 36,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 36,
+      "quota_slots": 76,
+      "init_ref": 1,
+      "tier": "SHRINK",
+      "pf_mode": 0,
+      "pf_target": 37,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 37,
+      "quota_slots": 79,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 38,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 38,
+      "quota_slots": 77,
+      "init_ref": 1,
+      "tier": "SHRINK",
+      "pf_mode": 0,
+      "pf_target": 39,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 39,
+      "quota_slots": 77,
+      "init_ref": 1,
+      "tier": "SHRINK",
+      "pf_mode": 0,
+      "pf_target": 40,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 40,
+      "quota_slots": 79,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 41,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 41,
+      "quota_slots": 82,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 42,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 42,
+      "quota_slots": 83,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 43,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 43,
+      "quota_slots": 85,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 44,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 44,
+      "quota_slots": 85,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 45,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 45,
+      "quota_slots": 89,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 46,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 46,
+      "quota_slots": 89,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 47,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 47,
+      "quota_slots": 89,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 48,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 48,
+      "quota_slots": 90,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 49,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 49,
+      "quota_slots": 91,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 50,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 50,
+      "quota_slots": 92,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 51,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 51,
+      "quota_slots": 91,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 52,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 52,
+      "quota_slots": 91,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 53,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 53,
+      "quota_slots": 92,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 54,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 54,
+      "quota_slots": 91,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 55,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 55,
+      "quota_slots": 91,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 56,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 56,
+      "quota_slots": 92,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 57,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 57,
+      "quota_slots": 92,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 58,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 58,
+      "quota_slots": 93,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 59,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 59,
+      "quota_slots": 94,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 60,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 60,
+      "quota_slots": 95,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 61,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 61,
+      "quota_slots": 94,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 62,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 62,
+      "quota_slots": 96,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 63,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 63,
+      "quota_slots": 96,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 64,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 64,
+      "quota_slots": 100,
+      "init_ref": 3,
+      "tier": "BOOST",
+      "pf_mode": 0,
+      "pf_target": 65,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 65,
+      "quota_slots": 102,
+      "init_ref": 3,
+      "tier": "BOOST",
+      "pf_mode": 0,
+      "pf_target": 66,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 66,
+      "quota_slots": 99,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 0,
+      "pf_target": 67,
+      "pf_k": 0,
+      "use_lv69": false
+    },
+    {
+      "layer": 67,
+      "quota_slots": 96,
+      "init_ref": 2,
+      "tier": "NEUTRAL",
+      "pf_mode": 2,
+      "pf_target": 0,
+      "pf_k": 4,
+      "use_lv69": true
+    }
+  ]
+}

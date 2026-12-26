@@ -1,0 +1,21 @@
+{
+  "gpu_name": "NVIDIA GB10",
+  "sm": "sm_121",
+  "sm_count": 48,
+  "lossless_verified": 1,
+  "max_abs_err": 1e-08,
+  "nvme_bw_gibs": 4.85,
+  "fused_bw_ctas4_gibs": 85.81,
+  "fused_bw_ctas8_gibs": 139.1,
+  "fused_bw_ctas16_gibs": 151.2,
+  "fused_bw_ctas24_gibs": 152.1,
+  "fused_bw_ctas32_gibs": 130.13,
+  "fused_bw_m2_gibs": 142.4,
+  "fused_bw_m3_gibs": 41.33,
+  "fused_bw_m4_gibs": 31.29,
+  "best_fused_ctas": 16,
+  "best_fused_max_m": 2,
+  "best_miss_batch_exps": 4,
+  "init_gap_prefetch_k": 2,
+  "wrap_gap_ms": 20.0
+}

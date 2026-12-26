@@ -1,0 +1,58 @@
+{
+  "ds41_gb10": {
+    "model": "DeepSeek-V4.1-Flash-1214 (DS41-552B)",
+    "gpu": "NVIDIA GB10",
+    "cache_gib": 94.5,
+    "binary_bytes": 492,
+    "fused_max_m": 2,
+    "fused_ctas": 16,
+    "total_slots": 5376,
+    "n_boost": 7,
+    "n_shrink": 6,
+    "wrap_pf_k": 2,
+    "lv69_wrap": false,
+    "n_async_gaps": 0
+  },
+  "nemochonk_gb10": {
+    "model": "NemoChonk-Flash-422B-A24B (Mistral 5 Flash)",
+    "gpu": "NVIDIA GB10",
+    "cache_gib": 94.5,
+    "binary_bytes": 460,
+    "fused_max_m": 2,
+    "fused_ctas": 16,
+    "total_slots": 6451,
+    "n_boost": 8,
+    "n_shrink": 11,
+    "wrap_pf_k": 3,
+    "lv69_wrap": false,
+    "n_async_gaps": 0
+  },
+  "lingsante_orchestra": {
+    "model": "LingSante-3.1-flash (560B MoE)",
+    "gpu": "Orchestra 8xV100 + RTX 3090",
+    "cache_gib": 96.0,
+    "binary_bytes": 716,
+    "fused_max_m": 4,
+    "fused_ctas": 16,
+    "total_slots": 6144,
+    "n_boost": 4,
+    "n_shrink": 9,
+    "wrap_pf_k": 6,
+    "lv69_wrap": true,
+    "n_async_gaps": 0
+  },
+  "kimi_orchestra": {
+    "model": "Kimi-3.1-Pro (92-Layer MoE)",
+    "gpu": "Orchestra 8xV100 + RTX 3090",
+    "cache_gib": 136.0,
+    "binary_bytes": 908,
+    "fused_max_m": 4,
+    "fused_ctas": 16,
+    "total_slots": 9421,
+    "n_boost": 22,
+    "n_shrink": 54,
+    "wrap_pf_k": 6,
+    "lv69_wrap": true,
+    "n_async_gaps": 0
+  }
+}

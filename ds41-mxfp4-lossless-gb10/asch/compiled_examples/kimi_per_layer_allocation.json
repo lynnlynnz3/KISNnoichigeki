@@ -1,0 +1,563 @@
+{
+  "model": "Kimi-3.1-Pro (92-Layer MoE)",
+  "n_layers": 92,
+  "n_experts": 896,
+  "top_k": 8,
+  "expert_bytes": 15500000,
+  "non_moe_gap_ms_per_layer": [
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4
+  ],
+  "layers": [
+    {
+      "layer": 0,
+      "rec_vram_slots_at_9089": 212,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 1,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 26.7
+    },
+    {
+      "layer": 2,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 3,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 4,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 23.3
+    },
+    {
+      "layer": 5,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 6,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 7,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 8,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 9,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 10,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 11,
+      "rec_vram_slots_at_9089": 66,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 12,
+      "rec_vram_slots_at_9089": 158,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 13,
+      "rec_vram_slots_at_9089": 180,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 14,
+      "rec_vram_slots_at_9089": 169,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 15,
+      "rec_vram_slots_at_9089": 132,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 16,
+      "rec_vram_slots_at_9089": 162,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 17,
+      "rec_vram_slots_at_9089": 132,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 18,
+      "rec_vram_slots_at_9089": 132,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 19,
+      "rec_vram_slots_at_9089": 132,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 20,
+      "rec_vram_slots_at_9089": 132,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 21,
+      "rec_vram_slots_at_9089": 132,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 22,
+      "rec_vram_slots_at_9089": 132,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 23,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 24,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 25,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 26,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 27,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 28,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 29,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 30,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 31,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 32,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 33,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 34,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 35,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 36,
+      "rec_vram_slots_at_9089": 68,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 37,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 38,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 39,
+      "rec_vram_slots_at_9089": 104,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 40,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 41,
+      "rec_vram_slots_at_9089": 69,
+      "neural_gain_pt": 25.0
+    },
+    {
+      "layer": 42,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 43,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 44,
+      "rec_vram_slots_at_9089": 65,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 45,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 46,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 47,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 48,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 26.7
+    },
+    {
+      "layer": 49,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 50,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 51,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 52,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 53,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 54,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 55,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 56,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 23.3
+    },
+    {
+      "layer": 57,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 58,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 59,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 60,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 61,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 62,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 63,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 64,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 65,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 66,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 67,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 68,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 69,
+      "rec_vram_slots_at_9089": 80,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 70,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 71,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 72,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 73,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 74,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 75,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 76,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 77,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 78,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 79,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 80,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 81,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 82,
+      "rec_vram_slots_at_9089": 67,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 83,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 84,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 85,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 86,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 87,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 88,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 89,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 90,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 10.0
+    },
+    {
+      "layer": 91,
+      "rec_vram_slots_at_9089": 82,
+      "neural_gain_pt": 23.3
+    }
+  ]
+}

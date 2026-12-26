@@ -1,76 +1,97 @@
-# DeepSeek-V4.1-Flash (552B) — 1× NVIDIA DGX Spark (128 GiB・ローカル Gen4 NVMe) 100% 公式 4-bit MXFP4 ロスレス推論パッケージ
+# KISNnoichigeki V8 — 汎用 `'ASCH'` オートマトン・コンパイラ ＆ 100% ロスレス Pure MXFP4 エンジン (`llama.cpp`)
 
-> **100% 無改変 公式 4-bit MXFP4 重み · 100% ローカル Gen4 NVMe（`~4.9 GiB/s`） · `Swap = 0 B` · 外部オフロード不要 · 標準 `llama.cpp` + 公式 DSpark**
+[🇬🇧 English](README.md) · 📘 **[ASCH 仕様・ガイド](docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[コア技術 1枚まとめ](docs/CORE_TECH_ONEPAGER.md)** · 🖼️ **[技術ポスター](docs/asch_v1_technical_poster.png)** · 📊 **[未編集ベンチマーク生ログ](benchmarks/)**
 
-単体の持ち出し可能な **1× NVIDIA DGX Spark（GB10, 128 GiB UMA）** と内蔵 Gen4 NVMe のみで、**DeepSeek-V4.1-Flash-1214（552B MoE, Exact MXFP4 パック 270 GiB）** を 100% 公式 4-bit MXFP4 精度のまま高速推論するための CUDA エンジン、スクリプト、ARM64（`sm_121a`）ビルド済みリリース構成、および生ベンチマーク JSON 一式です。
+> **公式無改変 4-bit MXFP4 100% ロスレス (`KL = 0.000`) · 汎用 `llama.cpp` パッチ · マルチモデル対応（`DS41-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`） · Gen 4 / Gen 5 / 200G RoCE NVMe-oF 自動スケール · `Swap = 0 B`**
 
----
-
-## 実測スコア一覧（単一ユーザ `B=1` と 並列合計 `B=16 / B=32` を明確に分離表記）
-
-以下はすべて **1× DGX Spark（ローカル Gen4 NVMe のみ・`Swap = 0 B`）** での実測値です。**`B=32` の `26.44〜29.37 tok/s` は 32 本並列の合計スループット（1 本あたり `0.83〜0.92 tok/s`）であり、単一ユーザ速度ではありません。**
-
-### 1. 単一ユーザ対話（`B = 1`・4 分野 `ja_history`, `math_gsm8k`, `code_py`, `ja_med`, Greedy `T = 0.0`）
-
-| 構成（単一ユーザ `B = 1`・`Swap = 0 B`） | `ja_history` | `math_gsm8k` | `code_py` | `ja_med` | **4 問 Decode** | **4 問 E2E** | 受理率 / 備考 |
-|---|---:|---:|---:|---:|---:|---:|---|
-| Pure `T=1`（`96.0 GiB` Exact LRU + `sm_121a` FP4 TC + `MADV_NOHUGEPAGE`） | `6.80` | `8.09` | `7.66` | `8.15` | **`7.81 tok/s`** | **`5.15 tok/s`** | ドラフターなし基準（Multi-Turn KV 再利用時：TTFT `2.83 s`, Decode **`8.55 tok/s`**） |
-| **★ Cold 4 問最速**：`95.0〜96.5 GiB` Exact LRU + **`Q2_K` 圧縮公式 DSpark (`4.79 GiB`)** + `p_min=0.65` + **決定論的隙間スケジューラ** | **`6.96`** | **`10.90`** | **`10.52`** *(E2E `6.51`)* | **`9.46`** *(E2E `6.74`)* | **`9.59〜9.62 tok/s`** (`+23.2%`) | **`5.74〜5.85 tok/s`** (`+13.6%`) | **`91.6%` 受理**, `tail_sync=0.0 ms`, `gap_pf=201/448` (`reap=0.0 ms`) |
-| **★ Warm 4 問最速**（キャッシュ温存・実用対話状態） | **`8.69`** *(TTFT `4.10 s`)* | **`11.31`** *(E2E **`6.88`**)* | **`10.02`** *(E2E `6.07`)* | **`8.95`** *(E2E `6.61`)* | **`9.84 tok/s`** (`+26.0%`) | **`6.29 tok/s`** (`+22.1%`) | **`88.3%` 受理**, 単一ユーザ最大 **`11.31 tok/s`** / E2E **`6.88 tok/s`** |
-
-### 2. 並列バッチ合計スループット（`B = 16 / B = 32`・複数リクエスト同時処理の合計値）
-
-| 構成（`Swap = 0 B`, `94.0 GiB` Exact LRU） | `B` | 総生成数 | `TTFT` | **合計 Decode** | 1 seq あたり | **合計 E2E** | 生 JSON |
-|---|---:|---:|---:|---:|---:|---:|---|
-| `multi_seq_b16_exact4b`（`n_ubatch=512`） | **16** | `1,024t` | `59.46 s` | **`19.13 tok/s`** | `1.20 tok/s/seq` | **`9.13 tok/s`** | [`ds41_gb10_mxfp4_par16_32.json`](benchmarks/ds41_gb10_mxfp4_par16_32.json) |
-| `multi_seq_b32_exact4b`（`n_ubatch=512`） | **32** | `2,048t` | `92.65 s` | **`26.44 tok/s`** | `0.83 tok/s/seq` | **`12.13 tok/s`** | [`ds41_gb10_mxfp4_par16_32.json`](benchmarks/ds41_gb10_mxfp4_par16_32.json) |
-| **★ `b32_single_pass_64t`**（`n_ubatch=2048`） | **32** | `2,048t` | `88.83 s` | **`29.37 tok/s`** | `0.92 tok/s/seq` | **`13.01 tok/s`** | [`ds41_gb10_mxfp4_b32_e2e_opt.json`](benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json) |
-| **★ `b32_single_pass_128t`**（`n_ubatch=2048`） | **32** | `4,096t` | `85.22 s` | **`24.65 tok/s`** | `0.77 tok/s/seq` | **`16.38 tok/s`** | [`ds41_gb10_mxfp4_b32_e2e_opt.json`](benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json) |
-| `b32_shared_kv_128t`（共通プレフィックス KV） | **32** | `4,096t` | **`52.61 s`** | `15.24 tok/s` | `0.48 tok/s/seq` | `12.83 tok/s` | [`ds41_gb10_mxfp4_b32_e2e_opt.json`](benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json) |
+<p align="center">
+  <img src="docs/asch_v1_technical_poster.png" alt="KISNnoichigeki V8 ASCH v1.1 技術ポスター" width="960" />
+</p>
 
 ---
 
-## 主な技術ポイント（すべて標準 CUDA・Linux I/O・公式 DSpark の組み合わせ）
+## KISNnoichigeki V8 (`v8.0-asch-mxfp4`) の主な進化点
 
-1. **`MADV_NOHUGEPAGE` による THP コンパクション停止の完全排除**：GB10 Ubuntu 既定の `defrag=[madvise]` 起因の 3,450 万回コンパクション停止をゼロ化し、`io_uring O_DIRECT` 実効帯域を **`4.74〜4.91 GiB/s`** へ安定化。
-2. **Blackwell `sm_121a` ネイティブ MXFP4 Tensor Core 検証**：`TC_MIN_PAIRS=1` で公式 4-bit MXFP4 をハードウェア FP4 Tensor Core で直接演算（`scalar_u=0`）。
-3. **投機キャッシュ昇格修正（`LLAMA_UNIT_GPU_SPEC_ADMIT_MAX_TC=16`）**：単一ユーザ投機検証（`tc = 2..16`）時の昇格バイパスを解消（`fb` を `15,467 → 3,163` へ 80% 削減）。
-4. **公式 DSpark の Expert 限定 `Q2_K` 圧縮（`scripts/quantize_dspark_q2k.py`）**：9 本の Expert テンソルのみを `Q2_K` 圧縮して **`7.43 GiB → 4.79 GiB`** へ小型化（69 本の密層・Markov・信頼度ヘッドは元精度を維持）。浮いた `+2.64 GiB` を本体 4-bit キャッシュ（`96.5 GiB`）へ還元し、`--spec-draft-p-min 0.65` と組み合わせて受理率 **`91.6%`** を達成。
-5. **決定論的隙間スケジューラ（`LLAMA_UNIT_GPU_DET_GAP_SCHED=1`, `LLAMA_UNIT_GPU_GAP_PREFETCH_K=4`）**：
-   - **2 相遅延アンピン**：各層末尾の GPU 同期待ちを次層 Attention/Router 投入の裏へ隠し、`tail_sync` を **`23〜39 ms → 0.0 ms`** 化。
-   - **`L39 → L0` 空白窓の非同期 `io_uring` 先読み**：`lm_head + DSpark` 実行中の決定論的 NVMe アイドル区間（15〜20 ms）に先頭層の頻出未常駐 Expert 4 本を先読みし、**`201 / 448`（44.9% ヒット）を待ち時間 `reap = 0.0 ms` で回収**。
+1. **初回ロスレス・セルフプロファイラ ＋ `'ASCH'` v1.1 オートマトン・スケジューラコンパイラ (`asch/automaton_scheduler_compiler.py`)**:
+   - 初回起動時（約 15 秒）に実機の GPU 帯域（`m=1..4`）と NVMe 帯域を自動計測し、FP32 スカラー厳密参照との一致確認（**`max_abs_err = 1.49e-08`**）を通過したカーネルのみ採用。**`460〜908 B`** の固定長 `'ASCH'` バイナリへコンパイルし、ランタイムから O(1) でゼロオーバーヘッド起動します。
+   - **ストレージ帯域に応じた自動スケーリング（Gen 4 / Gen 5 / 200G RoCE NVMe-oF）**:
+     - **PCIe Gen 4 ×4 (`~4.85 GiB/s`, `3.62 ms/exp`)**: `wrap_pf_k=4`, `zr_k=1`, `miss_batch=4`
+     - **PCIe Gen 5 ×4 (`~10.5 GiB/s`, `1.67 ms/exp`)**: `wrap_pf_k=8..10`, `zr_k=2`, `miss_batch=8`
+     - **200G RoCE NVMe-oF RAM プール (`~20 GiB/s`, `0.88 ms/exp`)**: `wrap_pf_k=12`, `zr_k=4`, `miss_batch=8`
+2. **V8 100% ロスレス Blackwell `sm_121a` CUDA エンジン (`src/unit_gpu_v8_asch_mxfp4.cu`)**:
+   - **非 volatile Blackwell PTX `cvt.rn.f16x2.e2m1x2` 2-ニューロン融合カーネル**（`m=1: 152.1 GiB/s`, `m=2: 142.4 GiB/s`, `max_abs_err = 1.77e-08`）＋ **2 ストリーム `Fused (m=1..2) ∥ TC16 (m>=3)` 並列実行**。
+   - **ゼロショット全トークン次層ルータ先読み (`'ZR72'`)**：複数トークン投票フィルタ（`min_votes=2`）・層幅 1:1 整合（Gen 4 は `k=1`、Gen 5 は `k=2`）・非ブロッキング回収・**2-Hop `L→L+2` フォールバック**（隠蔽窓 `7.4 ms`）により **先読み精度 `87.0%` (`3,666 / 4,216`)** を達成。
+   - **ステップ差分 `reap_delta_ms` 閉ループ制御 ＋ S3-FIFO 頻度ゲート昇格 (`FREQ_GATE_ADMIT=1`)** でワンヒット通過体によるキャッシュ汚染を防止。
+3. **マルチモデル標準対応（`DS41-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`）**:
+   - 最大 1,024 エキスパート (`kMaxExpertsSupported=1024`)、先頭 Dense 層スキップ（LingSante `L04..L71`）、非連続インターリーブ MoE 層自動探索（`find_next_valid_moe_layer` — NemoChonk の 56 非 MoE 層 [40 GDP + 12 DSA + 4 Dense] を跨いで次 MoE 層を自動先読み）、`LLAMA_UNIT_GPU_ZR_SKIP_LAYERS` によるモデル別スキップ層指定を実装・NVCC 13.0 コンパイル検証済み。
+   - 全 4 モデル × Gen 4 / Gen 5 / 200G RoCE / Orchestra RAID0 の **13 本のコンパイル済み `'ASCH'` スケジュール** を同梱（[`v8_matrix_summary.json`](asch/compiled_examples/v8_matrix_summary.json)）。
+4. **2台目インストール不要の 200G RoCE NVMe-oF ヘルパー (`scripts/setup_roce_nvmeof_pool.sh`)**:
+   - 2台目の DGX Spark や Linux サーバの余剰 RAM (`brd`)／NVMe を Linux 標準 `nvmet-rdma` で公開するだけで、1台目の `'ASCH'` + `io_uring O_DIRECT` がコード無改造のまま **`~20 GB/s` 仮想 SSD** として爆走します。
 
 ---
 
-## インストールと起動方法（1× DGX Spark ARM64 `sm_121a`）
+## 実測ベンチマーク（1× NVIDIA DGX Spark GB10 / 標準 PCIe Gen 4 ×4 NVMe `4.85 GiB/s` = `5.2 GB/s` / `Swap = 0 B`）
 
-1. [GitHub Releases](https://github.com/lynnlynnz3/KISNnoichigeki/releases) から `ds41-mxfp4-lossless-gb10-v1.0-arm64.tar.gz` を取得します。
-2. インストールを実行します：
-   ```bash
-   RELEASE_TARBALL=/path/to/ds41-mxfp4-lossless-gb10-v1.0-arm64.tar.gz \
-     ./scripts/install_mxfp4_dgx_spark.sh
-   ```
-3. （単一ユーザ `9.6〜11.3 tok/s` 用）公式 DS41-1214 DSpark を `Q2_K` 圧縮します（約 43 秒）：
-   ```bash
-   python3 /opt/ds41-mxfp4-lossless/scripts/quantize_dspark_q2k.py \
-     --quantize-bin /opt/ds41-mxfp4-lossless/bin/llama-quantize \
-     --src /path/to/dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf \
-     --dst /opt/ds41-mxfp4-lossless/models/dspark-1214-exps-q2k.gguf
-   ```
-4. サーバ起動：
-   ```bash
-   # 単一ユーザ最速（9.6〜11.3 tok/s, Swap=0 B）
-   MODEL_GGUF=/path/to/DeepSeek-V4.1-Flash-1214-MXFP4-experts-r844-00001-of-00044.gguf \
-   EXACT_PACK=/path/to/ds41_1214_exact_pack \
-   H64_STUB=/path/to/ds41_1214_meta_h64_stub \
-     /opt/ds41-mxfp4-lossless/scripts/run_single_q2k_dspark_detgap.sh
+すべて **公式無改変 4-bit MXFP4（`KL = 0.000`・完全ロスレス）**、内蔵 **1 TB Gen 4 SSD (`ESL01TBTLCZ-27J2-TYN`, `16.0 GT/s x4`)** 単体での実測です。
 
-   # 並列 B=32 スループット（合計 26.4〜29.4 tok/s, Swap=0 B）
-   MODEL_GGUF=/path/to/DeepSeek-V4.1-Flash-1214-MXFP4-experts-r844-00001-of-00044.gguf \
-   EXACT_PACK=/path/to/ds41_1214_exact_pack \
-   H64_STUB=/path/to/ds41_1214_meta_h64_stub \
-   PARALLEL=32 CACHE_GB=94.0 \
-     /opt/ds41-mxfp4-lossless/scripts/run_llama_server_mxfp4.sh
-   ```
+### 1. 単一ユーザー `B = 1` 進化比較（6ドメイン強制切替 vs 同一文脈チャット、`T = 0.0`）
 
-English documentation: [README.md](README.md). License: [MIT](LICENSE).
+| 世代 | 6ドメイン切替 **COLD** | 6ドメイン切替 **WARM** (E2E) | 同一文脈 **日本語** (`ja_jokyu_2nd`) | 同一文脈 **英語数学** (`math_2nd`) | Swap | 生ログ |
+|---|---:|---:|---:|---:|---:|---|
+| `v6.6` (旧 V1.0) | `9.59` *(4問)* | `9.84` *(4問)* | — | — | `0 B` | [`benchmarks/`](benchmarks/) |
+| `v7.0c` (`'ASCH'` + FP32 `__shfl_sync` `151 GiB/s`) | `9.46 tok/s` | `9.76 tok/s` (`8.43`) | — | **`28.35 tok/s`** (`181.3 ms/step`, `n_max=5`) | `0 B` | [`ds41_gb10_mxfp4_v70c_asch.json`](benchmarks/ds41_gb10_mxfp4_v70c_asch.json) |
+| `v7.2b` (Dual-Stream + `'ZR72'` `k=1` 精度 `87.0%`) | `9.68 tok/s` | `9.93 tok/s` (`8.53`) | `19.09 tok/s` | `25.80 tok/s` | `0 B` | [`ds41_gb10_mxfp4_v72b.json`](benchmarks/ds41_gb10_mxfp4_v72b.json) |
+| **★ V8 (`v7.3`: ステップ差分 `reap` + S3-FIFO + 2-Hop `'ZR72'`)** | **`10.13 tok/s`** | **`10.18 tok/s`** (**`8.75`**) | **`19.30 tok/s`** *(E2E `18.62`)* | **`25.75 tok/s`** *(E2E `23.42`)* | **`0 B`** | [`ds41_gb10_mxfp4_v73_break10.json`](benchmarks/ds41_gb10_mxfp4_v73_break10.json) |
+
+### 2. 公式 [`knapcio/speedbench`](https://github.com/knapcio/speedbench) `--mode quick`（6カテゴリ交互 30問 × 160 tok, `T = 0`, エラー 0, `Swap = 0 B`）
+
+`speedbench --mode quick` は毎問カテゴリを切り替える（`agentic → longctx → multilingual → prose → structured → code`）ため、キャッシュミス時のデコード速度は **NVMe 読込帯域にほぼ正比例** します：
+
+| カテゴリ (`n`問) | **KISN V8 (`llama.cpp` + ASCH) — 標準 Gen 4 NVMe (`5.2 GB/s`)** | 参考: `ds41-fast` TP=1 (専用C++) — Gen 5 NVMe (`10.0 GB/s`) | SSD 帯域正規化効率 (`tok/s` / `GB/s`) |
+|---|---:|---:|---:|
+| **ALL (幾何平均, `n=30`)** | **`8.41 tok/s`** `[8.1, 8.8]` *(中央値 TTFT `156.8 ms`)* | `19.4 tok/s` | **KISN V8: `1.62`** vs `ds41-fast: 1.94` (**`83.5%`**) |
+| Structured (`n=4`) | **`9.4 tok/s`** *(最高 `10.6`)* | `21.4 tok/s` | — |
+| Multilingual (`n=4`) | **`8.8 tok/s`** *(最高 `9.5`)* | `18.5 tok/s` | — |
+| Code (`n=6`) | **`8.3 tok/s`** *(最高 `9.8`)* | `19.8 tok/s` | — |
+| Agentic (`n=4`) | **`8.2 tok/s`** *(最高 `9.3`)* | `19.5 tok/s` | — |
+| Long context (`n=4`) | **`8.1 tok/s`** *(最高 `9.8`)* | `18.5 tok/s` | — |
+| Prose (`n=8`) | **`8.1 tok/s`** *(最高 `9.0`)* | `19.2 tok/s` | — |
+
+未編集 `speedbench` 生ログ: [`benchmarks/speedbench_v73_quick_gb10_gen4.json`](benchmarks/speedbench_v73_quick_gb10_gen4.json)。
+> **物理ボトルネックの要点**：
+> - **キャッシュヒット主体（同一文脈の通常会話）**: LPDDR5X ＋ CUDA カーネル律速 → Gen 4 環境でも **`19.3〜28.4 tok/s`** を達成。
+> - **キャッシュミス主体（毎問ドメイン切替 `speedbench`）**: NVMe 帯域律速（Gen 4 は `3.62 ms/exp`、Gen 5 は `1.67 ms/exp`、200G RoCE NVMe-oF は `0.88 ms/exp`）。Gen 5 搭載 Spark や 200G RoCE 構成では `'ASCH'` v1.1 が自動的に `zr_k=2..4 / wrap_pf_k=8..12 / miss_batch=8` を解放します。
+
+---
+
+## アーキテクチャ図 ＆ 帯域占有タイミングチャート
+
+<p align="center">
+  <img src="docs/gb10_mxfp4_v70c_block_diagram.png" alt="KISN V8 ブロック図" width="900" /><br/>
+  <img src="docs/gb10_mxfp4_improved_timing_chart.png" alt="帯域占有タイミングチャート改善比較" width="900" />
+</p>
+
+---
+
+## 全 4 対象モデル × ストレージ階層 `'ASCH'` v1.1 コンパイル一覧
+
+| 対象モデル | MoE 構成 | GB10 Gen 4 (`4.85 GiB/s`) | GB10 Gen 5 (`10.5 GiB/s`) | 200G RoCE (`20 GiB/s`) | バイナリ | 起動スクリプト |
+|---|---|---|---|---|---|---|
+| **DeepSeek-V4.1-Flash-1214 (552B)** | 40 MoE (`L00..L39`), 384体, top-8 | `wrap_k=4, zr_k=1, mb=4` | `wrap_k=8, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `492 B` | [`run_v8_asch_mxfp4.sh`](scripts/run_v8_asch_mxfp4.sh) |
+| **LingSante-3.1-flash (560B)** | 68 MoE (`L04..L71`), 512体, top-8 | `wrap_k=4, zr_k=1, lv69=1` | `wrap_k=10, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `716 B` | [`run_v8_lingsante.sh`](scripts/run_v8_lingsante.sh) |
+| **NemoChonk-Flash (422B-A24B)** | 36 インターリーブ MoE / 92層, 512体, top-10 | `wrap_k=4, zr_k=1, mb=4` | `wrap_k=10, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `460 B` | [`run_v8_nemochonk.sh`](scripts/run_v8_nemochonk.sh) |
+| **Kimi-3.1-Pro (2.78T)** | 92 MoE (`L01..L92`), 896体, top-8 | *(Orchestra 136G RAID0: `wrap_k=8, zr_k=3, mb=8, lv69=1`)* | — | — | `908 B` | [`kimi-k31-pro-gb10/`](../kimi-k31-pro-gb10/) |
+
+---
+
+## 謝辞・先行研究・クリーンルーム監査（Credits & Clean-Room Audit）
+
+本パッケージのコード（`src/unit_gpu_v8_asch_mxfp4.cu`, `asch/automaton_scheduler_compiler.py`, スクリプト群）はすべて **100% クリーンルーム独自実装（MIT ライセンス・他プロジェクトからのコード流用ゼロ）** です。`knapcio/ds41-fast` の全 809 ソースファイルとの自動照合により、**共通関数名 0 件・独自ロジックの連続 3 行一致 0 件**（一致は標準 ARM64 `dmb osh` バリア慣用句のみ）を確認済みです。
+
+着想元となった公開プロジェクト・先行研究を以下に明記します：
+- **[`llama.cpp` / `ggml`](https://github.com/ggml-org/llama.cpp)**: 基盤推論エンジン、GGUF、CUDA バックエンド、OpenAI 互換サーバ。
+- **[DeepSeek AI (`DeepSeek-V4.1-Flash-1214` / `DSpark`)](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)**: 公式 4-bit MXFP4 重みおよび DFlash ドラフタ。
+- **[`knapcio/ds41-fast`](https://github.com/knapcio/ds41-fast) (MIT License)**・**[`knapcio/speedbench`](https://github.com/knapcio/speedbench)**: 以下の 3 点の設計知見から着想を得ています（いずれもゼロから独自実装）：(1) 層別不均等ホット枠配分 (`CAP_PROFILE=routed`)、(2) 実モデル次層ルータによるゼロショット先読み (`DS41_OFFLOAD_ROUTER_PRED` → 全トークン投票 `min_votes=2`・2-Hop `L→L+2` を備えた独自 `'ZR72'`)、(3) 低再現率スキップ層（`L0, L1, L15, L16`）の分析。また単一ストリーム実測に `speedbench` を使用しました。
+- **先行研究**: **AdapMoE** (2024), **MoE-Infinity** (2024), **HOBBIT** (2024)（層別不均等キャッシュ）／ **Pre-gated MoE** (ISCA 2024), **Fate** (2025), **ProMoE** (2024)（次層ルータ先読み）／ **S3-FIFO** (Yang et al., SOSP 2023)（頻度ゲート昇格保護）。
+
+ライセンス: [MIT](LICENSE) · 英語版: [README.md](README.md)

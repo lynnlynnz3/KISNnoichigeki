@@ -1,0 +1,17 @@
+{
+  "gpu_name": "Orchestra 8xV100 + RTX 3090",
+  "sm": "sm_86",
+  "sm_count": 82,
+  "lossless_verified": 1,
+  "max_abs_err": 1.5e-08,
+  "nvme_bw_gibs": 11.8,
+  "wrap_gap_ms": 14.0,
+  "fused_bw_ctas8_gibs": 420.0,
+  "fused_bw_ctas16_gibs": 540.0,
+  "fused_bw_m2_gibs": 480.0,
+  "fused_bw_m3_gibs": 190.0,
+  "fused_bw_m4_gibs": 120.0,
+  "best_fused_ctas": 16,
+  "best_fused_max_m": 4,
+  "best_miss_batch_exps": 4
+}

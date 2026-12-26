@@ -1,85 +1,124 @@
-# DeepSeek-V4.1-Flash (552B) — 100% Unmodified 4-bit MXFP4 Lossless on 1× NVIDIA DGX Spark (128 GiB, Local Gen4 NVMe)
+# KISNnoichigeki V8 — Universal `'ASCH'` Automaton Compiler & 100% Lossless Pure MXFP4 Engine for `llama.cpp`
 
-> **100% Official Unmodified 4-bit MXFP4 Weights · 100% Real Local Gen4 NVMe (`~4.9 GiB/s`) · `Swap = 0 B` · Zero Network / Zero Remote Offload · Standard `llama.cpp` + Official DSpark**
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 📘 **[ASCH Spec & Guide](docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Core Tech One-Pager](docs/CORE_TECH_ONEPAGER.md)** · 🖼️ **[Technical Poster](docs/asch_v1_technical_poster.png)** · 📊 **[Raw Benchmark Logs](benchmarks/)**
 
-This package provides the reproducible CUDA engine, launch scripts, prebuilt ARM64 (`sm_121a`) binaries, and raw benchmark logs for running **DeepSeek-V4.1-Flash-1214 (552B MoE, 270 GiB exact MXFP4 pack)** on a **single portable NVIDIA DGX Spark (128 GiB UMA)** using only its internal Gen4 NVMe drive.
+> **100% Unmodified Official 4-bit MXFP4 (`KL = 0.000`) · Generic `llama.cpp` Drop-In Engine · Multi-Model (`DS41-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · Auto-Adapts to Gen 4 NVMe, Gen 5 NVMe & 200G RoCE NVMe-oF · `Swap = 0 B`**
 
----
-
-## Headline Results (Honestly Separated: Single-User `B=1` vs. Multi-Sequence Aggregate `B=16 / B=32`)
-
-All runs below execute **100% unmodified 4-bit MXFP4 target weights** on **1× DGX Spark (GB10, `sm_121a`, CUDA 13.0)** from **local Gen4 NVMe** with **`Swap = 0 B`** strictly verified.
-
-### 1. Single-User Interactive (`B = 1`, 4 Cross-Domain Prompts: `ja_history`, `math_gsm8k`, `code_py`, `ja_med`, Greedy `T = 0.0`)
-
-| Configuration (`B = 1`, `Swap = 0 B`) | `ja_history` | `math_gsm8k` | `code_py` | `ja_med` | **4-Prompt Decode** | **4-Prompt E2E** | Accept / Notes |
-|---|---:|---:|---:|---:|---:|---:|---|
-| Pure `T=1` (`96.0 GiB` Exact LRU + `sm_121a` FP4 TC + `MADV_NOHUGEPAGE`) | `6.80` | `8.09` | `7.66` | `8.15` | **`7.81 tok/s`** | **`5.15 tok/s`** | No drafter baseline (Multi-turn KV reuse: TTFT `2.83 s`, Decode **`8.55 tok/s`**) |
-| **★ Cold 4-Prompt Champion**: `95.0–96.5 GiB` Exact LRU + **Compact `Q2_K` DSpark (`4.79 GiB`)** + `p_min=0.65` + **Deterministic Gap Scheduler** | **`6.96`** | **`10.90`** | **`10.52`** *(E2E `6.51`)* | **`9.46`** *(E2E `6.74`)* | **`9.59–9.62 tok/s`** (`+23.2%`) | **`5.74–5.85 tok/s`** (`+13.6%`) | **`91.6%` accept**, `tail_sync=0.0 ms`, `gap_pf=201/448` (`reap=0.0 ms`) |
-| **★ Warm 4-Prompt Champion** *(Interactive warm cache)* | **`8.69`** *(TTFT `4.10 s`)* | **`11.31`** *(E2E **`6.88`**)* | **`10.02`** *(E2E `6.07`)* | **`8.95`** *(E2E `6.61`)* | **`9.84 tok/s`** (`+26.0%`) | **`6.29 tok/s`** (`+22.1%`) | **`88.3%` accept**, Peak **`11.31 tok/s`** / **`6.88 tok/s` E2E** |
-
-### 2. Multi-Sequence Parallel Batch Throughput (`B = 16 / B = 32` Aggregate — **NOT** single-user speed)
-
-| Configuration (`Swap = 0 B`, `94.0 GiB` Exact LRU) | `B` | Total Tokens | `TTFT` | **Aggregate Decode** | Per-Sequence | **Aggregate E2E** | Raw JSON |
-|---|---:|---:|---:|---:|---:|---:|---|
-| `multi_seq_b16_exact4b` (`n_ubatch=512`) | **16** | `1,024` | `59.46 s` | **`19.13 tok/s`** | `1.20 tok/s/seq` | **`9.13 tok/s`** | [`ds41_gb10_mxfp4_par16_32.json`](benchmarks/ds41_gb10_mxfp4_par16_32.json) |
-| `multi_seq_b32_exact4b` (`n_ubatch=512`) | **32** | `2,048` | `92.65 s` | **`26.44 tok/s`** | `0.83 tok/s/seq` | **`12.13 tok/s`** | [`ds41_gb10_mxfp4_par16_32.json`](benchmarks/ds41_gb10_mxfp4_par16_32.json) |
-| **★ `b32_single_pass_64t`** (`n_ubatch=2048`) | **32** | `2,048` | `88.83 s` | **`29.37 tok/s`** | `0.92 tok/s/seq` | **`13.01 tok/s`** | [`ds41_gb10_mxfp4_b32_e2e_opt.json`](benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json) |
-| **★ `b32_single_pass_128t`** (`n_ubatch=2048`) | **32** | `4,096` | `85.22 s` | **`24.65 tok/s`** | `0.77 tok/s/seq` | **`16.38 tok/s`** | [`ds41_gb10_mxfp4_b32_e2e_opt.json`](benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json) |
-| `b32_shared_kv_128t` (Shared Prefix KV) | **32** | `4,096` | **`52.61 s`** | `15.24 tok/s` | `0.48 tok/s/seq` | `12.83 tok/s` | [`ds41_gb10_mxfp4_b32_e2e_opt.json`](benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json) |
+<p align="center">
+  <img src="docs/asch_v1_technical_poster.png" alt="KISNnoichigeki V8 ASCH v1.1 Automaton Scheduler Compiler Technical Poster" width="960" />
+</p>
 
 ---
 
-## Key Engineering Optimizations (100% Standard Systems & CUDA)
+## What's New in KISNnoichigeki V8 (`v8.0-asch-mxfp4`)
 
-1. **`MADV_NOHUGEPAGE` Zero-Compaction UMA Pool (`unit_gpu_v66_ttft.cu`)**: Eliminated 34.5M synchronous Linux THP memory compaction stalls (`defrag = [madvise]` on Ubuntu GB10), stabilizing local Gen4 NVMe `io_uring O_DIRECT` reads at **`4.74–4.91 GiB/s`**.
-2. **Blackwell `sm_121a` Native MXFP4 Tensor Core Kernel (`mma.sync.aligned.m16n8k64...e2m1`)**: Executes exact 4-bit MXFP4 expert GEMM natively on Blackwell FP4 Tensor Cores (`TC_MIN_PAIRS=1`, `scalar_u=0`).
-3. **Speculative Cache Admission Fix (`LLAMA_UNIT_GPU_SPEC_ADMIT_MAX_TC=16`)**: Prevents `tc = 2..16` speculative verification from bypassing the Exact CLOCK-LRU cache (slashed stream fallbacks `15,467 → 3,163` and boosted single-user DSpark `+54.7%` on math / `+47.6%` on code).
-4. **Compact Expert-Only `Q2_K` Official DSpark (`scripts/quantize_dspark_q2k.py`)**: Quantizes only the 9 routed expert tensors of official `dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf` (`7.43 GiB → 4.79 GiB`) while preserving all 69 dense/attention/Markov/confidence tensors in exact original precision (`Q8_0/BF16/F32`), returning **`+2.64 GiB`** to the target 4-bit Exact cache (`96.5 GiB`, `Swap = 0 B`). Paired with Confidence Head truncation (`--spec-draft-p-min 0.65`), acceptance rises to **`91.6%`**.
-5. **Deterministic Gap Scheduler (`LLAMA_UNIT_GPU_DET_GAP_SCHED=1`, `LLAMA_UNIT_GPU_GAP_PREFETCH_K=4`)**:
-   - **2-Phase Deferred Unpin**: Hides per-layer `cudaEventSynchronize` behind the next layer's Attention/Router launch, cutting `tail_sync` from **`23–39 ms → 0.0 ms`**.
-   - **Deterministic `L39 → L0` Async `io_uring` Prefetch**: Submits up to 4 high-frequency evicted experts during the deterministic `~15–20 ms` NVMe-idle window while `lm_head + DSpark` execute on GPU, achieving **`201 / 448` (`44.9%`) prefetch hits at `reap = 0.0 ms` wait**.
-
----
-
-## Quick Start on 1× NVIDIA DGX Spark (ARM64 `sm_121a`)
-
-1. Download the prebuilt ARM64 release tarball `ds41-mxfp4-lossless-gb10-v1.0-arm64.tar.gz` from [GitHub Releases](https://github.com/lynnlynnz3/KISNnoichigeki/releases).
-2. Install into `/opt/ds41-mxfp4-lossless`:
-   ```bash
-   RELEASE_TARBALL=/path/to/ds41-mxfp4-lossless-gb10-v1.0-arm64.tar.gz \
-     ./scripts/install_mxfp4_dgx_spark.sh
-   ```
-3. (For Single-User `9.6–11.3 tok/s`) Compact official DS41-1214 DSpark experts to `Q2_K` (`~4.8 GiB`, takes ~43 s):
-   ```bash
-   python3 /opt/ds41-mxfp4-lossless/scripts/quantize_dspark_q2k.py \
-     --quantize-bin /opt/ds41-mxfp4-lossless/bin/llama-quantize \
-     --src /path/to/dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf \
-     --dst /opt/ds41-mxfp4-lossless/models/dspark-1214-exps-q2k.gguf
-   ```
-4. Launch the OpenAI-compatible server:
-   ```bash
-   # Single-User Champion (9.6-11.3 tok/s, Swap=0 B):
-   MODEL_GGUF=/path/to/DeepSeek-V4.1-Flash-1214-MXFP4-experts-r844-00001-of-00044.gguf \
-   EXACT_PACK=/path/to/ds41_1214_exact_pack \
-   H64_STUB=/path/to/ds41_1214_meta_h64_stub \
-     /opt/ds41-mxfp4-lossless/scripts/run_single_q2k_dspark_detgap.sh
-
-   # Multi-Sequence B=32 Aggregate Throughput (26.4-29.4 tok/s total, Swap=0 B):
-   MODEL_GGUF=/path/to/DeepSeek-V4.1-Flash-1214-MXFP4-experts-r844-00001-of-00044.gguf \
-   EXACT_PACK=/path/to/ds41_1214_exact_pack \
-   H64_STUB=/path/to/ds41_1214_meta_h64_stub \
-   PARALLEL=32 CACHE_GB=94.0 \
-     /opt/ds41-mxfp4-lossless/scripts/run_llama_server_mxfp4.sh
-   ```
+1. **First-Run Lossless Self-Profiler + `'ASCH'` v1.1 Automaton Scheduler Compiler (`asch/automaton_scheduler_compiler.py`)**:
+   - On first launch (~15 s), profiles GPU memory bandwidth across `m = 1..4` and NVMe throughput, verifies every candidate CUDA kernel against an exact FP32 scalar reference (**`max_abs_err = 1.49e-08`**), and compiles a **`460–908 B`** binary Automaton schedule (`'ASCH'`) for O(1) zero-overhead runtime dispatch.
+   - **Auto-Scales Across Storage Tiers (Gen 4 / Gen 5 / 200G RoCE NVMe-oF)**:
+     - **PCIe Gen 4 ×4 (`~4.85 GiB/s`, `3.62 ms/exp`)**: `wrap_pf_k=4`, `zr_k=1`, `miss_batch=4`
+     - **PCIe Gen 5 ×4 (`~10.5 GiB/s`, `1.67 ms/exp`)**: `wrap_pf_k=8..10`, `zr_k=2`, `miss_batch=8`
+     - **200G RoCE NVMe-oF RAM Pool (`~20 GiB/s`, `0.88 ms/exp`)**: `wrap_pf_k=12`, `zr_k=4`, `miss_batch=8`
+2. **V8 Lossless Blackwell `sm_121a` CUDA Engine (`src/unit_gpu_v8_asch_mxfp4.cu`)**:
+   - **Non-volatile Blackwell PTX `cvt.rn.f16x2.e2m1x2` 2-neuron fused kernel** (`152.1 GiB/s` at `m=1`, `142.4 GiB/s` at `m=2`, `max_abs_err = 1.77e-08`) + **Dual-Stream `Fused (m=1..2) ∥ TC16 (m>=3)`** concurrent execution.
+   - **Zero-Shot All-Token Next-Layer Router Lookahead (`'ZR72'`)** with multi-token consensus voting (`min_votes=2`), 1:1 layer-width matching (`k=1` on Gen 4, `k=2` on Gen 5), non-blocking `try_reap`, and **2-Hop `L → L+2` fallback** (`7.4 ms` hide window), reaching **`87.0%` prefetch precision (`3,666 / 4,216`)**.
+   - **Per-Step Closed-Loop `reap_delta_ms` Controller + S3-FIFO Frequency-Gated Admission (`FREQ_GATE_ADMIT=1`)** preventing one-hit wonders from evicting hot working-set experts.
+3. **Multi-Model Ready (`DS41-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`)**:
+   - Generalized `kMaxExpertsSupported = 1024`, dynamic `first_moe_layer .. n_layers_span`, non-contiguous & interleaved MoE layer discovery (`find_next_valid_moe_layer`, skipping LingSante's 4 dense prefix layers `L00..L03` and NemoChonk's 56 interleaved GDP/DSA/Dense layers!), and configurable `LLAMA_UNIT_GPU_ZR_SKIP_LAYERS`.
+   - Includes **13 precompiled `'ASCH'` schedules** across all 4 models × Gen 4 / Gen 5 / 200G RoCE / Orchestra RAID0 (`asch/compiled_examples/v8_matrix_summary.json`).
+4. **Zero-Install Node-2 200G RoCE NVMe-oF Support (`scripts/setup_roce_nvmeof_pool.sh`)**:
+   - Export a second Spark's spare RAM (`brd`) or NVMe over standard Linux kernel `nvmet-rdma` so Node-1's `ASCH` + `io_uring O_DIRECT` engine transparently scales to `~20 GB/s` with **zero second `llama.cpp` install**.
 
 ---
 
-## Repository Contents
+## Verified Benchmarks on 1× NVIDIA DGX Spark GB10 (Stock PCIe Gen 4 ×4 NVMe `4.85 GiB/s` = `5.2 GB/s`, `Swap = 0 B`)
 
-- `src/unit_gpu_v66_ttft.cu` — Blackwell `sm_121a` MXFP4 Tensor Core + `MADV_NOHUGEPAGE` + `io_uring O_DIRECT` + `SPEC_ADMIT_MAX_TC` + Deterministic Gap Scheduler engine.
-- `src/ds41_gb10_mxfp4_par16_32_bench.cpp` / `src/ds41_gb10_mxfp4_b32_e2e_opt.cpp` — Multi-sequence `B=16 / B=32` exact 4-bit MXFP4 benchmarks.
-- `scripts/` — Installer, `Q2_K` DSpark compactor, single-user & `B=32` server launchers, and benchmark runner.
-- `benchmarks/` — Complete unedited raw JSON logs for every number reported above.
+All numbers below use **100% unmodified official 4-bit MXFP4 weights (`KL = 0.000`)** on a **single stock 1 TB NVIDIA DGX Spark GB10** (`nvme0n1: ESL01TBTLCZ-27J2-TYN`, `16.0 GT/s PCIe Gen 4 ×4`, measured `4.85 GiB/s`).
 
-Japanese documentation: [README_JA.md](README_JA.md). License: [MIT](LICENSE).
+### 1. Single-User `B = 1` Progression (Same-Context Chat vs. 6-Domain Forced Switching, `T = 0.0`)
+
+| Engine Version | 6-Domain Switch **COLD** | 6-Domain Switch **WARM** (E2E) | Same-Context **JA** (`ja_jokyu_2nd`) | Same-Context **EN Math** (`math_2nd`) | Swap | Raw JSON |
+|---|---:|---:|---:|---:|---:|---|
+| `v6.6` (Previous V1.0) | `9.59` *(4 prompts)* | `9.84` *(4 prompts)* | — | — | `0 B` | [`benchmarks/`](benchmarks/) |
+| `v7.0c` (`'ASCH'` + FP32 `__shfl_sync` `151 GiB/s`) | `9.46 tok/s` | `9.76 tok/s` (`8.43`) | — | **`28.35 tok/s`** (`181.3 ms/step`, `n_max=5`) | `0 B` | [`ds41_gb10_mxfp4_v70c_asch.json`](benchmarks/ds41_gb10_mxfp4_v70c_asch.json) |
+| `v7.2b` (Dual-Stream + `'ZR72'` `k=1` `87.0%` prec.) | `9.68 tok/s` | `9.93 tok/s` (`8.53`) | `19.09 tok/s` | `25.80 tok/s` | `0 B` | [`ds41_gb10_mxfp4_v72b.json`](benchmarks/ds41_gb10_mxfp4_v72b.json) |
+| **★ V8 (`v7.3`: Per-step `reap` + S3-FIFO + 2-Hop `'ZR72'`)** | **`10.13 tok/s`** | **`10.18 tok/s`** (**`8.75`**) | **`19.30 tok/s`** *(E2E `18.62`)* | **`25.75 tok/s`** *(E2E `23.42`)* | **`0 B`** | [`ds41_gb10_mxfp4_v73_break10.json`](benchmarks/ds41_gb10_mxfp4_v73_break10.json) |
+
+### 2. Official [`knapcio/speedbench`](https://github.com/knapcio/speedbench) `--mode quick` (30 Interleaved Prompts × 160 tok, `T = 0`, `0` Drops, `Swap = 0 B`)
+
+Because `speedbench --mode quick` switches domain on every single request (`agentic → longctx → multilingual → prose → structured → code`), decode speed under cache misses scales linearly with NVMe read bandwidth:
+
+| Category (`n` prompts) | **KISN V8 (`llama.cpp` + ASCH) — Stock Gen 4 NVMe (`5.2 GB/s`)** | Reference: `ds41-fast` TP=1 (Custom C++) — Gen 5 NVMe (`10.0 GB/s`) | SSD-BW Normalized Efficiency (`tok/s` per `GB/s` NVMe) |
+|---|---:|---:|---:|
+| **ALL (geomean, `n=30`)** | **`8.41 tok/s`** `[8.1, 8.8]` *(median TTFT `156.8 ms`)* | `19.4 tok/s` | **KISN V8: `1.62`** vs `ds41-fast: 1.94` (**`83.5%`**) |
+| Structured (`n=4`) | **`9.4 tok/s`** *(peak `10.6`)* | `21.4 tok/s` | — |
+| Multilingual (`n=4`) | **`8.8 tok/s`** *(peak `9.5`)* | `18.5 tok/s` | — |
+| Code (`n=6`) | **`8.3 tok/s`** *(peak `9.8`)* | `19.8 tok/s` | — |
+| Agentic (`n=4`) | **`8.2 tok/s`** *(peak `9.3`)* | `19.5 tok/s` | — |
+| Long context (`n=4`) | **`8.1 tok/s`** *(peak `9.8`)* | `18.5 tok/s` | — |
+| Prose (`n=8`) | **`8.1 tok/s`** *(peak `9.0`)* | `19.2 tok/s` | — |
+
+Raw unedited `speedbench` log: [`benchmarks/speedbench_v73_quick_gb10_gen4.json`](benchmarks/speedbench_v73_quick_gb10_gen4.json).
+> **Key Physics Takeaway**:
+> - **Hit-dominated (Same-Context Chat)**: Memory-bandwidth & CUDA-kernel bound → **`19.3–28.4 tok/s`** even on Gen 4!
+> - **Miss-dominated (Cross-Domain `speedbench`)**: NVMe-bandwidth bound (`3.62 ms/exp` on Gen 4 vs `1.67 ms/exp` on Gen 5 vs `0.88 ms/exp` on 200G RoCE NVMe-oF). On a Gen 5 Spark or 200G RoCE pool, `'ASCH'` v1.1 automatically unlocks `zr_k = 2..4`, `wrap_pf_k = 8..12`, and `miss_batch = 8`.
+
+### 3. Multi-Sequence Parallel Throughput (`B = 16 / B = 32` Aggregate, `Swap = 0 B`)
+- `B = 16`: **`19.13 tok/s`** aggregate (`9.13 tok/s` E2E) · `B = 32`: **`26.44–29.37 tok/s`** aggregate (**`16.38 tok/s`** E2E @ 128t) — logs in [`benchmarks/ds41_gb10_mxfp4_par16_32.json`](benchmarks/ds41_gb10_mxfp4_par16_32.json) & [`benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json`](benchmarks/ds41_gb10_mxfp4_b32_e2e_opt.json).
+
+---
+
+## Architecture & Timing Charts
+
+<p align="center">
+  <img src="docs/gb10_mxfp4_v70c_block_diagram.png" alt="KISN V8 Block Diagram" width="900" /><br/>
+  <img src="docs/gb10_mxfp4_improved_timing_chart.png" alt="Before/After Bandwidth-Occupancy Timing Chart" width="900" />
+</p>
+
+---
+
+## Multi-Model `'ASCH'` v1.1 Compiled Matrix (`asch/compiled_examples/v8_matrix_summary.json`)
+
+| Target Model | MoE Topology | GB10 Gen 4 (`4.85 GiB/s`) | GB10 Gen 5 (`10.5 GiB/s`) | 200G RoCE Pool (`20 GiB/s`) | Binary | Launcher |
+|---|---|---|---|---|---|---|
+| **DeepSeek-V4.1-Flash-1214 (552B)** | 40 MoE (`L00..L39`), 384 exp, top-8 | `wrap_k=4, zr_k=1, mb=4` | `wrap_k=8, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `492 B` | [`run_v8_asch_mxfp4.sh`](scripts/run_v8_asch_mxfp4.sh) |
+| **LingSante-3.1-flash (560B)** | 68 MoE (`L04..L71`), 512 exp, top-8 | `wrap_k=4, zr_k=1, lv69=1` | `wrap_k=10, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `716 B` | [`run_v8_lingsante.sh`](scripts/run_v8_lingsante.sh) |
+| **NemoChonk-Flash (422B-A24B)** | 36 interleaved MoE / 92L, 512 exp, top-10 | `wrap_k=4, zr_k=1, mb=4` | `wrap_k=10, zr_k=2, mb=8` | `wrap_k=12, zr_k=4, mb=8` | `460 B` | [`run_v8_nemochonk.sh`](scripts/run_v8_nemochonk.sh) |
+| **Kimi-3.1-Pro (2.78T)** | 92 MoE (`L01..L92`), 896 exp, top-8 | *(Orchestra 136G RAID0: `wrap_k=8, zr_k=3, mb=8, lv69=1`)* | — | — | `908 B` | [`kimi-k31-pro-gb10/`](../kimi-k31-pro-gb10/) |
+
+---
+
+## Quick Start (Local SSD or 200G RoCE NVMe-oF)
+
+```bash
+# 1. Compile an 'ASCH' binary for your measured hardware profile & target model:
+python3 asch/automaton_scheduler_compiler.py \
+  --hw-profile asch/compiled_examples/hw_profile_gb10_gen5.json \
+  --model-profile asch/compiled_examples/ds41_per_layer_allocation.json \
+  --cache-gib 94.5 \
+  --out-dir /tmp/asch_v8_compiled
+
+# 2. Launch DS41-552B (or run_v8_lingsante.sh / run_v8_nemochonk.sh):
+MODEL_GGUF=/path/to/DeepSeek-V4.1-Flash-1214-MXFP4-experts-r844-00001-of-00044.gguf \
+EXACT_PACK=/path/to/ds41_1214_exact_pack \
+H64_STUB=/path/to/ds41_1214_meta_h64_stub \
+DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
+  ./scripts/run_v8_asch_mxfp4.sh
+
+# 3. (Optional) Zero-install 200G RoCE remote RAM pool on Node-2 (~20 GB/s):
+# Node-2: sudo ./scripts/setup_roce_nvmeof_pool.sh target-ram --ip 10.10.10.2 --ram-gb 112
+# Node-1: sudo ./scripts/setup_roce_nvmeof_pool.sh connect --ip 10.10.10.2 --mount /mnt/roce_experts
+```
+
+---
+
+## Credits, Prior Art & Clean-Room Audit
+
+All code in this package (`src/unit_gpu_v8_asch_mxfp4.cu`, `asch/automaton_scheduler_compiler.py`, scripts) is **100% clean-room original MIT code** with **zero code copied** from external engines (automated audit against all 809 source files of `knapcio/ds41-fast`: **0 shared function names**, **0 copied logic blocks**; only a 3-line standard ARM64 `dmb osh` barrier idiom matched).
+
+We explicitly credit the open-source projects and academic papers that inspired key ideas:
+- **[`llama.cpp` / `ggml`](https://github.com/ggml-org/llama.cpp)**: Foundational inference engine, GGUF format, CUDA backend, and OpenAI-compatible server.
+- **[DeepSeek AI (`DeepSeek-V4.1-Flash-1214` / `DSpark`)](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)**: Official 4-bit MXFP4 weights and DFlash block drafter.
+- **[`knapcio/ds41-fast`](https://github.com/knapcio/ds41-fast) (MIT License)** & **[`knapcio/speedbench`](https://github.com/knapcio/speedbench)**: Inspired three key design insights (all implemented clean-room from scratch here): (1) non-uniform per-layer expert slot allocation (`CAP_PROFILE=routed`), (2) zero-shot next-layer router prefetching (`DS41_OFFLOAD_ROUTER_PRED` → our multi-token voting `min_votes=2` + 2-hop `L→L+2` `'ZR72'`), and (3) low-recall skip-layer analysis (`L0, L1, L15, L16`); plus `speedbench` for reproducible single-stream benchmarking.
+- **Academic Prior Art**: **AdapMoE** (2024), **MoE-Infinity** (Xue et al., 2024), **HOBBIT** (Tang et al., 2024) for per-layer sensitivity-based non-uniform caching; **Pre-gated MoE** (Hwang et al., ISCA 2024), **Fate** (2025), **ProMoE** (2024) for next-layer router lookahead; **S3-FIFO** (Yang et al., SOSP 2023) for frequency-gated admission protection against one-hit wonders.
+
+License: [MIT](LICENSE). Japanese guide: [README_JA.md](README_JA.md).

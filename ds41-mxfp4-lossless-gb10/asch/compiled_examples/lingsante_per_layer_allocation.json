@@ -1,0 +1,623 @@
+{
+  "model": "LingSante-3.1-flash (560B MoE)",
+  "n_layers": 68,
+  "n_experts": 512,
+  "top_k": 8,
+  "expert_bytes": 16777216,
+  "non_moe_gap_ms_per_layer": [
+    0.35,
+    0.35,
+    0.35,
+    1.6,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    1.6,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    1.6,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    1.6,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    1.6,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    1.6,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    1.6,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    1.6,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    1.6
+  ],
+  "layers": [
+    {
+      "layer": 0,
+      "orig_layer": 4,
+      "eff_rank": 212.8,
+      "bias_std": 0.0017,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 1,
+      "orig_layer": 5,
+      "eff_rank": 217.4,
+      "bias_std": 0.0013,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 2,
+      "orig_layer": 6,
+      "eff_rank": 219.6,
+      "bias_std": 0.0014,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 3,
+      "orig_layer": 7,
+      "eff_rank": 223.4,
+      "bias_std": 0.0018,
+      "is_mla": true,
+      "neural_gain_pt": 22.0
+    },
+    {
+      "layer": 4,
+      "orig_layer": 8,
+      "eff_rank": 224.4,
+      "bias_std": 0.0022,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 5,
+      "orig_layer": 9,
+      "eff_rank": 227.7,
+      "bias_std": 0.0015,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 6,
+      "orig_layer": 10,
+      "eff_rank": 230.1,
+      "bias_std": 0.0015,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 7,
+      "orig_layer": 11,
+      "eff_rank": 234.1,
+      "bias_std": 0.0023,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 8,
+      "orig_layer": 12,
+      "eff_rank": 233.6,
+      "bias_std": 0.0017,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 9,
+      "orig_layer": 13,
+      "eff_rank": 239.5,
+      "bias_std": 0.0025,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 10,
+      "orig_layer": 14,
+      "eff_rank": 244.6,
+      "bias_std": 0.0023,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 11,
+      "orig_layer": 15,
+      "eff_rank": 250.1,
+      "bias_std": 0.0029,
+      "is_mla": true,
+      "neural_gain_pt": 22.0
+    },
+    {
+      "layer": 12,
+      "orig_layer": 16,
+      "eff_rank": 241.6,
+      "bias_std": 0.0027,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 13,
+      "orig_layer": 17,
+      "eff_rank": 237.2,
+      "bias_std": 0.0034,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 14,
+      "orig_layer": 18,
+      "eff_rank": 243.8,
+      "bias_std": 0.0031,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 15,
+      "orig_layer": 19,
+      "eff_rank": 247.0,
+      "bias_std": 0.0038,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 16,
+      "orig_layer": 20,
+      "eff_rank": 249.9,
+      "bias_std": 0.0049,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 17,
+      "orig_layer": 21,
+      "eff_rank": 249.0,
+      "bias_std": 0.0057,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 18,
+      "orig_layer": 22,
+      "eff_rank": 261.6,
+      "bias_std": 0.0046,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 19,
+      "orig_layer": 23,
+      "eff_rank": 255.8,
+      "bias_std": 0.0051,
+      "is_mla": true,
+      "neural_gain_pt": 22.0
+    },
+    {
+      "layer": 20,
+      "orig_layer": 24,
+      "eff_rank": 241.5,
+      "bias_std": 0.0066,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 21,
+      "orig_layer": 25,
+      "eff_rank": 237.1,
+      "bias_std": 0.0075,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 22,
+      "orig_layer": 26,
+      "eff_rank": 241.6,
+      "bias_std": 0.0078,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 23,
+      "orig_layer": 27,
+      "eff_rank": 243.3,
+      "bias_std": 0.0091,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 24,
+      "orig_layer": 28,
+      "eff_rank": 241.0,
+      "bias_std": 0.009,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 25,
+      "orig_layer": 29,
+      "eff_rank": 234.5,
+      "bias_std": 0.0107,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 26,
+      "orig_layer": 30,
+      "eff_rank": 234.2,
+      "bias_std": 0.0107,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 27,
+      "orig_layer": 31,
+      "eff_rank": 226.8,
+      "bias_std": 0.0121,
+      "is_mla": true,
+      "neural_gain_pt": 22.0
+    },
+    {
+      "layer": 28,
+      "orig_layer": 32,
+      "eff_rank": 218.1,
+      "bias_std": 0.0135,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 29,
+      "orig_layer": 33,
+      "eff_rank": 213.4,
+      "bias_std": 0.0148,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 30,
+      "orig_layer": 34,
+      "eff_rank": 209.5,
+      "bias_std": 0.0172,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 31,
+      "orig_layer": 35,
+      "eff_rank": 210.1,
+      "bias_std": 0.0184,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 32,
+      "orig_layer": 36,
+      "eff_rank": 201.7,
+      "bias_std": 0.0193,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 33,
+      "orig_layer": 37,
+      "eff_rank": 203.9,
+      "bias_std": 0.0208,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 34,
+      "orig_layer": 38,
+      "eff_rank": 206.8,
+      "bias_std": 0.0242,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 35,
+      "orig_layer": 39,
+      "eff_rank": 208.8,
+      "bias_std": 0.0246,
+      "is_mla": true,
+      "neural_gain_pt": 22.0
+    },
+    {
+      "layer": 36,
+      "orig_layer": 40,
+      "eff_rank": 206.4,
+      "bias_std": 0.026,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 37,
+      "orig_layer": 41,
+      "eff_rank": 213.0,
+      "bias_std": 0.0265,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 38,
+      "orig_layer": 42,
+      "eff_rank": 208.6,
+      "bias_std": 0.0239,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 39,
+      "orig_layer": 43,
+      "eff_rank": 209.2,
+      "bias_std": 0.0253,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 40,
+      "orig_layer": 44,
+      "eff_rank": 213.8,
+      "bias_std": 0.0241,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 41,
+      "orig_layer": 45,
+      "eff_rank": 218.2,
+      "bias_std": 0.0256,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 42,
+      "orig_layer": 46,
+      "eff_rank": 221.2,
+      "bias_std": 0.0267,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 43,
+      "orig_layer": 47,
+      "eff_rank": 224.7,
+      "bias_std": 0.0271,
+      "is_mla": true,
+      "neural_gain_pt": 22.0
+    },
+    {
+      "layer": 44,
+      "orig_layer": 48,
+      "eff_rank": 225.4,
+      "bias_std": 0.0268,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 45,
+      "orig_layer": 49,
+      "eff_rank": 232.7,
+      "bias_std": 0.026,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 46,
+      "orig_layer": 50,
+      "eff_rank": 232.7,
+      "bias_std": 0.0246,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 47,
+      "orig_layer": 51,
+      "eff_rank": 231.8,
+      "bias_std": 0.0237,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 48,
+      "orig_layer": 52,
+      "eff_rank": 234.3,
+      "bias_std": 0.0237,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 49,
+      "orig_layer": 53,
+      "eff_rank": 235.6,
+      "bias_std": 0.0232,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 50,
+      "orig_layer": 54,
+      "eff_rank": 238.4,
+      "bias_std": 0.025,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 51,
+      "orig_layer": 55,
+      "eff_rank": 236.1,
+      "bias_std": 0.0269,
+      "is_mla": true,
+      "neural_gain_pt": 22.0
+    },
+    {
+      "layer": 52,
+      "orig_layer": 56,
+      "eff_rank": 237.1,
+      "bias_std": 0.0184,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 53,
+      "orig_layer": 57,
+      "eff_rank": 238.6,
+      "bias_std": 0.0224,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 54,
+      "orig_layer": 58,
+      "eff_rank": 236.8,
+      "bias_std": 0.0216,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 55,
+      "orig_layer": 59,
+      "eff_rank": 236.7,
+      "bias_std": 0.0204,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 56,
+      "orig_layer": 60,
+      "eff_rank": 237.9,
+      "bias_std": 0.0211,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 57,
+      "orig_layer": 61,
+      "eff_rank": 239.1,
+      "bias_std": 0.0196,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 58,
+      "orig_layer": 62,
+      "eff_rank": 240.5,
+      "bias_std": 0.0192,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 59,
+      "orig_layer": 63,
+      "eff_rank": 241.8,
+      "bias_std": 0.0233,
+      "is_mla": true,
+      "neural_gain_pt": 22.0
+    },
+    {
+      "layer": 60,
+      "orig_layer": 64,
+      "eff_rank": 243.4,
+      "bias_std": 0.0279,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 61,
+      "orig_layer": 65,
+      "eff_rank": 241.4,
+      "bias_std": 0.026,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 62,
+      "orig_layer": 66,
+      "eff_rank": 246.4,
+      "bias_std": 0.0319,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 63,
+      "orig_layer": 67,
+      "eff_rank": 245.6,
+      "bias_std": 0.031,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 64,
+      "orig_layer": 68,
+      "eff_rank": 254.2,
+      "bias_std": 0.0322,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 65,
+      "orig_layer": 69,
+      "eff_rank": 256.6,
+      "bias_std": 0.0344,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 66,
+      "orig_layer": 70,
+      "eff_rank": 252.4,
+      "bias_std": 0.0389,
+      "is_mla": false,
+      "neural_gain_pt": 8.0
+    },
+    {
+      "layer": 67,
+      "orig_layer": 71,
+      "eff_rank": 246.8,
+      "bias_std": 0.0435,
+      "is_mla": true,
+      "neural_gain_pt": 22.0
+    }
+  ]
+}
