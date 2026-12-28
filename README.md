@@ -1,8 +1,27 @@
-# KISNnoichigeki V8 — Universal `'ASCH'` Automaton Compiler & 100% Lossless Pure MXFP4 Engine for `llama.cpp`
+# KISNnoichigeki V8.1 (`Synapse-Direct`) — Universal `'ASCH'` Automaton Compiler & 100% Lossless Pure MXFP4 Engine for `llama.cpp`
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 📦 **[V8 Full Package & Spec (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 📘 **[ASCH Spec & Guide](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Preprint PDF (v3.3)](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 📦 **[V8.1 Package (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 📋 **[V8.1 Changelog & Bug Fixes](ds41-mxfp4-lossless-gb10/CHANGELOG.md)** · 📘 **[ASCH Spec & Guide](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Preprint PDF (v3.3)](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
 
 > **100% Unmodified Official 4-bit MXFP4 (`KL = 0.000`) · Generic `llama.cpp` Drop-In CUDA Engine · Universal `'ASCH'` v1.1 Automaton Compiler · Zero-Sudo 100GbE/200GbE RoCEv2 + Tier-2 RAM Cache · Multi-Model (`DeepSeek-V4.1-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · `Swap = 0 B`**
+
+<p align="center">
+  <img src="ds41-mxfp4-lossless-gb10/docs/synapse_direct_v81_poster_en.jpg" alt="Synapse-Direct V8.1 Technical Poster (English)" width="960" />
+</p>
+
+## ★ What's New in **V8.1 (`Synapse-Direct`)** — 2026-12-28
+
+> **100% Unmodified 4-bit MXFP4 Lossless · Local Gen4 NVMe (`4.59 GiB/s` Measured) + Local Gen5 NVMe (`10.0 GiB/s` Conservative Est. & Precompiled `.asch`) · `Swap = 0 B` · Full Release & Bug-Fix History: [`CHANGELOG.md`](ds41-mxfp4-lossless-gb10/CHANGELOG.md)**
+
+- **Direct-Coupled Attention→Expert Residual Router (`'ZR72'`)**: Strictly held-out verified (`80/20` split, zero regressions) with major jump-layer gains (**`L00→L01 +10.2 pp R@8`**, **`L14→L15 +18.4 pp R@16`**, **`L18→L19 +5.4 pp`**) and **`80.9%`** live prefetch hit rate (`5,344 / 6,604`).
+- **True GPU Compute ∥ Lookahead + NVMe Prefetch Overlap (`unit_gpu_v81_synapse_direct_mxfp4.cu`)** + **0.1 ms Step-Breakdown Profiler (`[SDV2_STEP_PROF]`)** + precompiled Gen4 (`4.6 GiB/s`) & Gen5 (`10.0 GiB/s`) `'ASCH'` schedules.
+- **V8.1 Bug Fixes**: Demand-driven non-blocking reap (removed `il == 0` sync stall), `prefill_bypass_admit` threshold (`tc >= 8 → tc > 20`), `.asch` `wrap_pf_k` env override, unlocked `L01 / L15` jump layers (`ZR_SKIP_LAYERS=0`), and standalone DS41 `libllama.so` pinning (restoring `80.8–91.0%` DSpark acceptance).
+
+| V8.1 `Synapse-Direct` (DS41-552B Pure MXFP4, `96.0 GiB`, `Swap = 0 B`) | COLD 6-Domain | WARM 6-Domain | WARM E2E | SAME-CTX Peak (`math_2nd` / `ja_jokyu_2nd`) | Raw JSON / `.asch` |
+|---|---:|---:|---:|---:|---|
+| **Local Gen4 NVMe *(GB10 Measured, `4.59 GiB/s`)*** | **`10.12 tok/s`** *(dft `84.9%`)* | **`9.91 tok/s`** *(dft `80.8%`)* | **`8.57 tok/s`** *(+36.2% vs v1.0)* | **`25.97`** *(E2E `23.73`)* / **`16.92 tok/s`** | [`v81_gen4_gen5est.json`](ds41-mxfp4-lossless-gb10/benchmarks/ds41_gb10_mxfp4_v81_synapse_direct_gen4_and_gen5est.json) |
+| **Local Gen5 NVMe *(Conservative `10.0 GiB/s` Est.\*)*** | **`~16.06 tok/s`** | **`~15.72 tok/s`** | **`~13.59 tok/s`** | **`~32.5 tok/s`** | [`gen5_10g.asch`](ds41-mxfp4-lossless-gb10/asch/synapse_direct_v81/automaton_schedule_gen5_10g.asch) |
+
+---
 
 <p align="center">
   <img src="ds41-mxfp4-lossless-gb10/docs/asch_v8_technical_poster_en.png" alt="KISNnoichigeki V8 ASCH v1.1 Automaton Scheduler Compiler Technical Poster (English)" width="960" />

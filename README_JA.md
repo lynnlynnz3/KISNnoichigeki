@@ -1,8 +1,27 @@
-# KISNnoichigeki V8 — 汎用 `'ASCH'` オートマトン・コンパイラ ＆ 100% ロスレス Pure MXFP4 `llama.cpp` エンジン
+# KISNnoichigeki V8.1 (`Synapse-Direct`) — 汎用 `'ASCH'` オートマトン・コンパイラ ＆ 100% ロスレス Pure MXFP4 `llama.cpp` エンジン
 
 [🇬🇧 English](README.md) · 📦 **[V8 パッケージ詳細 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 📘 **[ASCH 仕様・解説書](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
 
 > **100% 無改変公式 4-bit MXFP4 (`KL = 0.000`) · 汎用 `llama.cpp` ドロップイン CUDA エンジン · 汎用 `'ASCH'` v1.1 オートマトン・コンパイラ · Zero-Sudo 100GbE/200GbE RoCEv2 ＋ Tier-2 RAM キャッシュ · 全 4 モデル対応 (`DeepSeek-V4.1-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · `Swap = 0 B`**
+
+<p align="center">
+  <img src="ds41-mxfp4-lossless-gb10/docs/synapse_direct_v81_poster_ja.jpg" alt="Synapse-Direct V8.1 技術ポスター (日本語)" width="960" />
+</p>
+
+## ★ **V8.1 (`Synapse-Direct`)** の新機能とバグ修正 — 2026-12-28
+
+> **公式無改変 4-bit MXFP4 完全ロスレス · ローカル Gen4 NVMe（`4.59 GiB/s` 実測）＋ ローカル Gen5 NVMe（`10.0 GiB/s` 保守的推定＆専用 `.asch` 同梱） · `Swap = 0 B` · 全変更・バグ修正履歴: [`CHANGELOG.md`](ds41-mxfp4-lossless-gb10/CHANGELOG.md)**
+
+- **Attention→Expert 直結残差ルーター（`'ZR72'`）**：厳密 80/20 ホールドアウト検証で退行ゼロ、残差ジャンプ層で **`L00→L01 +10.2pt R@8`**・**`L14→L15 +18.4pt R@16`**・**`L18→L19 +5.4pt`**、実推論の先読み的中率 **`80.9%`**（`5,344 / 6,604`）。
+- **GPU 計算∥Lookahead＋NVMe 先読みの完全並列化（`unit_gpu_v81_synapse_direct_mxfp4.cu`）**＋ **0.1ms ステップ内訳プロファイラ（`[SDV2_STEP_PROF]`）**＋ Gen4（`4.6 GiB/s`）/ Gen5（`10.0 GiB/s`）コンパイル済み `'ASCH'` 同梱。
+- **主な V8.1 バグ修正**：`il == 0` 強制 Reap 撤廃（需要駆動非ブロッキング化）、投機検証時 `prefill_bypass_admit` 閾値修正（`tc >= 8 → tc > 20`）、`.asch` による `wrap_pf_k` 上書き修正、`L01 / L15` スキップ解除（`ZR_SKIP_LAYERS=0`）、DS41 専用 `libllama.so` 分離固定（DSpark 受理率 `80.8〜91.0%` 回復）。
+
+| V8.1 `Synapse-Direct`（DS41-552B 無改変 MXFP4, `96.0 GiB`, `Swap = 0 B`） | COLD 6ドメイン | WARM 6ドメイン | WARM E2E | 同一文脈 Peak (`math_2nd` / `ja_jokyu_2nd`) | 生 JSON / `.asch` |
+|---|---:|---:|---:|---:|---|
+| **ローカル Gen4 NVMe *（GB10 実測 `4.59 GiB/s`）*** | **`10.12 tok/s`** *(dft `84.9%`)* | **`9.91 tok/s`** *(dft `80.8%`)* | **`8.57 tok/s`** *(v1.0比 +36.2%)* | **`25.97`** *(E2E `23.73`)* / **`16.92 tok/s`** | [`v81_gen4_gen5est.json`](ds41-mxfp4-lossless-gb10/benchmarks/ds41_gb10_mxfp4_v81_synapse_direct_gen4_and_gen5est.json) |
+| **ローカル Gen5 NVMe *（保守的 `10.0 GiB/s` 推定\*）*** | **`~16.06 tok/s`** | **`~15.72 tok/s`** | **`~13.59 tok/s`** | **`~32.5 tok/s`** | [`gen5_10g.asch`](ds41-mxfp4-lossless-gb10/asch/synapse_direct_v81/automaton_schedule_gen5_10g.asch) |
+
+---
 
 <p align="center">
   <img src="ds41-mxfp4-lossless-gb10/docs/asch_v1_technical_poster.png" alt="KISNnoichigeki V8 ASCH v1.1 オートマトン・スケジューラ・コンパイラ 技術ポスター" width="960" />
