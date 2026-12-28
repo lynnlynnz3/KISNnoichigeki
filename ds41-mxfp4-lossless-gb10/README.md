@@ -10,6 +10,33 @@
 
 ---
 
+## ★ What's New in **V8.1 (`Synapse-Direct`)** — 2026-12-28
+
+> **100% Unmodified 4-bit MXFP4 Lossless · Local Gen4 NVMe (`4.59 GiB/s` Measured) + Local Gen5 NVMe (`10.0 GiB/s` Conservative Est. & Precompiled `.asch`) · `Swap = 0 B` · Full Changelog & Bug Fixes: [`CHANGELOG.md`](CHANGELOG.md)**
+
+<p align="center">
+  <img src="docs/synapse_direct_v81_poster_en.jpg" alt="Synapse-Direct V8.1 Technical Poster (English)" width="960" />
+</p>
+
+1. **Direct-Coupled Attention→Expert Residual Router (`'ZR72'`, `scripts/train_synapse_direct_routers.py`)**: Strictly held-out verified (`80/20` chronological split, zero regressions across all 39 transitions) with large gains on residual-jump layers (**`L00→L01 +10.2 pp R@8`**, **`L14→L15 +13.7 pp R@8 / +18.4 pp R@16`**, **`L18→L19 +5.4 pp`**), achieving **`80.9%` live prefetch hit rate (`5,344 / 6,604`)** on GB10 Gen4 NVMe.
+2. **True GPU Compute ∥ Lookahead + NVMe Prefetch Overlap (`src/unit_gpu_v81_synapse_direct_mxfp4.cu`)**: Launches fused MXFP4 (`m=1..2`) and Blackwell FP4 Tensor Core (`m≥3`) hit kernels **first**, overlapping `'ZR72'` lookahead + `io_uring O_DIRECT` NVMe prefetch submission behind active GPU execution.
+3. **Built-in 0.1 ms Step-Breakdown Profiler (`[SDV2_STEP_PROF]`) + Gen4 & Gen5 (`10.0 GiB/s`) Compiled `'ASCH'` Schedules (`asch/synapse_direct_v81/`)**:
+   - Measured Gen4 (`4.59 GiB/s`, `403` steps): NVMe `io_ms` is **`68.34%`** of decode time (`GPU = 31.66%`; on `tc=6`, `446.8 ms = 103.3 ms GPU + 343.5 ms IO`).
+   - Conservative sustained Gen5 NVMe (`10.0 GiB/s` random 18 MiB `O_DIRECT`, scaling **only** `io_ms` while keeping GPU time 100% fixed): **`1.59×` overall speedup (`tc=6`: `446.8 ms → 261.1 ms`, `1.71×`)**.
+4. **Key V8.1 Bug Fixes** (see full details in [`CHANGELOG.md`](CHANGELOG.md)):
+   - **Demand-Driven Non-Blocking Reap**: Removed unconditional `bool need_wait = (il == 0)` sync stall (`tail_sync = 0.0 ms`, `reap = 1.3–5.2 ms/step`).
+   - **Speculative `prefill_bypass_admit` Threshold Fix (`tc >= 8 → tc > 20`)**: Prevents speculative verification (`tc = 2..16`) from bypassing CLOCK-LRU admission.
+   - **`.asch` `wrap_pf_k` Override Fix**: Explicit `LLAMA_UNIT_GPU_GAP_PREFETCH_K` now overrides `.asch` defaults.
+   - **Unlocked Residual-Jump Layers `L01 / L15` (`LLAMA_UNIT_GPU_ZR_SKIP_LAYERS=0`)**: Unlocks `Synapse-Direct`'s two highest-gain jump layers previously skipped by legacy v7.2 defaults.
+   - **Standalone DS41 `libllama.so` Pinning**: Prevents multi-model build contamination from degrading DSpark hidden-state extraction (`46–69%` → `80.8–84.9%` aggregate, `91.0%` on `code_py`).
+
+| V8.1 `Synapse-Direct` (Pure MXFP4, `96.0 GiB`, `Swap = 0 B`) | COLD 6-Domain | WARM 6-Domain | WARM E2E | SAME-CTX `math_2nd` | SAME-CTX `ja_jokyu_2nd` | Raw JSON / Schedule |
+|---|---:|---:|---:|---:|---:|---|
+| **Local Gen4 NVMe *(GB10 Measured, `4.59 GiB/s`)*** | **`10.12 tok/s`** *(dft `84.9%`)* | **`9.91 tok/s`** *(dft `80.8%`)* | **`8.57 tok/s`** *(+36.2% vs v1.0)* | **`25.97 tok/s`** *(E2E `23.73`)* | **`16.92 tok/s`** *(E2E `16.40`)* | [`ds41_gb10_mxfp4_v81_synapse_direct_gen4_and_gen5est.json`](benchmarks/ds41_gb10_mxfp4_v81_synapse_direct_gen4_and_gen5est.json) |
+| **Local Gen5 NVMe *(Conservative `10.0 GiB/s` Est.\*)*** | **`~16.06 tok/s`** | **`~15.72 tok/s`** | **`~13.59 tok/s`** | **`~32.5 tok/s`** | — | [`automaton_schedule_gen5_10g.asch`](asch/synapse_direct_v81/automaton_schedule_gen5_10g.asch) |
+
+---
+
 ## What's New in KISNnoichigeki V8 (`v8.0-asch-mxfp4`)
 
 1. **First-Run Lossless Self-Profiler + `'ASCH'` v1.1 Automaton Scheduler Compiler (`asch/automaton_scheduler_compiler.py`)**:
