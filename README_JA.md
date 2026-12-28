@@ -21,6 +21,12 @@
 | **ローカル Gen4 NVMe *（GB10 実測 `4.59 GiB/s`）*** | **`10.12 tok/s`** *(dft `84.9%`)* | **`9.91 tok/s`** *(dft `80.8%`)* | **`8.57 tok/s`** *(v1.0比 +36.2%)* | **`25.97`** *(E2E `23.73`)* / **`16.92 tok/s`** | [`v81_gen4_gen5est.json`](ds41-mxfp4-lossless-gb10/benchmarks/ds41_gb10_mxfp4_v81_synapse_direct_gen4_and_gen5est.json) |
 | **ローカル Gen5 NVMe *（保守的 `10.0 GiB/s` 推定\*）*** | **`~16.06 tok/s`** | **`~15.72 tok/s`** | **`~13.59 tok/s`** | **`~32.5 tok/s`** | [`gen5_10g.asch`](ds41-mxfp4-lossless-gb10/asch/synapse_direct_v81/automaton_schedule_gen5_10g.asch) |
 
+### 1コマンド・インストール（1× NVIDIA DGX Spark ARM64 `sm_121a` ビルド済み V8.1 パッケージ）
+ビルド済みバイナリ＋直結ルーター＋Gen4/Gen5 `.asch` 一式（[`ds41-mxfp4-lossless-gb10-v8.1-synapse-direct-arm64.tar.gz`](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/ds41-mxfp4-lossless-gb10-v8.1), `164 MiB`）を自動取得して `/opt/ds41-mxfp4-lossless` へ導入できます：
+```bash
+./ds41-mxfp4-lossless-gb10/scripts/install_mxfp4_v81_dgx_spark.sh
+```
+
 ---
 
 <p align="center">
