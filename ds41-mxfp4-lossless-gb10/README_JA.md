@@ -10,6 +10,33 @@
 
 ---
 
+## ★ **V8.1 (`Synapse-Direct`)** の新機能とバグ修正 — 2026-12-28
+
+> **公式無改変 4-bit MXFP4 完全ロスレス · ローカル Gen4 NVMe（`4.59 GiB/s` 実測）＋ ローカル Gen5 NVMe（`10.0 GiB/s` 保守的推定＆専用 `.asch` 同梱） · `Swap = 0 B` · 全バグ修正・変更履歴: [`CHANGELOG.md`](CHANGELOG.md)**
+
+<p align="center">
+  <img src="docs/synapse_direct_v81_poster_ja.jpg" alt="Synapse-Direct V8.1 技術ポスター (日本語)" width="960" />
+</p>
+
+1. **Attention→Expert 直結残差ルーター（`'ZR72'`, `scripts/train_synapse_direct_routers.py`）**：厳密 80/20 時系列ホールドアウト検証で全 39 遷移退行ゼロ、残差ジャンプ層で **`L00→L01 +10.2pt R@8`**・**`L14→L15 +13.7pt R@8 / +18.4pt R@16`**・**`L18→L19 +5.4pt`** を達成し、実推論の先読み的中率 **`80.9%`（`5,344 / 6,604`）** を記録。
+2. **GPU 計算∥Lookahead＋NVMe 先読みの完全並列オーバーラップ（`src/unit_gpu_v81_synapse_direct_mxfp4.cu`）**：融合 MXFP4（`m=1..2`）と Blackwell FP4 Tensor Core（`m≥3`）のヒット計算を **先に GPU へ投入**し、その裏で `'ZR72'` 予測と `io_uring O_DIRECT` 先読みを並行実行。
+3. **0.1 ms ステップ内訳プロファイラ（`[SDV2_STEP_PROF]`）＋ Gen4 / Gen5（`10.0 GiB/s`）両対応 `'ASCH'` スケジュール（`asch/synapse_direct_v81/`）**：
+   - Gen4 実測（`4.59 GiB/s`, 403 ステップ）：全体時間の **`68.34%`** が NVMe `io_ms`（GPU 固定時間 `31.66%`。`tc=6` は `446.8 ms = GPU 103.3 ms + IO 343.5 ms`）。
+   - Gen5 NVMe 保守的持続帯域 **`10.0 GiB/s`**（`io_ms` のみスケーリング、GPU 時間は完全固定）：全体 **`1.59×`**（`tc=6`: `446.8 ms → 261.1 ms`, **`1.71×`**）。
+4. **主な V8.1 バグ修正**（詳細: [`CHANGELOG.md`](CHANGELOG.md)）：
+   - **需要駆動の非ブロッキング Reap**：`il == 0` 無条件同期待ちを撤廃（`tail_sync = 0.0 ms`, `reap = 1.3〜5.2 ms/step`）。
+   - **投機検証時の `prefill_bypass_admit` 閾値修正（`tc >= 8 → tc > 20`）**：`tc = 2..16` でのキャッシュ昇格バイパスを解消。
+   - **`.asch` による `LLAMA_UNIT_GPU_GAP_PREFETCH_K` 上書き修正**：明示的な環境変数指定を優先。
+   - **残差ジャンプ層 `L01 / L15` のスキップ解除（`LLAMA_UNIT_GPU_ZR_SKIP_LAYERS=0`）**：旧 v7.2 既定スキップを解除し最大利得層を解放。
+   - **DS41 専用 `libllama.so` の分離固定**：他モデル用ビルド混入による DSpark 受理率低下（`46〜69%` → `80.8〜84.9%`, `code_py 91.0%`）を防止。
+
+| V8.1 `Synapse-Direct`（無改変 Pure MXFP4, `96.0 GiB`, `Swap = 0 B`） | COLD 6ドメイン | WARM 6ドメイン | WARM E2E | 同一文脈 `math_2nd` | 同一文脈 `ja_jokyu_2nd` | 生 JSON / スケジュール |
+|---|---:|---:|---:|---:|---:|---|
+| **ローカル Gen4 NVMe *（GB10 実測 `4.59 GiB/s`）*** | **`10.12 tok/s`** *(dft `84.9%`)* | **`9.91 tok/s`** *(dft `80.8%`)* | **`8.57 tok/s`** *(v1.0比 +36.2%)* | **`25.97 tok/s`** *(E2E `23.73`)* | **`16.92 tok/s`** *(E2E `16.40`)* | [`ds41_gb10_mxfp4_v81_synapse_direct_gen4_and_gen5est.json`](benchmarks/ds41_gb10_mxfp4_v81_synapse_direct_gen4_and_gen5est.json) |
+| **ローカル Gen5 NVMe *（保守的 `10.0 GiB/s` 推定\*）*** | **`~16.06 tok/s`** | **`~15.72 tok/s`** | **`~13.59 tok/s`** | **`~32.5 tok/s`** | — | [`automaton_schedule_gen5_10g.asch`](asch/synapse_direct_v81/automaton_schedule_gen5_10g.asch) |
+
+---
+
 ## KISNnoichigeki V8 (`v8.0-asch-mxfp4`) の主な進化点
 
 1. **初回ロスレス・セルフプロファイラ ＋ `'ASCH'` v1.1 オートマトン・スケジューラコンパイラ (`asch/automaton_scheduler_compiler.py`)**:
