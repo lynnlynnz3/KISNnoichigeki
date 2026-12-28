@@ -145,4 +145,4 @@ python3 src/train_kimi_dflash2_b16.py --self-test
 
 ## License
 
-Original source code, kernels, and scripts are MIT-licensed ([`LICENSE`](LICENSE)). No model weights are distributed; obtain third-party model and drafter weights separately under their respective licenses (`NVIDIA Open Model Agreement`, `Kimi-K3.1-Pro License`).
+Original source code, kernels, and scripts are MIT-licensed ([`LICENSE`](../LICENSE)). No model weights are distributed; obtain third-party model and drafter weights separately under their respective licenses (`NVIDIA Open Model Agreement`, `Kimi-K3.1-Pro License`).

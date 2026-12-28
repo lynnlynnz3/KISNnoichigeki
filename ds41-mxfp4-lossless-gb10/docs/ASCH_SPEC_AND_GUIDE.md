@@ -1,10 +1,10 @@
 # `'ASCH'` v1 — Universal Automaton Scheduler Compiler & Binary Format Specification
 
 **対象実装**:
-- コンパイラ本体: [automaton_scheduler_compiler.py](../../experiments/ds41_tieq_delta_proto/automaton_scheduler_compiler.py)
-- 全 4 モデル一括コンパイラ: [compile_all_4_models_asch.py](../../experiments/ds41_tieq_delta_proto/compile_all_4_models_asch.py)
-- C++/CUDA O(1) ローダ (`unit_gpu`): [build_ds41_mxfp4_v70_autotune.py](../../experiments/ds41_tieq_delta_proto/build_ds41_mxfp4_v70_autotune.py) / [build_ds41_mxfp4_v71_turbo.py](../../experiments/ds41_tieq_delta_proto/build_ds41_mxfp4_v71_turbo.py) / [build_ds41_mxfp4_v72b.py](../../experiments/ds41_tieq_delta_proto/build_ds41_mxfp4_v72b.py)
-- コンパイル済み実例（全 4 モデル）: [all_4_models_summary.json](../../experiments/ds41_tieq_delta_proto/asch_compiled/all_4_models_summary.json)
+- コンパイラ本体: [automaton_scheduler_compiler.py](../asch/automaton_scheduler_compiler.py)
+- 全 4 モデル一括コンパイラ: [compile_all_4_models_asch.py](../asch/compile_all_4_models_asch.py) / 実例: [all_4_models_summary.json](../asch/compiled_examples/all_4_models_summary.json) & [v8_matrix_summary.json](../asch/compiled_examples/v8_matrix_summary.json)
+- C++/CUDA O(1) ローダ (`unit_gpu`): [unit_gpu_v8_asch_mxfp4.cu](../src/unit_gpu_v8_asch_mxfp4.cu) / [unit_gpu_v81_synapse_direct_mxfp4.cu](../src/unit_gpu_v81_synapse_direct_mxfp4.cu)
+- V8.1 Synapse-Direct コンパイル済みプラン: [automaton_schedule_gen4_plan.json](../asch/synapse_direct_v81/automaton_schedule_gen4_plan.json) / [automaton_schedule_gen5_10g_plan.json](../asch/synapse_direct_v81/automaton_schedule_gen5_10g_plan.json)
 
 ---
 

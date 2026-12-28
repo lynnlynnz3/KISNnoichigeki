@@ -162,7 +162,7 @@ flowchart LR
 - **[`knapcio/ds41-fast`](https://github.com/knapcio/ds41-fast) (MIT License)**: 以下の 3 点の設計アイデア・知見から重要な着想を得ています（コード流用はゼロ：全 809 ソースファイルとのクリーンルーム照合済み、共通関数名 0 件、独自ロジックの一致 0 件）：
   1. 層ごとの不均等なホットエキスパート枠配分（`CAP_PROFILE=routed`）の有効性
   2. 実モデルの次層ルータ重みを直接適用するゼロショット次層先読み（`DS41_OFFLOAD_ROUTER_PRED` → 当エンジンでは全トークン一括 GPU 投票 `min_votes=2`・`k=1` 層幅一致・2-Hop `L→L+2` フォールバックを備えた独自 `'ZR72'` としてゼロから実装）
-  3. ゼロショット次層ルータ予測における低再現率スキップ層（`L0, L1, L15, L16`）の課題分析（本プロジェクトからの `L39→L0/L1` 空白窓先読みフィードバックパッチは [publish/ds41-fast-patch/](../ds41-fast-patch/) にて MIT ライセンスで提供）
+  3. ゼロショット次層ルータ予測における低再現率スキップ層（`L0, L1, L15, L16`）の課題分析（本プロジェクトからの `L39→L0/L1` 空白窓先読みフィードバックパッチは [scripts/](../scripts/) および [src/unit_gpu_v81_synapse_direct_mxfp4.cu](../src/unit_gpu_v81_synapse_direct_mxfp4.cu) にて MIT ライセンスで提供）
 - **キャッシュ置換・頻度ゲートに関する先行研究**:
   - **S3-FIFO** (Yang et al., SOSP 2023): 1 回限りの通過要素（one-hit wonders）がホット領域を追い出すキャッシュスラッシングを防ぐ頻度ゲート昇格の考え方（`v7.3` の `LLAMA_UNIT_GPU_FREQ_GATE_ADMIT=1` に応用）。
 - **層別不均等キャッシュ配分に関する先行研究**:

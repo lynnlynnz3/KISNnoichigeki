@@ -90,4 +90,4 @@ ROLE=compute ./run_kimi_ktr4_dual_dgx_spark.sh
 ---
 
 ## ライセンス
-独自ソースコード・カーネル・スクリプトは **MIT License**（[`LICENSE`](LICENSE)）です。モデル重みは一切配布しません。各モデルの公式ライセンス（`Kimi-K3.1-Pro License` 等）に従って別途取得してください。
+独自ソースコード・カーネル・スクリプトは **MIT License**（[`LICENSE`](../LICENSE)）です。モデル重みは一切配布しません。各モデルの公式ライセンス（`Kimi-K3.1-Pro License` 等）に従って別途取得してください。
