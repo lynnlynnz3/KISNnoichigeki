@@ -2,6 +2,10 @@
 
 [🇯🇵 日本語 (Japanese)](README_JA.md) · [⬆️ Repository Root](../README.md)
 
+<p align="center">
+  <img src="docs/kisn_v9_tieqv3_poster_en.jpg" alt="KISNnoichigeki V9 TIEQ-v3 Technical Poster" width="960" />
+</p>
+
 Zero-dependency CUDA (`sm_121a`) OpenAI-compatible HTTP/SSE server and converter running **`DeepSeek-V4.1-Flash-1214` (552B MoE, 40 layers × 384 experts, Top-6)** **100% RAM-resident (`15,360 / 15,360` experts = `97.03 GiB`, `Swap = 0 B`, `SSD I/O = 0.0 ms`)** on a single 128 GB NVIDIA DGX Spark (GB10).
 
 > ### Honest Authorship & AI Co-Design Disclosure
@@ -41,7 +45,7 @@ All measurements taken at `T = 0.0`, `25–44 W` stock cooling (`52–58°C`), *
    - Eliminates ring overwrite during long prefill chunks (`M > 128`) with only `1 MiB` scratch (`d_kv_f16_`) and `0 B` register spill, restoring clean `12K–16K` summarization.
 5. **Honest Negative Results Also Verified**:
    - Early Layer-5→L25..39 Rank-64 prefetch (`64.8%` precision) slowed `64 GiB`-capped `TIEQ-v3` by `-1.8%` due to NVMe contention against `97.8%`-hit M2.
-   - Testing KVBits `Im(W_O D_V)` subspace overlap on `Qwen4-35B-A3B` showed the MoE Router is **anti-aligned** (`0.53–0.61×` of random across 10 layers), falsifying naive direct Attention-code→Router fusion (Shared Expert showed `2.11×` overlap at `k=64`, but `r90 = 996/2048`).
+   - Testing KVBits `Im(W_O D_V)` subspace overlap on `Qwen4-35B-A3B` showed the MoE Router is **actively anti-aligned / complementary** (`0.53–0.61×` of random across 10 layers, `0.31×` at L23) while the Shared Expert overlaps **`2.11×`** at `k=64` (up to `3.43×` at L19) — revealing that training actively partitions the residual stream into complementary Attention/Shared-FFN vs. Router subspaces rather than direct Attention→Router overlap (`r90 = 996/2048`).
 
 ---
 

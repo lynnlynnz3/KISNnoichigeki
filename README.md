@@ -1,8 +1,14 @@
-# KISNnoichigeki V9 (`TIEQ-v3` 100% RAM-Resident 552B) & V8.1 (`Synapse-Direct`)
+# KISNnoichigeki V9 — `TIEQ-v3` (`1.531 bpw`) 552B 100% RAM-Resident on 1× DGX Spark
 
 [🇯🇵 日本語 (Japanese)](README_JA.md) · 🚀 **[V9 Package (`ds41-v9-tieqv3-gb10`)](ds41-v9-tieqv3-gb10/README.md)** · 📦 **[V8.1 Pure MXFP4 Package (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 📘 **[ASCH Spec](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
 
 ## ★ **V9 (`TIEQ-v3` 1.531 bpw, 100% RAM-Resident 552B on 1× DGX Spark)** — 2026-12-31
+
+<p align="center">
+  <img src="ds41-v9-tieqv3-gb10/docs/kisn_v9_tieqv3_poster_en.jpg" alt="KISNnoichigeki V9 TIEQ-v3 Technical Poster (English)" width="960" />
+</p>
+
+> **Standalone V9 Architecture (Separate from V8.1 `Synapse-Direct`)**: V9 is a clean standalone engine (`ds41-v9-tieqv3-gb10/`). Its `32.60–51.50 tok/s` speed comes directly from **`TIEQ-v3` (`1.531 bpw` → `97.03 GiB` 100% RAM residency, zero SSD I/O)** + `p_min=0.60` omission + `B=1..16` cross-request batching — it does **not** use `Synapse-Direct V8.1` or `'ASCH'` SSD prefetching. The previous **V8.1** unmodified 4-bit MXFP4 SSD-streaming release remains below as a separate lineage (`ds41-mxfp4-lossless-gb10/`).
 
 > **15,360 / 15,360 Experts (`97.03 GiB`) 100% Resident in 128 GB UMA · `SSD I/O = 0.0 ms` · `Swap = 0 B` · `25–44 W` · Zero Third-Party Dependencies · Full Guide: [`ds41-v9-tieqv3-gb10/README.md`](ds41-v9-tieqv3-gb10/README.md)**
 >
@@ -19,10 +25,6 @@
 ---
 
 > **100% Unmodified Official 4-bit MXFP4 (`KL = 0.000`) · Generic `llama.cpp` Drop-In CUDA Engine · Universal `'ASCH'` v1.1 Automaton Compiler · Zero-Sudo 100GbE/200GbE RoCEv2 + Tier-2 RAM Cache · Multi-Model (`DeepSeek-V4.1-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · `Swap = 0 B`**
-
-<p align="center">
-  <img src="ds41-mxfp4-lossless-gb10/docs/synapse_direct_v81_poster_en.jpg" alt="Synapse-Direct V8.1 Technical Poster (English)" width="960" />
-</p>
 
 ## ★ What's New in **V8.1 (`Synapse-Direct`)** — 2026-12-28
 

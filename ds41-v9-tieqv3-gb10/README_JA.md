@@ -2,6 +2,10 @@
 
 [🇺🇸 English](README.md) · [⬆️ リポジトリトップ](../README_JA.md)
 
+<p align="center">
+  <img src="docs/kisn_v9_tieqv3_poster_ja.jpg" alt="KISNnoichigeki V9 TIEQ-v3 Technical Poster" width="960" />
+</p>
+
 NVIDIA DGX Spark（GB10, 128 GB Unified Memory）**1 台**で **`DeepSeek-V4.1-Flash-1214`（552B MoE, 40 層 × 384 エキスパート, Top-6）** を **100% RAM 常駐（`15,360 / 15,360` エキスパート = `97.03 GiB`, `Swap = 0 B`, `SSD I/O = 0.0 ms`）** 動作させる、外部ライブラリ依存ゼロの CUDA (`sm_121a`) OpenAI 互換 HTTP/SSE サーバおよび変換器です。
 
 > ### 発案・開発の役割分担（透明性開示）
@@ -41,7 +45,7 @@ NVIDIA DGX Spark（GB10, 128 GB Unified Memory）**1 台**で **`DeepSeek-V4.1-F
    - `M > 128` チャンク時に現在チャンクの KV を `1 MiB` バッファ `d_kv_f16_` から直接参照し、Attention 後に末尾 256 件をリング保存することで、12K〜16K 長文でも破綻ゼロを実現。
 5. **うまくいかなかった実験も正直に記録**：
    - Layer 5→L25..39 の Rank-64 早期先読み（精度 64.8%）は 64 GiB 制限下でも 97.8% 当たる M2 と NVMe キュー競合して `-1.8%` 悪化（100% 常駐時は出番ゼロ）。
-   - `Qwen4-35B-A3B` で検証した KVBits 空間 `Im(W_O D_V)` と MoE の重なりは、MoE Router とは **反整列（ランダム比 `0.53–0.61×`）** であり、Attention コード空間と Router の直接結合仮説は実測で反証された（Shared Expert とは `k=64` で `2.11×` の重なりがあるが `r90 = 996/2048`）。
+   - `Qwen4-35B-A3B` で検証した KVBits 空間 `Im(W_O D_V)` と MoE の重なりは、ランダム独立空間（`1.00×`）ではなく MoE Router と **能動的に補空間側へ反整列（ランダム比 `0.53–0.61×`、L23 で `0.31×`）** し、逆に Shared Expert とは **`2.11×`（L19 最大 `3.43×`）** の正の重なりを示した。つまり学習時に残差ストリームが「Attention＋Shared Expert 側」と「MoE Router 側」の補空間へ役割分離されており、単純な Attention→Router 直接結合は成立しない（かつ `r90 = 996/2048`）。
 
 ---
 

@@ -1,8 +1,14 @@
-# KISNnoichigeki V9（`TIEQ-v3` 552B 100% RAM 常駐）＆ V8.1（`Synapse-Direct`）
+# KISNnoichigeki V9 — `TIEQ-v3`（`1.531 bpw`）552B DGX Spark 1 台 100% RAM 常駐エンジン
 
 [🇬🇧 English](README.md) · 🚀 **[V9 パッケージ (`ds41-v9-tieqv3-gb10`)](ds41-v9-tieqv3-gb10/README_JA.md)** · 📦 **[V8.1 Pure MXFP4 パッケージ (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 📘 **[ASCH 仕様・解説書](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
 
 ## ★ **V9（`TIEQ-v3` `1.531 bpw`・DGX Spark 1 台 552B 100% RAM 常駐）** — 2026-12-31
+
+<p align="center">
+  <img src="ds41-v9-tieqv3-gb10/docs/kisn_v9_tieqv3_poster_ja.jpg" alt="KISNnoichigeki V9 TIEQ-v3 技術ポスター (日本語)" width="960" />
+</p>
+
+> **V8.1（`Synapse-Direct`）とは独立した系統です**：V9（`ds41-v9-tieqv3-gb10/`）は **`TIEQ-v3`（`1.531 bpw` → `97.03 GiB` 100% RAM 常駐・SSD 読込ゼロ）**＋`p_min=0.60` 事前省略＋`B=1..16` クロスバッチングで高速化しており、V8.1 の `Synapse-Direct` や `'ASCH'` SSD 先読みは使っていません。無改変 4-bit MXFP4＋SSD ストリーミング版の V8.1 は別系統の旧リリースとして下段（`ds41-mxfp4-lossless-gb10/`）に残してあります。
 
 > **全 15,360 / 15,360 エキスパート（`97.03 GiB`）が 128 GB UMA に 100% 常駐 · `SSD I/O = 0.0 ms` · `Swap = 0 B` · `25–44 W` · 外部依存ゼロ · 詳細手順: [`ds41-v9-tieqv3-gb10/README_JA.md`](ds41-v9-tieqv3-gb10/README_JA.md)**
 >
@@ -20,11 +26,7 @@
 
 > **100% 無改変公式 4-bit MXFP4 (`KL = 0.000`) · 汎用 `llama.cpp` ドロップイン CUDA エンジン · 汎用 `'ASCH'` v1.1 オートマトン・コンパイラ · Zero-Sudo 100GbE/200GbE RoCEv2 ＋ Tier-2 RAM キャッシュ · 全 4 モデル対応 (`DeepSeek-V4.1-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · `Swap = 0 B`**
 
-<p align="center">
-  <img src="ds41-mxfp4-lossless-gb10/docs/synapse_direct_v81_poster_ja.jpg" alt="Synapse-Direct V8.1 技術ポスター (日本語)" width="960" />
-</p>
-
-## ★ **V8.1 (`Synapse-Direct`)** の新機能とバグ修正 — 2026-12-28
+## 旧リリース（別系統）：**V8.1（`Synapse-Direct`・無改変 4-bit MXFP4＋SSD ストリーミング）** の新機能とバグ修正 — 2026-12-28
 
 > **公式無改変 4-bit MXFP4 完全ロスレス · ローカル Gen4 NVMe（`4.59 GiB/s` 実測）＋ ローカル Gen5 NVMe（`10.0 GiB/s` 保守的推定＆専用 `.asch` 同梱） · `Swap = 0 B` · 全変更・バグ修正履歴: [`CHANGELOG.md`](ds41-mxfp4-lossless-gb10/CHANGELOG.md)**
 
