@@ -1,6 +1,22 @@
-# KISNnoichigeki V8.1 (`Synapse-Direct`) — Universal `'ASCH'` Automaton Compiler & 100% Lossless Pure MXFP4 Engine for `llama.cpp`
+# KISNnoichigeki V9 (`TIEQ-v3` 100% RAM-Resident 552B) & V8.1 (`Synapse-Direct`)
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 📦 **[V8.1 Package (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 📋 **[V8.1 Changelog & Bug Fixes](ds41-mxfp4-lossless-gb10/CHANGELOG.md)** · 📘 **[ASCH Spec & Guide](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Preprint PDF (v3.3)](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 🚀 **[V9 Package (`ds41-v9-tieqv3-gb10`)](ds41-v9-tieqv3-gb10/README.md)** · 📦 **[V8.1 Pure MXFP4 Package (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 📘 **[ASCH Spec](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
+
+## ★ **V9 (`TIEQ-v3` 1.531 bpw, 100% RAM-Resident 552B on 1× DGX Spark)** — 2026-12-31
+
+> **15,360 / 15,360 Experts (`97.03 GiB`) 100% Resident in 128 GB UMA · `SSD I/O = 0.0 ms` · `Swap = 0 B` · `25–44 W` · Zero Third-Party Dependencies · Full Guide: [`ds41-v9-tieqv3-gb10/README.md`](ds41-v9-tieqv3-gb10/README.md)**
+>
+> **Honest AI Attribution Disclosure**: The mathematical formulations and coding schemes in `TIEQ-v2/v3` (Walsh–Hadamard `H64` rotation, Parseval zero-inverse-FWHT inner product, 8D sign-magnitude spherical VQ, `L=10` sign-folded shift-register trellis, 31-bit `__funnelshift_r` warp decoder, GPU warp-Viterbi encoder), scheduling optimizations (`M2` lookahead, `p_min=0.60` omission, `B=4..16` cross-request batching), and CUDA kernels were **conceived, derived, and implemented by an AI assistant (Antigravity / Gemini)** under the human maintainer's hardware provisioning, system direction, and live verification (including Component Extraction / Engram ablation and the 12K long-context SWA bug discovery).
+
+| V9 `DS41-552B` (`1× DGX Spark GB10`, `Swap = 0 B`) | Residency | Throughput | Notes |
+|---|---:|---:|---|
+| **`TIEQ-v3` (`1.531 bpw`, `B=1`, `p_min=0.60`)** | **100.0% (`97.03 GiB`)** | **`32.60 tok/s`** *(6-genre agg)* | Median **`37.17`**, JSON peak **`51.50 tok/s`**, `io = 0.0 ms` |
+| **`TIEQ-v3` (`64 GiB` RAM cap, `B=1`)** | 66.0% | **`21.70 tok/s`** | Beats 96 GiB `TIEQ-v2` (`19.94 tok/s`) with 32 GiB less RAM |
+| **`TIEQ-v3` (`B=4` cross-batch, DSpark)** | **100.0%** | **`38.15 tok/s`** (`9.54/req`) | Exact 200-char greedy prefix parity vs `B=1` |
+| **`TIEQ-v3` (`B=8 / B=16`, `--no-dspark`)** | **100.0%** | **`45.29 / 46.53 tok/s`** | All 16 streams clean, `Swap = 0 B`, `2.2 GiB` free |
+| **`TIEQ-v3` 12.4K-token long-context summary** | **100.0%** | **`150 tok/s` PP / `30–32 tok/s` TG** | Fixed SWA raw-KV ring-wrap (`M > 128`); `55 ms` prefix cache hit |
+
+---
 
 > **100% Unmodified Official 4-bit MXFP4 (`KL = 0.000`) · Generic `llama.cpp` Drop-In CUDA Engine · Universal `'ASCH'` v1.1 Automaton Compiler · Zero-Sudo 100GbE/200GbE RoCEv2 + Tier-2 RAM Cache · Multi-Model (`DeepSeek-V4.1-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · `Swap = 0 B`**
 

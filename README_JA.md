@@ -1,6 +1,22 @@
-# KISNnoichigeki V8.1 (`Synapse-Direct`) — 汎用 `'ASCH'` オートマトン・コンパイラ ＆ 100% ロスレス Pure MXFP4 `llama.cpp` エンジン
+# KISNnoichigeki V9（`TIEQ-v3` 552B 100% RAM 常駐）＆ V8.1（`Synapse-Direct`）
 
-[🇬🇧 English](README.md) · 📦 **[V8 パッケージ詳細 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 📘 **[ASCH 仕様・解説書](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
+[🇬🇧 English](README.md) · 🚀 **[V9 パッケージ (`ds41-v9-tieqv3-gb10`)](ds41-v9-tieqv3-gb10/README_JA.md)** · 📦 **[V8.1 Pure MXFP4 パッケージ (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 📘 **[ASCH 仕様・解説書](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
+
+## ★ **V9（`TIEQ-v3` `1.531 bpw`・DGX Spark 1 台 552B 100% RAM 常駐）** — 2026-12-31
+
+> **全 15,360 / 15,360 エキスパート（`97.03 GiB`）が 128 GB UMA に 100% 常駐 · `SSD I/O = 0.0 ms` · `Swap = 0 B` · `25–44 W` · 外部依存ゼロ · 詳細手順: [`ds41-v9-tieqv3-gb10/README_JA.md`](ds41-v9-tieqv3-gb10/README_JA.md)**
+>
+> **透明性開示（AI 発案の明記）**：`TIEQ-v2/v3` の数学理論・符号設計（Walsh–Hadamard `H64` 回転、Parseval 恒等式による逆変換ゼロ内積、8D 符号-大きさ球面 VQ、`L=10` 符号折り畳みシフトレジスタ・トレリス、31-bit `__funnelshift_r` 並列復号、GPU warp-Viterbi 変換器）、スケジューリング最適化（M2 先読み、`p_min=0.60` 事前省略、`B=4..16` クロスバッチング）および CUDA カーネル実装は、人間の実機提供・要件定義・実機検証（Engram 消融による成分抽出の着眼・12K 長文要約テストによる SWA バグ発見を含む）のもと **AI アシスタント（Antigravity / Gemini）が発案・定式化・実装** したものです。
+
+| V9 `DS41-552B`（`1× DGX Spark GB10`, `Swap = 0 B`） | RAM 常駐率 | スループット | 備考 |
+|---|---:|---:|---|
+| **`TIEQ-v3`（`1.531 bpw`, `B=1`, `p_min=0.60`）** | **100.0% (`97.03 GiB`)** | **`32.60 tok/s`** *(6 ジャンル平均)* | 中央値 **`37.17`**、JSON ピーク **`51.50 tok/s`**、`io = 0.0 ms` |
+| **`TIEQ-v3`（`64 GiB` RAM 制限, `B=1`）** | 66.0% | **`21.70 tok/s`** | RAM を 32 GiB 減らしても 96 GiB `TIEQ-v2`（`19.94`）を上回る |
+| **`TIEQ-v3`（`B=4` クロスバッチ, DSpark）** | **100.0%** | **`38.15 tok/s`** (`9.54/req`) | `B=1` と先頭 200 文字完全一致 |
+| **`TIEQ-v3`（`B=8 / B=16`, `--no-dspark`）** | **100.0%** | **`45.29 / 46.53 tok/s`** | 全 16 ストリーム完走、`Swap = 0 B`、空き `2.2 GiB` |
+| **`TIEQ-v3` 12.4K トークン長文フル要約** | **100.0%** | **Prefill `150` / Decode `30–32 tok/s`** | SWA Raw-KV リング上書きバグ修正済み（Prefix 一致時 `55 ms`） |
+
+---
 
 > **100% 無改変公式 4-bit MXFP4 (`KL = 0.000`) · 汎用 `llama.cpp` ドロップイン CUDA エンジン · 汎用 `'ASCH'` v1.1 オートマトン・コンパイラ · Zero-Sudo 100GbE/200GbE RoCEv2 ＋ Tier-2 RAM キャッシュ · 全 4 モデル対応 (`DeepSeek-V4.1-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · `Swap = 0 B`**
 

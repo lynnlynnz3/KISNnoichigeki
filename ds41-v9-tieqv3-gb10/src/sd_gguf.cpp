@@ -1,0 +1,479 @@
+// ============================================================================
+// sd_gguf.cpp
+//
+// 責務 (Responsibility):
+//   - マルチシャード GGUF v3 ヘッダの高速パーサと、密テンソル群の
+//     256B アライン GPU アリーナへの直接ロードを実装する。
+//
+// ここでは扱わないこと (Out of Scope):
+//   - GPU カーネル実行や推論状態管理（sd_dense_kernels.cu / sd_engine.cu）。
+// ============================================================================
+#include "sd_gguf.hpp"
+
+#include <cuda_runtime.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+namespace sd_gpu {
+namespace {
+
+constexpr uint32_t kGgufMagicValue     = 0x46554747u;  // "GGUF" little-endian
+constexpr size_t   kGpuTensorAlignBytes = 256;         // 16B/128B/256B コアレス境界保証 [bytes]
+constexpr size_t   kReadChunkBytes      = 64u * 1024u * 1024u;  // 1 回の pread 上限 [bytes]
+
+enum GgufValType : uint32_t {
+    kVtUInt8   = 0,
+    kVtInt8    = 1,
+    kVtUInt16  = 2,
+    kVtInt16   = 3,
+    kVtUInt32  = 4,
+    kVtInt32   = 5,
+    kVtFloat32 = 6,
+    kVtBool    = 7,
+    kVtString  = 8,
+    kVtArray   = 9,
+    kVtUInt64  = 10,
+    kVtInt64   = 11,
+    kVtFloat64 = 12,
+};
+
+size_t scalar_size_bytes(uint32_t vt) {
+    switch (vt) {
+        case kVtUInt8:
+        case kVtInt8:
+        case kVtBool:    return 1;
+        case kVtUInt16:
+        case kVtInt16:   return 2;
+        case kVtUInt32:
+        case kVtInt32:
+        case kVtFloat32: return 4;
+        case kVtUInt64:
+        case kVtInt64:
+        case kVtFloat64: return 8;
+        default:         return 0;
+    }
+}
+
+bool read_exact(FILE* fp, void* dst, size_t n_bytes) {
+    return std::fread(dst, 1, n_bytes, fp) == n_bytes;
+}
+
+bool read_string(FILE* fp, std::string& out) {
+    uint64_t len = 0;
+    if (!read_exact(fp, &len, sizeof(len))) return false;
+    out.resize(static_cast<size_t>(len));
+    if (len > 0 && !read_exact(fp, out.data(), static_cast<size_t>(len))) return false;
+    return true;
+}
+
+bool skip_value(FILE* fp, uint32_t vt) {
+    if (vt == kVtString) {
+        uint64_t len = 0;
+        if (!read_exact(fp, &len, sizeof(len))) return false;
+        return ::fseeko(fp, static_cast<off_t>(len), SEEK_CUR) == 0;
+    }
+    if (vt == kVtArray) {
+        uint32_t elem_t = 0;
+        uint64_t count  = 0;
+        if (!read_exact(fp, &elem_t, sizeof(elem_t))) return false;
+        if (!read_exact(fp, &count, sizeof(count))) return false;
+        if (elem_t == kVtString) {
+            for (uint64_t i = 0; i < count; ++i) {
+                uint64_t slen = 0;
+                if (!read_exact(fp, &slen, sizeof(slen))) return false;
+                if (::fseeko(fp, static_cast<off_t>(slen), SEEK_CUR) != 0) return false;
+            }
+            return true;
+        }
+        const size_t esz = scalar_size_bytes(elem_t);
+        if (esz == 0) return false;
+        return ::fseeko(fp, static_cast<off_t>(count * esz), SEEK_CUR) == 0;
+    }
+    const size_t sz = scalar_size_bytes(vt);
+    if (sz == 0) return false;
+    return ::fseeko(fp, static_cast<off_t>(sz), SEEK_CUR) == 0;
+}
+
+uint64_t align_up(uint64_t val, uint64_t align) {
+    return (val + align - 1u) & ~(align - 1u);
+}
+
+bool pread_exact(int fd, void* dst, size_t n_bytes, off_t offset) {
+    uint8_t* ptr = static_cast<uint8_t*>(dst);
+    size_t done = 0;
+    while (done < n_bytes) {
+        const size_t chunk = std::min(kReadChunkBytes, n_bytes - done);
+        const ssize_t got = ::pread(fd, ptr + done, chunk, offset + static_cast<off_t>(done));
+        if (got <= 0) return false;
+        done += static_cast<size_t>(got);
+    }
+    return true;
+}
+
+// テンソル名 "blk.<il>." から層番号を取り出す。該当しなければ -1。
+int parse_block_layer_index(const std::string& name) {
+    if (name.rfind("blk.", 0) != 0) return -1;
+    const size_t dot2 = name.find('.', 4);
+    if (dot2 == std::string::npos) return -1;
+    return std::atoi(name.substr(4, dot2 - 4).c_str());
+}
+
+}  // namespace
+
+GgufGpuStore::~GgufGpuStore() {
+    if (d_arena_ != nullptr) {
+        cudaFree(d_arena_);
+        d_arena_ = nullptr;
+    }
+}
+
+bool GgufGpuStore::index_directory(const std::string& gguf_dir) {
+    DIR* dir = ::opendir(gguf_dir.c_str());
+    if (dir == nullptr) {
+        std::fprintf(stderr, "[sd_gguf] ERROR: cannot open directory: %s\n", gguf_dir.c_str());
+        return false;
+    }
+    shard_paths_.clear();
+    meta_map_.clear();
+    while (struct dirent* ent = ::readdir(dir)) {
+        std::string fname(ent->d_name);
+        if (fname.size() > 5 && fname.compare(fname.size() - 5, 5, ".gguf") == 0) {
+            shard_paths_.push_back(gguf_dir + "/" + fname);
+        }
+    }
+    ::closedir(dir);
+    std::sort(shard_paths_.begin(), shard_paths_.end());
+    if (shard_paths_.empty()) {
+        std::fprintf(stderr, "[sd_gguf] ERROR: no .gguf files found in %s\n", gguf_dir.c_str());
+        return false;
+    }
+    for (size_t i = 0; i < shard_paths_.size(); ++i) {
+        if (!parse_shard_header(shard_paths_[i], static_cast<int>(i), i == 0)) {
+            return false;
+        }
+    }
+    // n_vocab は token_embd.weight の ne[1] からも補完する
+    if (config_.n_vocab == 0) {
+        if (const GgufTensorMeta* emb = find_meta("token_embd.weight")) {
+            config_.n_vocab = static_cast<int>(emb->ne[1]);
+        }
+    }
+    return true;
+}
+
+bool GgufGpuStore::index_file(const std::string& gguf_path) {
+    shard_paths_.clear();
+    meta_map_.clear();
+    config_ = ModelConfig{};
+    shard_paths_.push_back(gguf_path);
+    if (!parse_shard_header(gguf_path, 0, true)) return false;
+    const GgufTensorMeta* emb = find_meta("token_embd.weight");
+    if (emb != nullptr) {
+        config_.n_vocab = static_cast<int>(emb->ne[1]);
+    }
+    return true;
+}
+
+bool GgufGpuStore::parse_shard_header(const std::string& path, int shard_idx, bool read_kv_config) {
+    FILE* fp = std::fopen(path.c_str(), "rb");
+    if (fp == nullptr) {
+        std::fprintf(stderr, "[sd_gguf] ERROR: cannot open shard: %s\n", path.c_str());
+        return false;
+    }
+    uint32_t magic = 0;
+    uint32_t version = 0;
+    uint64_t n_tensors = 0;
+    uint64_t n_kv = 0;
+    if (!read_exact(fp, &magic, 4) || !read_exact(fp, &version, 4) ||
+        !read_exact(fp, &n_tensors, 8) || !read_exact(fp, &n_kv, 8)) {
+        std::fclose(fp);
+        return false;
+    }
+    if (magic != kGgufMagicValue || version < 2u || version > 3u) {
+        std::fprintf(stderr, "[sd_gguf] ERROR: bad GGUF header in %s (magic=0x%x ver=%u)\n",
+                     path.c_str(), magic, version);
+        std::fclose(fp);
+        return false;
+    }
+
+    uint64_t alignment = kGgufDefaultAlignBytes;
+    for (uint64_t i = 0; i < n_kv; ++i) {
+        std::string key;
+        uint32_t vt = 0;
+        if (!read_string(fp, key) || !read_exact(fp, &vt, 4)) {
+            std::fclose(fp);
+            return false;
+        }
+        if (key == "general.alignment" && vt == kVtUInt32) {
+            uint32_t al = 0;
+            if (!read_exact(fp, &al, 4)) { std::fclose(fp); return false; }
+            if (al > 0) alignment = al;
+            continue;
+        }
+        if (!read_kv_config) {
+            if (!skip_value(fp, vt)) { std::fclose(fp); return false; }
+            continue;
+        }
+
+        // シャード 0 のみモデルハイパーパラメータを読み取る
+        auto read_u32_as_int = [&](int& dst) -> bool {
+            uint32_t v = 0;
+            if (!read_exact(fp, &v, 4)) return false;
+            dst = static_cast<int>(v);
+            return true;
+        };
+        auto read_f32 = [&](float& dst) -> bool {
+            return read_exact(fp, &dst, 4);
+        };
+        auto read_i32_vec = [&](std::vector<int32_t>& dst) -> bool {
+            uint32_t et = 0; uint64_t ln = 0;
+            if (!read_exact(fp, &et, 4) || !read_exact(fp, &ln, 8)) return false;
+            if (et != kVtInt32 && et != kVtUInt32) return false;
+            dst.resize(static_cast<size_t>(ln));
+            return read_exact(fp, dst.data(), static_cast<size_t>(ln) * 4u);
+        };
+        auto read_u64_vec = [&](std::vector<uint64_t>& dst) -> bool {
+            uint32_t et = 0; uint64_t ln = 0;
+            if (!read_exact(fp, &et, 4) || !read_exact(fp, &ln, 8)) return false;
+            if (et != kVtUInt64 && et != kVtInt64) return false;
+            dst.resize(static_cast<size_t>(ln));
+            return read_exact(fp, dst.data(), static_cast<size_t>(ln) * 8u);
+        };
+        auto read_f32_vec = [&](std::vector<float>& dst) -> bool {
+            uint32_t et = 0; uint64_t ln = 0;
+            if (!read_exact(fp, &et, 4) || !read_exact(fp, &ln, 8)) return false;
+            if (et != kVtFloat32) return false;
+            dst.resize(static_cast<size_t>(ln));
+            return read_exact(fp, dst.data(), static_cast<size_t>(ln) * 4u);
+        };
+
+        auto key_is = [&](const char* suffix) -> bool {
+            return (key == std::string("deepseek41.") + suffix) ||
+                   (key == std::string("dflash.") + suffix);
+        };
+
+        bool handled = true;
+        bool ok = true;
+        if (key == "general.architecture" && vt == kVtString) ok = read_string(fp, config_.arch);
+        else if (key == "general.name" && vt == kVtString) ok = read_string(fp, config_.model_name);
+        else if (key_is("block_count") && vt == kVtUInt32) ok = read_u32_as_int(config_.n_layers);
+        else if (key_is("embedding_length") && vt == kVtUInt32) ok = read_u32_as_int(config_.n_embd);
+        else if (key_is("attention.head_count") && vt == kVtUInt32) ok = read_u32_as_int(config_.n_heads);
+        else if (key_is("attention.head_count_kv") && vt == kVtUInt32) ok = read_u32_as_int(config_.n_heads_kv);
+        else if (key_is("attention.key_length") && vt == kVtUInt32) ok = read_u32_as_int(config_.head_dim_k);
+        else if (key_is("attention.value_length") && vt == kVtUInt32) ok = read_u32_as_int(config_.head_dim_v);
+        else if (key_is("attention.q_lora_rank") && vt == kVtUInt32) ok = read_u32_as_int(config_.q_lora_rank);
+        else if (key_is("attention.output_group_count") && vt == kVtUInt32) ok = read_u32_as_int(config_.o_group_count);
+        else if (key_is("attention.output_lora_rank") && vt == kVtUInt32) ok = read_u32_as_int(config_.o_lora_rank);
+        else if (key_is("attention.sliding_window") && vt == kVtUInt32) ok = read_u32_as_int(config_.sliding_window);
+        else if (key_is("rope.dimension_count") && vt == kVtUInt32) ok = read_u32_as_int(config_.rope_dim);
+        else if (key_is("rope.freq_base") && vt == kVtFloat32) ok = read_f32(config_.rope_freq_base);
+        else if (key_is("attention.compress_rope_freq_base") && vt == kVtFloat32) ok = read_f32(config_.comp_rope_base);
+        else if (key_is("rope.scaling.factor") && vt == kVtFloat32) ok = read_f32(config_.rope_yarn_factor);
+        else if (key_is("rope.scaling.original_context_length") && vt == kVtUInt32) ok = read_u32_as_int(config_.rope_orig_ctx);
+        else if (key_is("rope.scaling.yarn_beta_fast") && vt == kVtFloat32) ok = read_f32(config_.rope_beta_fast);
+        else if (key_is("rope.scaling.yarn_beta_slow") && vt == kVtFloat32) ok = read_f32(config_.rope_beta_slow);
+        else if (key_is("attention.layer_norm_rms_epsilon") && vt == kVtFloat32) ok = read_f32(config_.rms_norm_eps);
+        else if (key_is("hyper_connection.count") && vt == kVtUInt32) ok = read_u32_as_int(config_.hc_count);
+        else if (key_is("hyper_connection.epsilon") && vt == kVtFloat32) ok = read_f32(config_.hc_eps);
+        else if (key_is("hyper_connection.sinkhorn_iterations") && vt == kVtUInt32) ok = read_u32_as_int(config_.hc_sinkhorn_iters);
+        else if (key_is("expert_count") && vt == kVtUInt32) ok = read_u32_as_int(config_.n_experts);
+        else if (key_is("expert_used_count") && vt == kVtUInt32) ok = read_u32_as_int(config_.n_experts_used);
+        else if (key_is("expert_feed_forward_length") && vt == kVtUInt32) ok = read_u32_as_int(config_.n_ff_exp);
+        else if (key_is("expert_shared_count") && vt == kVtUInt32) ok = read_u32_as_int(config_.n_shared_experts);
+        else if (key_is("expert_gating_func") && vt == kVtUInt32) ok = read_u32_as_int(config_.expert_gating_func);
+        else if (key_is("expert_weights_scale") && vt == kVtFloat32) ok = read_f32(config_.expert_weights_scale);
+        else if (key_is("expert_weights_norm") && vt == kVtBool) {
+            uint8_t b = 0; ok = read_exact(fp, &b, 1); config_.expert_weights_norm = (b != 0);
+        } else if (key_is("attention.indexer.head_count") && vt == kVtUInt32) ok = read_u32_as_int(config_.indexer_heads);
+        else if (key_is("attention.indexer.key_length") && vt == kVtUInt32) ok = read_u32_as_int(config_.indexer_head_dim);
+        else if (key_is("attention.indexer.top_k") && vt == kVtUInt32) ok = read_u32_as_int(config_.indexer_top_k);
+        else if (key_is("attention.compress_ratios") && vt == kVtArray) ok = read_i32_vec(config_.compress_ratios);
+        else if (key_is("swiglu_clamp_exp") && vt == kVtArray) ok = read_f32_vec(config_.swiglu_clamp_exp);
+        else if (key_is("swiglu_clamp_shexp") && vt == kVtArray) ok = read_f32_vec(config_.swiglu_clamp_shexp);
+        else if (key == "deepseek41.engram.layer_ids" && vt == kVtArray) ok = read_i32_vec(config_.engram_layer_ids);
+        else if (key == "deepseek41.engram.head_count" && vt == kVtUInt32) ok = read_u32_as_int(config_.engram_heads);
+        else if (key == "deepseek41.engram.key_length" && vt == kVtUInt32) ok = read_u32_as_int(config_.engram_key_len);
+        else if (key == "deepseek41.engram.max_ngram_size" && vt == kVtUInt32) ok = read_u32_as_int(config_.engram_max_ngram);
+        else if (key == "deepseek41.engram.pad_id" && (vt == kVtUInt32 || vt == kVtInt32)) ok = read_u32_as_int(config_.engram_pad_id);
+        else if (key == "deepseek41.engram.multipliers" && vt == kVtArray) ok = read_u64_vec(config_.engram_multipliers);
+        else if (key == "deepseek41.engram.primes" && vt == kVtArray) ok = read_u64_vec(config_.engram_primes);
+        else if (key == "deepseek41.engram.offsets" && vt == kVtArray) ok = read_u64_vec(config_.engram_offsets);
+        else if (key == "deepseek41.engram.token_map" && vt == kVtArray) ok = read_i32_vec(config_.engram_token_map);
+        else if (key == "dflash.block_size" && (vt == kVtUInt32 || vt == kVtInt32)) ok = read_u32_as_int(config_.dflash_block_size);
+        else if (key == "dflash.target_layers" && vt == kVtArray) ok = read_i32_vec(config_.dflash_target_layers);
+        else if (key == "dflash.sample_from_anchor" && vt == kVtBool) {
+            uint8_t b = 0; ok = read_exact(fp, &b, 1); config_.dflash_sample_from_anchor = (b != 0);
+        } else if (key == "dflash.has_confidence_head" && vt == kVtBool) {
+            uint8_t b = 0; ok = read_exact(fp, &b, 1); config_.dflash_has_confidence_head = (b != 0);
+        } else if (key == "tokenizer.ggml.mask_token_id" && (vt == kVtUInt32 || vt == kVtInt32)) {
+            ok = read_u32_as_int(config_.dflash_mask_token_id);
+        } else handled = false;
+
+        if (!handled) {
+            ok = skip_value(fp, vt);
+        }
+        if (!ok) {
+            std::fclose(fp);
+            return false;
+        }
+    }
+
+    std::vector<GgufTensorMeta> shard_metas;
+    shard_metas.reserve(static_cast<size_t>(n_tensors));
+    for (uint64_t ti = 0; ti < n_tensors; ++ti) {
+        GgufTensorMeta m{};
+        m.shard_idx = shard_idx;
+        uint32_t nd = 0;
+        if (!read_string(fp, m.name) || !read_exact(fp, &nd, 4) || nd > 4u) {
+            std::fclose(fp);
+            return false;
+        }
+        m.n_dims = static_cast<int>(nd);
+        for (uint32_t d = 0; d < nd; ++d) {
+            uint64_t dim_val = 1;
+            if (!read_exact(fp, &dim_val, 8)) { std::fclose(fp); return false; }
+            m.ne[d] = static_cast<int64_t>(dim_val);
+        }
+        uint32_t tt = 0;
+        uint64_t rel_off = 0;
+        if (!read_exact(fp, &tt, 4) || !read_exact(fp, &rel_off, 8)) {
+            std::fclose(fp);
+            return false;
+        }
+        m.type = static_cast<GgmlType>(tt);
+        m.file_offset = rel_off;  // 後で data_start を加算する
+        const size_t row_b = ggml_row_bytes(m.type, m.ne[0]);
+        const uint64_t n_rows = static_cast<uint64_t>(m.ne[1]) * static_cast<uint64_t>(m.ne[2]) * static_cast<uint64_t>(m.ne[3]);
+        m.n_bytes = static_cast<uint64_t>(row_b) * n_rows;
+        shard_metas.push_back(std::move(m));
+    }
+
+    const off_t cur_pos = ::ftello(fp);
+    std::fclose(fp);
+    if (cur_pos < 0) return false;
+    const uint64_t data_start = align_up(static_cast<uint64_t>(cur_pos), alignment);
+    for (auto& m : shard_metas) {
+        m.file_offset += data_start;
+        meta_map_[m.name] = std::move(m);
+    }
+    return true;
+}
+
+bool GgufGpuStore::load_dense_to_gpu(const std::vector<std::string>& exclude_substrings,
+                                     int max_layers_to_load) {
+    // 1. ロード対象テンソルを収集し、単一アリーナ内の 256B アライン配置を決定する
+    std::vector<const GgufTensorMeta*> selected;
+    selected.reserve(meta_map_.size());
+    for (const auto& kv : meta_map_) {
+        const GgufTensorMeta& m = kv.second;
+        bool skip = (m.n_bytes == 0);
+        for (const auto& ex : exclude_substrings) {
+            if (!ex.empty() && m.name.find(ex) != std::string::npos) {
+                skip = true;
+                break;
+            }
+        }
+        if (!skip && max_layers_to_load >= 0) {
+            const int il = parse_block_layer_index(m.name);
+            if (il >= max_layers_to_load) skip = true;
+        }
+        if (!skip) selected.push_back(&m);
+    }
+    // シャード順・ファイルオフセット順に並べてシーケンシャル読込を最大化する
+    std::sort(selected.begin(), selected.end(), [](const GgufTensorMeta* a, const GgufTensorMeta* b) {
+        if (a->shard_idx != b->shard_idx) return a->shard_idx < b->shard_idx;
+        return a->file_offset < b->file_offset;
+    });
+
+    std::vector<size_t> arena_offsets(selected.size(), 0);
+    size_t total = 0;
+    for (size_t i = 0; i < selected.size(); ++i) {
+        total = static_cast<size_t>(align_up(total, kGpuTensorAlignBytes));
+        arena_offsets[i] = total;
+        total += static_cast<size_t>(selected[i]->n_bytes);
+    }
+    total = static_cast<size_t>(align_up(total, kGpuTensorAlignBytes));
+
+    if (d_arena_ != nullptr) {
+        cudaFree(d_arena_);
+        d_arena_ = nullptr;
+    }
+    gpu_tensors_.clear();
+    arena_bytes_ = 0;
+
+    if (total == 0) return true;
+    const cudaError_t alloc_err = cudaMalloc(&d_arena_, total);
+    if (alloc_err != cudaSuccess) {
+        std::fprintf(stderr, "[sd_gguf] ERROR: cudaMalloc(%.2f MiB) failed: %s\n",
+                     static_cast<double>(total) / (1024.0 * 1024.0), cudaGetErrorString(alloc_err));
+        return false;
+    }
+    arena_bytes_ = total;
+
+    // 2. ステージングバッファ経由でシャード単位シーケンシャル読込 → cudaMemcpy(H2D)
+    size_t max_tensor_bytes = 0;
+    for (const auto* m : selected) {
+        max_tensor_bytes = std::max<size_t>(max_tensor_bytes, static_cast<size_t>(m->n_bytes));
+    }
+    const size_t stage_bytes = std::min<size_t>(max_tensor_bytes, 128u * 1024u * 1024u);
+    std::vector<uint8_t> h_stage(stage_bytes);
+
+    int open_shard = -1;
+    int fd = -1;
+    for (size_t i = 0; i < selected.size(); ++i) {
+        const GgufTensorMeta* m = selected[i];
+        if (m->shard_idx != open_shard) {
+            if (fd >= 0) ::close(fd);
+            fd = ::open(shard_paths_[m->shard_idx].c_str(), O_RDONLY);
+            if (fd < 0) {
+                std::fprintf(stderr, "[sd_gguf] ERROR: open(%s) failed\n", shard_paths_[m->shard_idx].c_str());
+                return false;
+            }
+            open_shard = m->shard_idx;
+        }
+        uint8_t* dst_gpu = static_cast<uint8_t*>(d_arena_) + arena_offsets[i];
+        size_t done = 0;
+        while (done < static_cast<size_t>(m->n_bytes)) {
+            const size_t chunk = std::min(h_stage.size(), static_cast<size_t>(m->n_bytes) - done);
+            if (!pread_exact(fd, h_stage.data(), chunk, static_cast<off_t>(m->file_offset + done))) {
+                std::fprintf(stderr, "[sd_gguf] ERROR: pread failed for %s\n", m->name.c_str());
+                ::close(fd);
+                return false;
+            }
+            const cudaError_t cp_err = cudaMemcpy(dst_gpu + done, h_stage.data(), chunk, cudaMemcpyHostToDevice);
+            if (cp_err != cudaSuccess) {
+                std::fprintf(stderr, "[sd_gguf] ERROR: cudaMemcpy failed for %s: %s\n",
+                             m->name.c_str(), cudaGetErrorString(cp_err));
+                ::close(fd);
+                return false;
+            }
+            done += chunk;
+        }
+        GpuTensorView view{};
+        view.d_ptr   = dst_gpu;
+        view.type    = m->type;
+        view.n_bytes = m->n_bytes;
+        for (int d = 0; d < 4; ++d) view.ne[d] = m->ne[d];
+        gpu_tensors_[m->name] = view;
+    }
+    if (fd >= 0) ::close(fd);
+    return true;
+}
+
+const GpuTensorView* GgufGpuStore::find_gpu(const std::string& name) const {
+    const auto it = gpu_tensors_.find(name);
+    return (it != gpu_tensors_.end()) ? &it->second : nullptr;
+}
+
+const GgufTensorMeta* GgufGpuStore::find_meta(const std::string& name) const {
+    const auto it = meta_map_.find(name);
+    return (it != meta_map_.end()) ? &it->second : nullptr;
+}
+
+}  // namespace sd_gpu
