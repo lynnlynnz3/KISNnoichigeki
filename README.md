@@ -1,26 +1,23 @@
-# KISNnoichigeki V9 — `TIEQ-v3` (`1.531 bpw`) 552B 100% RAM-Resident on 1× DGX Spark
+# KISNnoichigeki V9.1 — Unified 3-Mode 552B CUDA Engine (Strict Pure MXFP4 + `TIEQ-v2` + `TIEQ-v3` / `Mixed Edge-4L` on 1× DGX Spark)
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 🚀 **[V9 Package (`ds41-v9-tieqv3-gb10`)](ds41-v9-tieqv3-gb10/README.md)** · 📦 **[V8.1 Pure MXFP4 Package (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 📘 **[ASCH Spec](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 🚀 **[V9.1 Package (`ds41-v9-tieqv3-gb10`)](ds41-v9-tieqv3-gb10/README.md)** · 📦 **[V8.1 Pure MXFP4 Package (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 📘 **[ASCH Spec](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
 
-## ★ **V9 (`TIEQ-v3` 1.531 bpw, 100% RAM-Resident 552B on 1× DGX Spark)** — 2026-12-31
+## ★ **V9.1 (Zero-Dependency 1-Binary, 3-Mode: Strict Pure MXFP4 `io_uring` `10.24 tok/s` + `TIEQ-v2` + `Mixed Edge-4L` + `1M` Context)** — 2026-12-31
 
 <p align="center">
-  <img src="ds41-v9-tieqv3-gb10/docs/kisn_v9_tieqv3_poster_en.jpg" alt="KISNnoichigeki V9 TIEQ-v3 Technical Poster (English)" width="960" />
+  <img src="ds41-v9-tieqv3-gb10/docs/kisn_v9_tieqv3_poster_en.jpg" alt="KISNnoichigeki V9 / V9.1 Technical Poster (English)" width="960" />
 </p>
 
-> **Standalone V9 Architecture (Separate from V8.1 `Synapse-Direct`)**: V9 is a clean standalone engine (`ds41-v9-tieqv3-gb10/`). Its `32.60–51.50 tok/s` speed comes directly from **`TIEQ-v3` (`1.531 bpw` → `97.03 GiB` 100% RAM residency, zero SSD I/O)** + `p_min=0.60` omission + `B=1..16` cross-request batching — it does **not** use `Synapse-Direct V8.1` or `'ASCH'` SSD prefetching. The previous **V8.1** unmodified 4-bit MXFP4 SSD-streaming release remains below as a separate lineage (`ds41-mxfp4-lossless-gb10/`).
-
-> **15,360 / 15,360 Experts (`97.03 GiB`) 100% Resident in 128 GB UMA · `SSD I/O = 0.0 ms` · `Swap = 0 B` · `25–44 W` · Zero Third-Party Dependencies · Full Guide: [`ds41-v9-tieqv3-gb10/README.md`](ds41-v9-tieqv3-gb10/README.md)**
+> **What's New in V9.1 (`ds41-v9-tieqv3-gb10/`)**: One zero-dependency CUDA (`sm_121a`) binary (`build/sd_server`) auto-detects and runs **① 100% Strict Lossless Pure Official MXFP4 (`4.25 bpw`, 40-layer Logits `Cos = 0.99974`, `SQNR = 32.83 dB`, `KL = 0.0009`, Top-1 exact match)**, **② `TIEQ-v2` (`2.25 bpw`)**, and **③ 100% RAM `TIEQ-v3` (`1.53 bpw`) / Asymmetric `Mixed Edge-4L` (`1.68 bpw`)**. Pure MXFP4 combines Blackwell PTX `cvt.rn.f16x2.e2m1x2` (`226.5 GiB/s`, `0 B` spill) + native **`io_uring` Zero-Copy `O_DIRECT`** (`4.90 GiB/s = 5.26 GB/s` sustained Gen4 TLC) + Zero-Overhead M2 Lookahead (`95.0–96.4%` precision) + S3-FIFO / `prefill_bypass_admit`, reaching **WARM `10.24 tok/s` decode on stock Gen4 NVMe (`Swap = 0 B`, beating V8.1 `9.91 tok/s` on identical prompts; `ja_history 11.88`, `math_2nd 13.93`, SSD-BW efficiency `1.95 tok/s/(GB/s)` matching `ds41-fast`'s `1.94`)**. `Mixed Edge-4L` (`L36..39` 3.06b) adds `323–477 ms` TTFT, pure Japanese `ja_reason`, and `1M` default `max_tokens` (`3.76 GiB` KV/slot). Full details: [`ds41-v9-tieqv3-gb10/README.md`](ds41-v9-tieqv3-gb10/README.md).
 >
-> **Honest AI Attribution Disclosure**: The mathematical formulations and coding schemes in `TIEQ-v2/v3` (Walsh–Hadamard `H64` rotation, Parseval zero-inverse-FWHT inner product, 8D sign-magnitude spherical VQ, `L=10` sign-folded shift-register trellis, 31-bit `__funnelshift_r` warp decoder, GPU warp-Viterbi encoder), scheduling optimizations (`M2` lookahead, `p_min=0.60` omission, `B=4..16` cross-request batching), and CUDA kernels were **conceived, derived, and implemented by an AI assistant (Antigravity / Gemini)** under the human maintainer's hardware provisioning, system direction, and live verification (including Component Extraction / Engram ablation and the 12K long-context SWA bug discovery).
+> **Honest AI Attribution, Precision & `ds41-fast` Disclosure**: `TIEQ-v3`, `Mixed Edge-4L/10L`, and `TIEQ-v2` are **lossy** compressions (exact 40-layer logits `Cos / SQNR / KL` vs. official unmodified 4-bit MXFP4 are reported below; use **Pure MXFP4** or V8.1 for strict lossless). While V9.1 Pure MXFP4 matches `ds41-fast`'s per-GB/s efficiency (`1.95` vs `1.94 tok/s/(GB/s)`), beating `ds41-fast`'s Gen5 (`10.0 GB/s`) absolute `19.4 tok/s` on `B=1` cold prompts using a stock Gen4 (`5.26 GB/s`) SSD in strict lossless is physically bounded by Gen4 NVMe bandwidth. All mathematical formulations, CUDA/C++ kernels, and `io_uring` implementation were **conceived, derived, and implemented by an AI assistant (Antigravity / Gemini)** under the human maintainer's hardware provisioning, direction, and live verification.
 
-| V9 `DS41-552B` (`1× DGX Spark GB10`, `Swap = 0 B`) | Residency | Throughput | Notes |
-|---|---:|---:|---|
-| **`TIEQ-v3` (`1.531 bpw`, `B=1`, `p_min=0.60`)** | **100.0% (`97.03 GiB`)** | **`32.60 tok/s`** *(6-genre agg)* | Median **`37.17`**, JSON peak **`51.50 tok/s`**, `io = 0.0 ms` |
-| **`TIEQ-v3` (`64 GiB` RAM cap, `B=1`)** | 66.0% | **`21.70 tok/s`** | Beats 96 GiB `TIEQ-v2` (`19.94 tok/s`) with 32 GiB less RAM |
-| **`TIEQ-v3` (`B=4` cross-batch, DSpark)** | **100.0%** | **`38.15 tok/s`** (`9.54/req`) | Exact 200-char greedy prefix parity vs `B=1` |
-| **`TIEQ-v3` (`B=8 / B=16`, `--no-dspark`)** | **100.0%** | **`45.29 / 46.53 tok/s`** | All 16 streams clean, `Swap = 0 B`, `2.2 GiB` free |
-| **`TIEQ-v3` 12.4K-token long-context summary** | **100.0%** | **`150 tok/s` PP / `30–32 tok/s` TG** | Fixed SWA raw-KV ring-wrap (`M > 128`); `55 ms` prefix cache hit |
+| V9.1 `DS41-552B` (`1× DGX Spark GB10`, Stock Gen4 NVMe, `Swap = 0 B`) | Avg Bits / 40L Logits vs. Official MXFP4 | Throughput (`B=1` Decode / Same-Ctx / Batch) | Notes |
+|---|---:|---|---|
+| **★ V9.1 `Pure MXFP4` (Strict Lossless, `271 GiB` SSD)** | **`4.25 bpw`** · **`Cos 0.99974`, `32.83 dB`, `KL 0.0009`** *(Top-1 exact)* | **WARM `10.24 tok/s`** *(beats V8.1 `9.91`; `ja_history 11.88`, `math_2nd 13.93`)* · `B=4/8`: `5.58 / 5.48` E2E | **`io_uring` `4.90 GiB/s`**, `226.5 GiB/s` PTX, **eff `1.95 tok/s/(GB/s)`** |
+| **V9.1 `TIEQ-v2` (Lossy, `144 GiB` SSD, 66% RAM)** | `2.25 bpw` · **`Cos 0.9445`, `9.67 dB`, `KL 0.196`** | **`22.25 tok/s`** WARM · Same-Ctx **`35.19`** · `B=8/16`: **`26.41 / 23.53`** | Zero-Copy `O_DIRECT` + All-40L M2 (`95.7–99.1%`) |
+| **V9.1 `Mixed Edge-4L` (Lossy, `L36..39` 3.06b)** | **`1.68 bpw`** · `Cos 0.9276`, `8.53 dB`, `KL 0.273` | **`25.88 / 26.15 tok/s`** (`23.45` E2E) · Same-Ctx **`28.98 / 24.77`** · `B=4/8`: **`23.11 / 24.49`** | **TTFT `323–477 ms`**, `ja_reason` pure JA, `1M` ctx (`3.76 GiB` KV\*) |
+| **V9 `TIEQ-v3` (Lossy, 100% RAM, `97.03 GiB`)** | `1.53 bpw` · `Cos 0.9129`, `7.78 dB`, `KL 0.352` | **`32.60 tok/s`** *(peak **`51.50`**)* · `B=8/16`: **`45.29 / 46.53`** | `SSD I/O = 0.0 ms`, `12.4K` PP `150 t/s` (`55 ms` hit) |
 
 ---
 

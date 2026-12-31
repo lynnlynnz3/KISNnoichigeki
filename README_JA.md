@@ -1,26 +1,23 @@
-# KISNnoichigeki V9 — `TIEQ-v3`（`1.531 bpw`）552B DGX Spark 1 台 100% RAM 常駐エンジン
+# KISNnoichigeki V9.1 — 統合 3 モード 552B CUDA エンジン（厳密 Pure MXFP4 ＋ `TIEQ-v2` ＋ `TIEQ-v3` / `Mixed Edge-4L`, DGX Spark 1 台）
 
-[🇬🇧 English](README.md) · 🚀 **[V9 パッケージ (`ds41-v9-tieqv3-gb10`)](ds41-v9-tieqv3-gb10/README_JA.md)** · 📦 **[V8.1 Pure MXFP4 パッケージ (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 📘 **[ASCH 仕様・解説書](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
+[🇬🇧 English](README.md) · 🚀 **[V9.1 パッケージ (`ds41-v9-tieqv3-gb10`)](ds41-v9-tieqv3-gb10/README_JA.md)** · 📦 **[V8.1 Pure MXFP4 パッケージ (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 📘 **[ASCH 仕様・解説書](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
 
-## ★ **V9（`TIEQ-v3` `1.531 bpw`・DGX Spark 1 台 552B 100% RAM 常駐）** — 2026-12-31
+## ★ **V9.1（ゼロ依存 1 バイナリ・3 モード統合：厳密 Pure MXFP4 `io_uring` `10.24 tok/s` ＋ `TIEQ-v2` ＋ 非対称 `Mixed Edge-4L` ＋ `1M` コンテキスト）** — 2026-12-31
 
 <p align="center">
-  <img src="ds41-v9-tieqv3-gb10/docs/kisn_v9_tieqv3_poster_ja.jpg" alt="KISNnoichigeki V9 TIEQ-v3 技術ポスター (日本語)" width="960" />
+  <img src="ds41-v9-tieqv3-gb10/docs/kisn_v9_tieqv3_poster_ja.jpg" alt="KISNnoichigeki V9 / V9.1 技術ポスター (日本語)" width="960" />
 </p>
 
-> **V8.1（`Synapse-Direct`）とは独立した系統です**：V9（`ds41-v9-tieqv3-gb10/`）は **`TIEQ-v3`（`1.531 bpw` → `97.03 GiB` 100% RAM 常駐・SSD 読込ゼロ）**＋`p_min=0.60` 事前省略＋`B=1..16` クロスバッチングで高速化しており、V8.1 の `Synapse-Direct` や `'ASCH'` SSD 先読みは使っていません。無改変 4-bit MXFP4＋SSD ストリーミング版の V8.1 は別系統の旧リリースとして下段（`ds41-mxfp4-lossless-gb10/`）に残してあります。
-
-> **全 15,360 / 15,360 エキスパート（`97.03 GiB`）が 128 GB UMA に 100% 常駐 · `SSD I/O = 0.0 ms` · `Swap = 0 B` · `25–44 W` · 外部依存ゼロ · 詳細手順: [`ds41-v9-tieqv3-gb10/README_JA.md`](ds41-v9-tieqv3-gb10/README_JA.md)**
+> **V9.1 の新機能（`ds41-v9-tieqv3-gb10/`）**：外部依存ゼロの単一 CUDA (`sm_121a`) バイナリ `build/sd_server` だけで **① 100% 厳密無劣化 Pure MXFP4 (`4.25 bpw`, 40 層 Logits `Cos = 0.99974`, `SQNR = 32.83 dB`, `KL = 0.0009`, Top-1 完全一致)**、**② 高品質 `TIEQ-v2` (`2.25 bpw`)**、**③ 超高速 100% RAM `TIEQ-v3` (`1.53 bpw`) ＆ 非対称混合精度 `Mixed Edge-4L` (`1.68 bpw`)** をパック指定だけで自動切替可能に統合。Pure MXFP4 では Blackwell PTX `cvt.rn.f16x2.e2m1x2` 融合カーネル（**`226.5 GiB/s`**, `0 B` スピル）＋ネイティブ **`io_uring` ゼロコピー `O_DIRECT`**（Gen4 持続 `4.90 GiB/s = 5.26 GB/s`）＋ゼロオーバーヘッド M2 先読み（`95.0〜96.4%` 命中）＋ S3-FIFO / `prefill_bypass_admit` により、**標準 Gen4 NVMe 単機（`Swap = 0 B`）で V8.1 同条件 WARM `10.24 tok/s`（V8.1 `9.91` 超え、`ja_history 11.88`, `math_2nd 13.93`, 帯域効率 `1.95 tok/s/(GB/s)` = `ds41-fast` `1.94` 同等）** を達成。さらに `Mixed Edge-4L` (`L36..39` 3.06b) で短文 TTFT **`323〜477 ms`**・`ja_reason` 純日本語化・既定 `max_tokens = 1M`（KV `3.76 GiB/slot`）にも対応。詳細：[`ds41-v9-tieqv3-gb10/README_JA.md`](ds41-v9-tieqv3-gb10/README_JA.md)。
 >
-> **透明性開示（AI 発案の明記）**：`TIEQ-v2/v3` の数学理論・符号設計（Walsh–Hadamard `H64` 回転、Parseval 恒等式による逆変換ゼロ内積、8D 符号-大きさ球面 VQ、`L=10` 符号折り畳みシフトレジスタ・トレリス、31-bit `__funnelshift_r` 並列復号、GPU warp-Viterbi 変換器）、スケジューリング最適化（M2 先読み、`p_min=0.60` 事前省略、`B=4..16` クロスバッチング）および CUDA カーネル実装は、人間の実機提供・要件定義・実機検証（Engram 消融による成分抽出の着眼・12K 長文要約テストによる SWA バグ発見を含む）のもと **AI アシスタント（Antigravity / Gemini）が発案・定式化・実装** したものです。
+> **透明性開示（AI 発案・精度契約・`ds41-fast` 比較の明記）**：`TIEQ-v3`・`Mixed Edge-4L/10L`・`TIEQ-v2` はすべて **非可逆（Lossy）圧縮** です（公式無改変 4-bit MXFP4 に対する 40 層全 Logits `Cos / SQNR / KL` を下表に明記；100% 厳密無劣化には **Pure MXFP4 モード** または V8.1 を使用してください）。また、標準 Gen4 SSD（`5.26 GB/s`）では帯域効率で `ds41-fast`（`1.94 tok/s/(GB/s)`）に並びますが、Gen5 SSD（`10.0 GB/s`）で動く `ds41-fast` の絶対値 `19.4 tok/s` を Gen4 の `B=1` 単発コールド・厳密 Lossless で超えることは物理帯域上限により不可能です。数理設計・カーネル・`io_uring`・CUDA/C++ 実装は、人間の実機提供・要件定義・実機検証のもと **AI アシスタント（Antigravity / Gemini）が発案・定式化・実装** したものです。
 
-| V9 `DS41-552B`（`1× DGX Spark GB10`, `Swap = 0 B`） | RAM 常駐率 | スループット | 備考 |
-|---|---:|---:|---|
-| **`TIEQ-v3`（`1.531 bpw`, `B=1`, `p_min=0.60`）** | **100.0% (`97.03 GiB`)** | **`32.60 tok/s`** *(6 ジャンル平均)* | 中央値 **`37.17`**、JSON ピーク **`51.50 tok/s`**、`io = 0.0 ms` |
-| **`TIEQ-v3`（`64 GiB` RAM 制限, `B=1`）** | 66.0% | **`21.70 tok/s`** | RAM を 32 GiB 減らしても 96 GiB `TIEQ-v2`（`19.94`）を上回る |
-| **`TIEQ-v3`（`B=4` クロスバッチ, DSpark）** | **100.0%** | **`38.15 tok/s`** (`9.54/req`) | `B=1` と先頭 200 文字完全一致 |
-| **`TIEQ-v3`（`B=8 / B=16`, `--no-dspark`）** | **100.0%** | **`45.29 / 46.53 tok/s`** | 全 16 ストリーム完走、`Swap = 0 B`、空き `2.2 GiB` |
-| **`TIEQ-v3` 12.4K トークン長文フル要約** | **100.0%** | **Prefill `150` / Decode `30–32 tok/s`** | SWA Raw-KV リング上書きバグ修正済み（Prefix 一致時 `55 ms`） |
+| V9.1 `DS41-552B`（`1× DGX Spark GB10`, 標準 Gen4 NVMe, `Swap = 0 B`） | 平均 bit / 40 層 Logits 精度 (vs 公式 MXFP4) | スループット (`B=1` Decode / Same-Ctx / Batch) | 備考 |
+|---|---:|---|---|
+| **★ V9.1 `Pure MXFP4` (厳密無劣化, `271 GiB` SSD)** | **`4.25 bpw`** · **`Cos 0.99974`, `32.83 dB`, `KL 0.0009`** *(Top-1 完全一致)* | **WARM `10.24 tok/s`** *(V8.1 同条件 `9.91` 超え; `ja_history 11.88`, `math_2nd 13.93`)* · `B=4/8`: `5.58 / 5.48` E2E | **`io_uring` `4.90 GiB/s`**, `226.5 GiB/s` PTX, **効率 `1.95 tok/s/(GB/s)`** |
+| **V9.1 `TIEQ-v2` (Lossy, `144 GiB` SSD, 66% RAM)** | `2.25 bpw` · **`Cos 0.9445`, `9.67 dB`, `KL 0.196`** | **`22.25 tok/s`** WARM · Same-Ctx **`35.19`** · `B=8/16`: **`26.41 / 23.53`** | Zero-Copy `O_DIRECT` + 全40層 M2 (`95.7〜99.1%`) |
+| **V9.1 `Mixed Edge-4L` (Lossy, `L36..39` 3.06b)** | **`1.68 bpw`** · `Cos 0.9276`, `8.53 dB`, `KL 0.273` | **`25.88 / 26.15 tok/s`** (`23.45` E2E) · Same-Ctx **`28.98 / 24.77`** · `B=4/8`: **`23.11 / 24.49`** | **TTFT `323〜477 ms`**, `ja_reason` 純日本語, `1M` ctx (`3.76 GiB` KV※) |
+| **V9 `TIEQ-v3` (Lossy, 100% RAM, `97.03 GiB`)** | `1.53 bpw` · `Cos 0.9129`, `7.78 dB`, `KL 0.352` | **`32.60 tok/s`** *(ピーク **`51.50`**)* · `B=8/16`: **`45.29 / 46.53`** | `SSD I/O = 0.0 ms`, 12.4K PP `150 t/s` (`55 ms` 一致) |
 
 ---
 

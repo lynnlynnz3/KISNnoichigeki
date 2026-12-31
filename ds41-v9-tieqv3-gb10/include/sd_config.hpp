@@ -48,7 +48,7 @@ constexpr int kQ2_KBlockBytes     = 84;   // 16B scales + 64B qs + 4B d/dmin [by
 
 // 装置・実行エンジン上限定数（単位明記）
 constexpr int kMaxLayersSupported      = 128;   // 対応する最大層数 [layers]
-constexpr int kMaxSpecVerifyTokens     = 9;     // 投機検証バッチ上限（DSpark n_max=8 + 1） [tokens]
+constexpr int kMaxSpecVerifyTokens     = 12;     // 投機検証バッチ上限（DSpark n_max=8 + 1） [tokens]
 constexpr int kHcStreamCount           = 4;     // DeepSeek-V4 mHC 並列ストリーム数 [streams]
 constexpr int kHcMixDim                = 24;    // (2 + 4) * 4 = pre(4) + post(4) + comb(16) [floats]
 constexpr int kTieqSvq8RecordBytes     = 4352;  // TIEQ-v2 SVQ8 1 ニューロンレコードサイズ [bytes]

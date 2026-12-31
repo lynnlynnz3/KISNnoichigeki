@@ -364,15 +364,22 @@ bool Ds41GpuModel::init(const Ds41EngineOptions& opts) {
     }
 
     // 5. TIEQ-v2 SVQ8 MoE プール初期化（96 GiB 常駐＋ホットマニフェスト並列先読み）
+    const std::string paired_dir = opts_.two_stage_paired ? opts_.tieq_delta_dir : "";
     if (!moe_.init(cfg, opts_.tieq_pack_dir, opts_.hot_manifest_path,
-                   opts_.tieq_cache_gib, opts_.max_batch, opts_.svq8_ctas_per_exp)) {
+                   opts_.tieq_cache_gib, opts_.max_batch, opts_.svq8_ctas_per_exp, paired_dir)) {
         return false;
+    }
+    if (!opts_.tieq_delta_dir.empty() && !opts_.two_stage_paired) {
+        if (!moe_.init_delta(opts_.tieq_delta_dir, opts_.hot_manifest_path, opts_.tieq_delta_cache_gib, opts_.tieq_delta_layer_mask)) {
+            return false;
+        }
+        if (opts_.tieq_delta_always_on) moe_.set_use_delta_pass(true);
     }
 
     std::printf("[sd_model] READY: Dense=%.2f GiB | KV=%.1f MiB | %s=%d/%d experts | Engram=%s\n",
                 static_cast<double>(store_.total_gpu_bytes()) / (1024.0 * 1024.0 * 1024.0),
                 static_cast<double>(kv_caches_[0].total_vram_bytes()) / (1024.0 * 1024.0),
-                moe_.is_tieq_v3() ? "TIEQ-v3" : "TIEQ-v2", moe_.resident_slots(), moe_.total_experts(),
+                (moe_.pack_format() == MoePackFormat::kMxfp4Lossless) ? "Pure-MXFP4" : (moe_.pack_format() == MoePackFormat::kTieqV3TwoStage ? "TIEQ-2Stage" : (moe_.is_tieq_v3() ? "TIEQ-v3" : "TIEQ-v2")), moe_.resident_slots(), moe_.total_experts(),
                 (opts_.engram_mode == EngramMode::kTable) ? "table"
                     : (opts_.engram_mode == EngramMode::kOff ? "off" : "vecfn"));
     return true;
@@ -607,8 +614,8 @@ bool Ds41GpuModel::forward_tokens(
         half* comp_kv_cache = nullptr;
         if (ratio > 0) {
             const int src_id = kv.kv_source_id[il];
-            comp_kv_cache = kv.d_comp_kv + static_cast<size_t>(src_id) * kv.max_ctx * cfg.head_dim_k;
-            half* idx_k_cache = kv.d_idx_k + static_cast<size_t>(src_id) * kv.max_ctx * cfg.indexer_head_dim;
+            comp_kv_cache = kv.d_comp_kv + kv.comp_src_offset[src_id];
+            half* idx_k_cache = kv.d_idx_k + kv.idx_src_offset[src_id];
 
             if (kv.is_kv_source_layer[il]) {
                 launch_bf16_gemv(reinterpret_cast<const __nv_bfloat16*>(lw.comp_wkv->d_ptr),
@@ -758,7 +765,7 @@ bool Ds41GpuModel::forward_tokens(
             const int32_t* spec_tk_cnt = nullptr;
             if (ratio1 > 0) {
                 const int src1 = kv.kv_source_id[next_il];
-                comp_kv_next = kv.d_comp_kv + static_cast<size_t>(src1) * kv.max_ctx * cfg.head_dim_k;
+                comp_kv_next = kv.d_comp_kv + kv.comp_src_offset[src1];
                 const int max_vis1 = (max_pos_in_batch + 1) / ratio1;
                 if (max_vis1 <= cfg.indexer_top_k) {
                     launch_indexer_topk(nullptr, nullptr, nullptr, d_pos_,
@@ -767,7 +774,7 @@ bool Ds41GpuModel::forward_tokens(
                     spec_tk_idx = d_spec_topk_idx_;
                     spec_tk_cnt = d_spec_topk_cnt_;
                 } else if (kv.is_idx_src_layer[next_il]) {
-                    half* idx_k1 = kv.d_idx_k + static_cast<size_t>(src1) * kv.max_ctx * cfg.indexer_head_dim;
+                    half* idx_k1 = kv.d_idx_k + kv.idx_src_offset[src1];
                     launch_dense_gemv_multi(lw1.idx_q_b->d_ptr, lw1.idx_q_b->type, d_qr_q8_1_, d_idx_q_f32_,
                         M, cfg.indexer_heads * cfg.indexer_head_dim, cfg.q_lora_rank, stream_);
                     launch_rope_inplace(d_idx_q_f32_, d_pos_, M, cfg.indexer_heads, cfg.indexer_head_dim, rope_idx_, true, stream_);
@@ -1130,8 +1137,8 @@ bool Ds41GpuModel::forward_tokens_batched_nslot(
             half* comp_kv_cache = nullptr;
             if (ratio > 0) {
                 const int src_id = kv.kv_source_id[il];
-                comp_kv_cache = kv.d_comp_kv + static_cast<size_t>(src_id) * kv.max_ctx * cfg.head_dim_k;
-                half* idx_k_cache = kv.d_idx_k + static_cast<size_t>(src_id) * kv.max_ctx * cfg.indexer_head_dim;
+                comp_kv_cache = kv.d_comp_kv + kv.comp_src_offset[src_id];
+                half* idx_k_cache = kv.d_idx_k + kv.idx_src_offset[src_id];
 
                 if (is_kv_src) {
                     const float* d_kv_in = d_comp_kv_tmp_ + static_cast<size_t>(off) * cfg.head_dim_k;
@@ -1448,8 +1455,8 @@ bool Ds41GpuModel::forward_tokens_interleaved_nslot(
             half* comp_kv_cache = nullptr;
             if (ratio > 0) {
                 const int src_id = kv.kv_source_id[il];
-                comp_kv_cache = kv.d_comp_kv + static_cast<size_t>(src_id) * kv.max_ctx * cfg.head_dim_k;
-                half* idx_k_cache = kv.d_idx_k + static_cast<size_t>(src_id) * kv.max_ctx * cfg.indexer_head_dim;
+                comp_kv_cache = kv.d_comp_kv + kv.comp_src_offset[src_id];
+                half* idx_k_cache = kv.d_idx_k + kv.idx_src_offset[src_id];
                 if (kv.is_kv_source_layer[il]) {
                     launch_bf16_gemv(reinterpret_cast<const __nv_bfloat16*>(lw.comp_wkv->d_ptr),
                         d_cur_f32_, d_comp_kv_tmp_, M[s], cfg.head_dim_k, H, 1.0f, stream_);
@@ -1834,8 +1841,8 @@ bool Ds41GpuModel::eval_spec_lookahead_batch(
         half* comp_kv_cache = nullptr;
         if (ratio > 0) {
             const int src_id = kv_caches_[0].kv_source_id[il];
-            comp_kv_cache = kv_caches_[0].d_comp_kv + static_cast<size_t>(src_id) * kv_caches_[0].max_ctx * cfg.head_dim_k;
-            half* idx_k_cache = kv_caches_[0].d_idx_k + static_cast<size_t>(src_id) * kv_caches_[0].max_ctx * cfg.indexer_head_dim;
+            comp_kv_cache = kv_caches_[0].d_comp_kv + kv_caches_[0].comp_src_offset[src_id];
+            half* idx_k_cache = kv_caches_[0].d_idx_k + kv_caches_[0].idx_src_offset[src_id];
             if (kv_caches_[0].is_kv_source_layer[il]) {
                 launch_bf16_gemv(reinterpret_cast<const __nv_bfloat16*>(lw.comp_wkv->d_ptr),
                     d_cur_f32_, d_comp_kv_tmp_, M, cfg.head_dim_k, H, 1.0f, stream_);

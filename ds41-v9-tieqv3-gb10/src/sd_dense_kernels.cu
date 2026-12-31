@@ -993,9 +993,9 @@ __global__ void kernel_gpu_group_hits_misses(
     int M, int top_k, int n_experts) {
 
     // 1) Compact list of unique experts in shared memory (0B stack frame)
-    __shared__ int32_t uniq_e[64];
-    __shared__ int32_t uniq_cnt[64];
-    __shared__ int32_t uniq_pairs[64][kGpuFusedMaxM];
+    __shared__ int32_t uniq_e[96];
+    __shared__ int32_t uniq_cnt[96];
+    __shared__ int32_t uniq_pairs[96][kGpuFusedMaxM];
     if (threadIdx.x != 0) return;
 
     int n_uniq = 0;
@@ -1008,7 +1008,7 @@ __global__ void kernel_gpu_group_hits_misses(
         for (int u = 0; u < n_uniq; ++u) {
             if (uniq_e[u] == e) { idx = u; break; }
         }
-        if (idx < 0 && n_uniq < 64) {
+        if (idx < 0 && n_uniq < 96) {
             idx = n_uniq++;
             uniq_e[idx] = e;
             uniq_cnt[idx] = 0;

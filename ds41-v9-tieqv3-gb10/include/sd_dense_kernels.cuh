@@ -30,7 +30,7 @@ struct BlockQ8_1 {
 static_assert(sizeof(BlockQ8_1) == kQ8_1BlockBytes, "BlockQ8_1 ABI size mismatch");
 
 // GPU 内グルーピングが生成する MoE 融合ジョブ（TIEQ-v2 SVQ8 互換レイアウト）
-constexpr int kGpuFusedMaxM = 6;
+constexpr int kGpuFusedMaxM = 10;
 struct GpuFusedExpertJob {
     int32_t slot;
     int32_t m;
@@ -39,7 +39,7 @@ struct GpuFusedExpertJob {
 };
 
 // GPU→CPU ゼロコピー・ドアベル（miss=0 の 98%+ 層では CPU を一切起こさない）
-constexpr int kMaxMissDoorbellExps = 64;
+constexpr int kMaxMissDoorbellExps = 96;
 struct GpuMissDoorbell {
     int32_t n_hit_jobs;                        // GPU が生成したヒットジョブ数
     int32_t n_miss_exps;                       // ミスしたコールド Expert 数（0 なら CPU 介入不要）

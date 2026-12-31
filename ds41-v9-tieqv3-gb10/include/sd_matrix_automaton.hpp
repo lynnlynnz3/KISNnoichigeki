@@ -49,12 +49,12 @@ public:
     using StateVec = std::array<float, kStateDim>;
 
     static constexpr AutomatonActionSpec kActions[kNumActions] = {
-        {"B1_TIGHT",     0.60f, false, 0.00f, false}, // A0: cold/hard B=1
-        {"B1_BALANCED",  0.50f, false, 0.00f, false}, // A1: proven GB10 B=1 sweet spot
-        {"B1_WIDE",      0.42f, false, 0.00f, false}, // A2: warm/predictable B=1
-        {"B1_WIDETRIM",  0.35f, true,  0.15f, false}, // A3: wide + Mid-Flight Brake
+        {"B1_TIGHT",     0.62f, false, 0.00f, true }, // A0: cold/hard B=1
+        {"B1_BALANCED",  0.52f, false, 0.00f, true }, // A1: V8.1-proven B=1 sweet spot + io_uring LA
+        {"B1_WIDE",      0.44f, false, 0.00f, true }, // A2: warm/predictable B=1 + io_uring LA
+        {"B1_WIDETRIM",  0.38f, true,  0.22f, true }, // A3: wide + Mid-Flight Brake + io_uring LA
         {"MULTI_FGPRIO", 0.50f, false, 0.00f, false}, // A4: multi-slot conservative FG I/O
-        {"MULTI_NBLA",   0.50f, false, 0.00f, true }, // A5: multi-slot non-blocking LA (21.7+ t/s)
+        {"MULTI_NBLA",   0.45f, false, 0.00f, true }, // A5: multi-slot non-blocking LA
     };
 
     MatrixAutomatonPolicy() {
@@ -100,7 +100,11 @@ public:
         int best_a = 1;
         float best_score = -1e9f;
         float best_raw   = 0.0f;
-        for (int a = 0; a < kNumActions; ++a) {
+        const bool is_b1 = (s[1] < 0.01f);
+        const int a_beg = is_b1 ? 0 : 4;
+        const int a_end = is_b1 ? 4 : kNumActions;
+        best_a = is_b1 ? 1 : 5;
+        for (int a = a_beg; a < a_end; ++a) {
             float raw = 0.0f;
             for (int d = 0; d < kStateDim; ++d) {
                 raw += W_[a][d] * s[d];

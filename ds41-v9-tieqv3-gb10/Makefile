@@ -12,11 +12,11 @@ CXX       ?= g++
 SM_ARCH   ?= sm_121a
 
 INCLUDES  := -Iinclude
-NVCCFLAGS := -O3 -std=c++17 -arch=$(SM_ARCH) -use_fast_math \
+NVCCFLAGS := -O3 -std=c++17 -gencode arch=compute_121a,code=$(SM_ARCH) -use_fast_math \
              --ptxas-options=-v \
              -Xcompiler '-Wall -Wextra -Wno-unused-function -pthread' \
              $(INCLUDES)
-LDFLAGS   := -lcudart -lcublas -lpthread
+LDFLAGS   := -lcudart -lcublas -luring -lpthread
 
 BUILD_DIR := build
 

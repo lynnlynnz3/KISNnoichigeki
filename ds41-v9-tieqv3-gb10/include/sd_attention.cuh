@@ -48,6 +48,9 @@ RopeParams make_rope_params(const ModelConfig& cfg, int head_dim, bool is_compre
 struct Ds41KvCache {
     int n_layers        = 0;
     int max_ctx         = 0;
+    size_t comp_src_offset[kMaxKvSources] = {};
+    size_t idx_src_offset[kMaxKvSources]  = {};
+    size_t total_comp_slots = 0;
     int head_dim        = 512;
     int idx_head_dim    = 128;
     int swa_window      = 128;

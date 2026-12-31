@@ -817,9 +817,25 @@ bool Ds41KvCache::allocate(const ModelConfig& cfg,
         return cudaMemset(*ptr, 0, bytes) == cudaSuccess;
     };
 
+    // Per-source exact compressed block capacity: block_idx = pos / ratio (e.g. ratio=2 uses half, saving 25% at 1M ctx!)
+    int src_ratio[kMaxKvSources] = {};
+    for (int il = 0; il < n_layers; ++il) {
+        const int sid = kv_source_id[il];
+        if (sid >= 0 && sid < n_kv_sources && compress_ratio[il] > 0) {
+            src_ratio[sid] = (src_ratio[sid] == 0) ? compress_ratio[il] : std::min(src_ratio[sid], compress_ratio[il]);
+        }
+    }
+    total_comp_slots = 0;
+    for (int s = 0; s < n_kv_sources; ++s) {
+        const int r = (src_ratio[s] > 0) ? src_ratio[s] : 1;
+        const size_t n_blk = static_cast<size_t>((max_ctx + r - 1) / r) + 4u;
+        comp_src_offset[s] = total_comp_slots * static_cast<size_t>(head_dim);
+        idx_src_offset[s]  = total_comp_slots * static_cast<size_t>(idx_head_dim);
+        total_comp_slots  += n_blk;
+    }
     const size_t raw_bytes   = static_cast<size_t>(n_layers) * kRawKvRingSlots * head_dim * sizeof(half);
-    const size_t comp_bytes  = static_cast<size_t>(n_kv_sources) * max_ctx * head_dim * sizeof(half);
-    const size_t idx_bytes   = static_cast<size_t>(n_kv_sources) * max_ctx * idx_head_dim * sizeof(half);
+    const size_t comp_bytes  = total_comp_slots * static_cast<size_t>(head_dim) * sizeof(half);
+    const size_t idx_bytes   = total_comp_slots * static_cast<size_t>(idx_head_dim) * sizeof(half);
     const size_t state_bytes = static_cast<size_t>(n_kv_sources) * kCompStateRingSlots * head_dim * sizeof(float);
     const size_t topk_bytes  = static_cast<size_t>(max_batch) * kMaxIndexerTopK * sizeof(int32_t);
     const size_t cnt_bytes   = static_cast<size_t>(max_batch) * sizeof(int32_t);
@@ -852,8 +868,8 @@ void Ds41KvCache::free_all() {
 
 size_t Ds41KvCache::total_vram_bytes() const {
     return static_cast<size_t>(n_layers) * kRawKvRingSlots * head_dim * sizeof(half)
-         + static_cast<size_t>(n_kv_sources) * max_ctx * head_dim * sizeof(half)
-         + static_cast<size_t>(n_kv_sources) * max_ctx * idx_head_dim * sizeof(half)
+         + total_comp_slots * static_cast<size_t>(head_dim) * sizeof(half)
+         + total_comp_slots * static_cast<size_t>(idx_head_dim) * sizeof(half)
          + static_cast<size_t>(n_kv_sources) * kCompStateRingSlots * head_dim * sizeof(float) * 2
          + static_cast<size_t>(max_batch) * (kMaxIndexerTopK + 1) * sizeof(int32_t);
 }

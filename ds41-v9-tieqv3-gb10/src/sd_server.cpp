@@ -299,6 +299,7 @@ int main(int argc, char** argv) {
     int draft_n_max = 5;
     int draft_n_min = 1;
     float draft_p_min = 0.50f;
+    float harq_thresh = 0.0f;  // Pass-1 Top-1 確率がこれ未満ならローカル SSD Stage-2 差分で HARQ 補正 (0=OFF, 1.01=常時2段)
     bool use_dspark = true;
     int max_parallel = 2;
     std::string automaton_matrix_path;
@@ -317,7 +318,7 @@ int main(int argc, char** argv) {
                 "  --port <N>             HTTP listen port (default: 18445)\n"
                 "  --alias <name>         Model ID advertised on /v1/models\n"
                 "  --cache-gb <G>         TIEQ RAM budget in GiB (97.1 = 100%% resident TIEQ-v3 on 128 GB GB10)\n"
-                "  --max-ctx <N>          Max context length in tokens (default: 16384)\n"
+                "  --max-ctx <N>          Max context length in tokens up to 1048576 / 1M (default: 16384)\n"
                 "  --parallel <1..16>     Max concurrent slots / cross-request batch size (default: 4)\n"
                 "  --draft-p-min <0..1>   Confidence-gated omission threshold (recommended: 0.60)\n",
                 argv[0]);
@@ -327,11 +328,37 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--alias") == 0 && i + 1 < argc) model_alias = argv[++i];
         else if (std::strcmp(argv[i], "--gguf-dir") == 0 && i + 1 < argc) opts.gguf_dir = argv[++i];
         else if (std::strcmp(argv[i], "--cache-gb") == 0 && i + 1 < argc) opts.tieq_cache_gib = std::atof(argv[++i]);
-        else if (std::strcmp(argv[i], "--tieq-dir") == 0 && i + 1 < argc) opts.tieq_pack_dir = argv[++i];
+        else if ((std::strcmp(argv[i], "--tieq-dir") == 0 || std::strcmp(argv[i], "--pack-dir") == 0) && i + 1 < argc) opts.tieq_pack_dir = argv[++i];
         else if (std::strcmp(argv[i], "--dspark") == 0 && i + 1 < argc) dspark_path = argv[++i];
         else if (std::strcmp(argv[i], "--no-dspark") == 0) use_dspark = false;
         else if (std::strcmp(argv[i], "--draft-n-max") == 0 && i + 1 < argc) draft_n_max = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--draft-p-min") == 0 && i + 1 < argc) draft_p_min = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--delta-dir") == 0 && i + 1 < argc) opts.tieq_delta_dir = argv[++i];
+        else if (std::strcmp(argv[i], "--delta-cache-gb") == 0 && i + 1 < argc) opts.tieq_delta_cache_gib = std::atof(argv[++i]);
+        else if (std::strcmp(argv[i], "--harq-thresh") == 0 && i + 1 < argc) harq_thresh = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--2stage-paired") == 0) opts.two_stage_paired = true;
+        else if (std::strcmp(argv[i], "--delta-layers") == 0 && i + 1 < argc) {
+            std::string spec(argv[++i]);
+            uint64_t mask = 0;
+            size_t pos = 0;
+            while (pos < spec.size()) {
+                size_t comma = spec.find(44, pos);
+                std::string tok = (comma == std::string::npos) ? spec.substr(pos) : spec.substr(pos, comma - pos);
+                size_t dash = tok.find(45);
+                if (dash != std::string::npos) {
+                    int a = std::atoi(tok.substr(0, dash).c_str());
+                    int b = std::atoi(tok.substr(dash + 1).c_str());
+                    for (int l = std::max(0, a); l <= std::min(39, b); ++l) mask |= (1ull << l);
+                } else if (!tok.empty()) {
+                    int l = std::atoi(tok.c_str());
+                    if (l >= 0 && l < 40) mask |= (1ull << l);
+                }
+                if (comma == std::string::npos) break;
+                pos = comma + 1;
+            }
+            opts.tieq_delta_layer_mask = mask;
+            opts.tieq_delta_always_on  = (mask != 0);
+        }
         else if (std::strcmp(argv[i], "--automaton-matrix") == 0 && i + 1 < argc) automaton_matrix_path = argv[++i];
         else if (std::strcmp(argv[i], "--early-la") == 0 && i + 1 < argc) early_la_path = argv[++i];
         else if (std::strcmp(argv[i], "--early-la-thresh") == 0 && i + 1 < argc) early_la_thresh = static_cast<float>(std::atof(argv[++i]));
@@ -438,7 +465,7 @@ int main(int argc, char** argv) {
         bool req_no_evict = false;
         bool is_verify_surprisal = false;
         std::vector<int32_t> draft_ids;
-        int max_tokens = 256;
+        int max_tokens = 1048576;
         float temperature = 0.0f;
         int seed = 42;
         std::vector<int32_t> prompt_ids;
@@ -464,6 +491,9 @@ int main(int argc, char** argv) {
         std::string finish_reason = "length";
         int n_gen = 0;
         int n_rounds = 0;
+        int n_harq_checked = 0;
+        int n_harq_flipped = 0;
+        double total_harq_ms = 0.0;
         int n_draft_proposed = 0;
         int n_draft_accepted = 0;
         int ooo_switches = 0;
@@ -616,7 +646,7 @@ int main(int argc, char** argv) {
         pr.is_chat = is_chat;
         extract_json_int(body, "max_tokens", pr.max_tokens);
         if (pr.max_tokens <= 0) extract_json_int(body, "max_completion_tokens", pr.max_tokens);
-        if (pr.max_tokens <= 0) pr.max_tokens = 256;
+        if (pr.max_tokens <= 0) pr.max_tokens = 1048576;
         extract_json_float(body, "temperature", pr.temperature);
         extract_json_bool(body, "stream", pr.do_stream);
         extract_json_int(body, "seed", pr.seed);
@@ -700,7 +730,7 @@ int main(int argc, char** argv) {
         const double d_io_ms    = model.moe().stat_miss_io_ms() - sl.io_ms0;
         const double d_eg_ms    = model.engram().wait_io_ms() - sl.eg_ms0;
 
-        std::printf("[REQ s%d] %s prompt=%d (reused=%d, %.1f ms, %.1f t/s) gen=%d (%.1f ms, %.2f t/s) rounds=%d mean=%.2f acc=%d/%d dft=%.1fms vrf=%.1fms io=%.1fms eg=%.1fms hit=%llu/%llu la=%llu/%llu ela=%llu/%llu trim=%llu(save=%llu) ooo_sw=%d\n",
+        std::printf("[REQ s%d] %s prompt=%d (reused=%d, %.1f ms, %.1f t/s) gen=%d (%.1f ms, %.2f t/s) rounds=%d mean=%.2f acc=%d/%d dft=%.1fms vrf=%.1fms io=%.1fms eg=%.1fms hit=%llu/%llu la=%llu/%llu ela=%llu/%llu trim=%llu(save=%llu) ooo_sw=%d harq=%d/%d(%.1fms)\n",
                     sl.slot_id, sl.req.is_chat ? "chat" : "comp", sl.n_prompt, sl.reused_len, sl.prompt_ms, prompt_tps,
                     sl.n_gen, decode_ms, pred_tps, sl.n_rounds, mean_len,
                     sl.n_draft_accepted, sl.n_draft_proposed,
@@ -716,7 +746,7 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(model.moe().total_early_la_submitted()),
                     static_cast<unsigned long long>(d_trim),
                     static_cast<unsigned long long>(d_tsave),
-                    sl.ooo_switches);
+                    sl.ooo_switches, sl.n_harq_flipped, sl.n_harq_checked, sl.total_harq_ms);
         if (use_matrix_auto) {
             std::printf("%s\n", matrix_auto.format_summary().c_str());
             if (!automaton_matrix_path.empty()) {
@@ -780,6 +810,38 @@ int main(int argc, char** argv) {
         std::vector<float> lg;
         model.copy_logits_to_host(logit_idx, lg);
         return sample_token_from_logits(lg, sl.req.temperature, sl.rng);
+    };
+
+    auto eval_b1_top1_prob = [&](int logit_idx, int32_t& out_tok, float& out_p1) {
+        std::vector<float> lg;
+        model.copy_logits_to_host(logit_idx, lg);
+        int best_i = 0;
+        float best_v = lg[0];
+        for (size_t i = 1; i < lg.size(); ++i) {
+            if (lg[i] > best_v) { best_v = lg[i]; best_i = static_cast<int>(i); }
+        }
+        double sum_e = 0.0;
+        for (size_t i = 0; i < lg.size(); ++i) {
+            const float d = lg[i] - best_v;
+            if (d > -30.0f) sum_e += std::exp(static_cast<double>(d));
+        }
+        out_tok = static_cast<int32_t>(best_i);
+        out_p1  = static_cast<float>(1.0 / std::max(sum_e, 1e-12));
+    };
+
+    auto run_harq_2stage_single = [&](ActiveSlot& sl, int s, int32_t in_tok, int pos_at, int32_t pass1_tok) -> int32_t {
+        const auto th0 = std::chrono::steady_clock::now();
+        model.truncate_history_slot(s, pos_at);
+        model.moe_mut().set_use_delta_pass(true);
+        std::vector<int32_t> one = {in_tok};
+        model.forward_tokens(one, pos_at, true, nullptr);
+        model.moe_mut().set_use_delta_pass(false);
+        const int32_t repaired = pick_next_b1(sl, 0);
+        sl.total_harq_ms += std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - th0).count();
+        ++sl.n_harq_checked;
+        if (repaired != pass1_tok) ++sl.n_harq_flipped;
+        return repaired;
     };
 
     auto pick_next_ooo = [&](ActiveSlot& sl, int logit_idx) -> int32_t {
@@ -1025,7 +1087,9 @@ int main(int argc, char** argv) {
                 model.set_active_slot(s);
                 if (use_dspark) drafter.set_active_slot(s);
                 slot_draft_toks[s].clear();
-                if (sl.req.active_dspark && (sl.req.max_tokens - sl.n_gen) >= 2) {
+                // SSD ストリーミング時は B>=4 で DSpark 棄却トークン分の無駄な SSD 読込を防ぐため tc=1 (100% 確定) で横バッチ償却！
+                const bool allow_multi_dspark = ((model.moe().is_all_resident() && !model.moe().use_delta_pass()) || n_dec < 4);
+                if (allow_multi_dspark && sl.req.active_dspark && (sl.req.max_tokens - sl.n_gen) >= 2) {
                     const auto td0 = std::chrono::steady_clock::now();
                     const int nm = std::min(draft_n_max, sl.req.max_tokens - sl.n_gen);
                     drafter.draft_block(model, sl.id_last, sl.pos0, nm, draft_n_min, multi_p_omit, slot_draft_toks[s]);
@@ -1096,7 +1160,7 @@ int main(int argc, char** argv) {
                 return true;
             };
 
-            if (cross_batch && model.moe().is_all_resident()) {
+            if (cross_batch) {
                 sd_gpu::OooSlotInput batch_in[sd_gpu::kTieqMaxOooSlots];
                 for (int i = 0; i < n_dec; ++i) {
                     run_slot_draft(dec_slots[i], batch_in[i]);
@@ -1173,7 +1237,7 @@ int main(int argc, char** argv) {
             if (sl.req.active_dspark && (sl.req.max_tokens - sl.n_gen) >= 2) {
                 const auto td0 = std::chrono::steady_clock::now();
                 const int nm = std::min(draft_n_max, sl.req.max_tokens - sl.n_gen);
-                const float dspark_floor = use_matrix_auto ? std::min(draft_p_min, 0.40f) : draft_p_min;
+                const float dspark_floor = use_matrix_auto ? std::min(draft_p_min, 0.32f) : draft_p_min;
                 drafter.draft_block(model, sl.id_last, sl.pos0, nm, draft_n_min, dspark_floor, draft_toks, &draft_confs);
                 sl.total_draft_ms += std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - td0).count();
@@ -1204,12 +1268,27 @@ int main(int argc, char** argv) {
                 std::chrono::steady_clock::now() - tv0).count();
             ++sl.n_rounds;
 
+            const bool harq_active = (harq_thresh > 0.0f && model.moe().has_delta());
             const size_t n_verify_draft = std::min(draft_toks.size(),
                 static_cast<size_t>(std::max(0, eff_M - 1)));
             int accepted = 0;
             int32_t bonus_tok = -1;
+            bool harq_did_recompute = false;
+            int harq_pos = -1;
             for (size_t i = 0; i < n_verify_draft; ++i) {
-                const int32_t tgt_tok = pick_next_b1(sl, static_cast<int>(i));
+                int32_t tgt_tok = -1;
+                float p1 = 1.0f;
+                if (harq_active) {
+                    eval_b1_top1_prob(static_cast<int>(i), tgt_tok, p1);
+                    if (p1 < harq_thresh) {
+                        harq_pos = sl.pos0 + static_cast<int>(i);
+                        bonus_tok = run_harq_2stage_single(sl, s, verify_batch[i], harq_pos, tgt_tok);
+                        harq_did_recompute = true;
+                        break;
+                    }
+                } else {
+                    tgt_tok = pick_next_b1(sl, static_cast<int>(i));
+                }
                 if (tgt_tok == draft_toks[i]) {
                     ++accepted;
                     ++sl.n_draft_accepted;
@@ -1225,6 +1304,22 @@ int main(int argc, char** argv) {
                     break;
                 }
             }
+            if (!harq_did_recompute && bonus_tok < 0 && sl.finish_reason != "stop" && sl.n_gen < sl.req.max_tokens && sl.pos0 < opts.max_ctx - 16) {
+                if (harq_active) {
+                    int32_t p1_tok = -1;
+                    float p1 = 1.0f;
+                    eval_b1_top1_prob(accepted, p1_tok, p1);
+                    if (p1 < harq_thresh) {
+                        harq_pos = sl.pos0 + accepted;
+                        bonus_tok = run_harq_2stage_single(sl, s, verify_batch[static_cast<size_t>(accepted)], harq_pos, p1_tok);
+                        harq_did_recompute = true;
+                    } else {
+                        bonus_tok = p1_tok;
+                    }
+                } else {
+                    bonus_tok = pick_next_b1(sl, accepted);
+                }
+            }
             const int n_commit = 1 + accepted;
             if (use_matrix_auto) {
                 const double rd_ms = std::chrono::duration<double, std::milli>(
@@ -1238,14 +1333,21 @@ int main(int argc, char** argv) {
                     model.moe().total_la_submitted() - r_las0,
                     model.moe().stat_miss_io_ms() - r_io0);
             }
-            if (sl.req.active_dspark) {
-                drafter.inject_target_hidden(model, sl.pos0, n_commit);
+            if (harq_did_recompute) {
+                if (sl.req.active_dspark) {
+                    drafter.inject_target_hidden(model, harq_pos, 1);
+                }
+                sl.pos0 = harq_pos + 1;
+                model.truncate_history_slot(s, sl.pos0);
+            } else {
+                if (sl.req.active_dspark) {
+                    drafter.inject_target_hidden(model, sl.pos0, n_commit);
+                }
+                sl.pos0 += n_commit;
+                model.truncate_history_slot(s, sl.pos0);
             }
-            sl.pos0 += n_commit;
-            model.truncate_history_slot(s, sl.pos0);
 
             if (sl.finish_reason != "stop" && sl.n_gen < sl.req.max_tokens && sl.pos0 < opts.max_ctx - 16) {
-                if (bonus_tok < 0) bonus_tok = pick_next_b1(sl, accepted);
                 if (tokenizer.is_eog(bonus_tok)) {
                     sl.finish_reason = "stop";
                 } else {

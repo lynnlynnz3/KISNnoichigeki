@@ -580,7 +580,7 @@ bool Ds41DsparkDrafter::init(const std::string& dspark_gguf_path, Ds41GpuModel& 
     const int L = cfg.n_layers;
     const int H = cfg.n_embd;
     const int V = target.config().n_vocab;
-    const int B = std::max(1, std::min(kDsparkMaxBlockSize, cfg.dflash_block_size));
+    const int B = kDsparkMaxBlockSize;
 
     fc_w_          = store_.find_gpu("fc.weight");
     enc_norm_w_    = store_.find_gpu("enc.output_norm.weight");
@@ -778,7 +778,7 @@ bool Ds41DsparkDrafter::draft_block(
     const int L = cfg.n_layers;
     const int H = cfg.n_embd;
     const int V = target.config().n_vocab;
-    const int B = std::max(1, std::min(n_max, cfg.dflash_block_size));
+    const int B = std::max(1, std::min(n_max, kDsparkMaxBlockSize));
     const int oa_dim = cfg.o_group_count * cfg.o_lora_rank;
     const int group_K = (cfg.n_heads / cfg.o_group_count) * cfg.head_dim_k;
     cudaStream_t st = target.stream();

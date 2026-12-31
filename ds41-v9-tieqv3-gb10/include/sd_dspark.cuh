@@ -28,7 +28,7 @@
 
 namespace sd_gpu {
 
-constexpr int kDsparkMaxBlockSize = 8;
+constexpr int kDsparkMaxBlockSize = 10;
 
 class Ds41DsparkDrafter {
 public:
