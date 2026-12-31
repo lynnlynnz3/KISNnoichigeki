@@ -888,7 +888,7 @@ bool TieqSvq8MoeEngine::forward_layer_2stage_delta(
         const size_t c0 = b * kHalfBank;
         const size_t cnt = std::min(kHalfBank, miss_eids.size() - c0);
         const int bank_slot0 = n_delta_res_slots_ + static_cast<int>(b & 1u) * static_cast<int>(kHalfBank);
-        if (b >= 2) {
+        if (b >= 2 || (b >= 1 && !hit_eids.empty())) {
             cudaStreamSynchronize(stream);
         }
 

@@ -312,6 +312,7 @@ int main(int argc, char** argv) {
     float corr_pm_angle_rad = 0.45f;  // 既定位相回転角 [rad] (Sub1152 縮退行列と併用で適合率 50%・再現率 48%・定家単発捕獲)
     bool  corr_pm_conjugate = false;  // true で +/-theta 共役位相ペア 2 回照合
     int   corr_pm_sub_ff    = 1152;   // 縮退行列プローブ有効ニューロン数 (既定: 1152=1/2縮退, 0=全2304, 576=1/4縮退)
+    int   corr_batch_max    = 1;      // 複数トークン一括 TXDR バッチ長 (既定1=単発+Pass1先読み最速; >1=実験用Batch-Union)
     bool use_dspark = true;
     int max_parallel = 2;
     std::string automaton_matrix_path;
@@ -360,6 +361,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--pm-angle") == 0 && i + 1 < argc) corr_pm_angle_rad = static_cast<float>(std::atof(argv[++i]));
         else if (std::strcmp(argv[i], "--pm-conj") == 0) corr_pm_conjugate = true;
         else if (std::strcmp(argv[i], "--pm-sub-ff") == 0 && i + 1 < argc) corr_pm_sub_ff = std::max(0, std::min(2304, std::atoi(argv[++i])));
+        else if (std::strcmp(argv[i], "--corr-batch") == 0 && i + 1 < argc) corr_batch_max = std::max(1, std::min(16, std::atoi(argv[++i])));
         else if (std::strcmp(argv[i], "--2stage-paired") == 0) opts.two_stage_paired = true;
         else if (std::strcmp(argv[i], "--delta-layers") == 0 && i + 1 < argc) {
             std::string spec(argv[++i]);
@@ -475,9 +477,9 @@ int main(int argc, char** argv) {
     }
     if (corr_automaton && model.moe().has_delta()) {
         model.set_tail_capture_layer(kl_start_layer);
-        std::printf("[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v4 ENABLED: L%02d-39 mode=%d angle=%.2frad conj=%s sub_ff=%d -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)\n",
+        std::printf("[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v5 ENABLED: L%02d-39 mode=%d angle=%.2frad conj=%s sub_ff=%d corr_batch=%d -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)\n",
                     kl_start_layer, corr_pm_mode, corr_pm_angle_rad, corr_pm_conjugate ? "ON(+-)" : "OFF(1x)",
-                    corr_pm_sub_ff > 0 ? corr_pm_sub_ff : 2304);
+                    corr_pm_sub_ff > 0 ? corr_pm_sub_ff : 2304, corr_batch_max);
     }
     if (kl_perturb_thresh > 0.0f && model.moe().has_delta()) {
         model.set_tail_capture_layer(kl_start_layer);
@@ -504,7 +506,7 @@ int main(int argc, char** argv) {
         bool req_no_evict = false;
         bool is_verify_surprisal = false;
         std::vector<int32_t> draft_ids;
-        int max_tokens = 1048576;
+        int max_tokens = 4096;
         float temperature = 0.0f;
         int seed = 42;
         std::vector<int32_t> prompt_ids;
@@ -528,6 +530,7 @@ int main(int argc, char** argv) {
         std::string full_text;
         std::string pending_utf8;
         std::string finish_reason = "length";
+        bool client_gone = false;
         int n_gen = 0;
         int n_rounds = 0;
         int n_harq_checked = 0;
@@ -693,7 +696,7 @@ int main(int argc, char** argv) {
         pr.is_chat = is_chat;
         extract_json_int(body, "max_tokens", pr.max_tokens);
         if (pr.max_tokens <= 0) extract_json_int(body, "max_completion_tokens", pr.max_tokens);
-        if (pr.max_tokens <= 0) pr.max_tokens = 1048576;
+        if (pr.max_tokens <= 0) pr.max_tokens = 4096;
         extract_json_float(body, "temperature", pr.temperature);
         extract_json_bool(body, "stream", pr.do_stream);
         extract_json_int(body, "seed", pr.seed);
@@ -755,7 +758,10 @@ int main(int argc, char** argv) {
                          json_escape(model_alias) + "\",\"choices\":[{\"index\":0,\"text\":\"" +
                          json_escape(to_send) + "\",\"finish_reason\":null}]}\n\n";
         }
-        send_all(sl.req.cfd, chunk_json.data(), chunk_json.size());
+        if (!send_all(sl.req.cfd, chunk_json.data(), chunk_json.size())) {
+            sl.client_gone = true;
+            sl.finish_reason = "stop";
+        }
     };
 
     auto finalize_slot = [&](std::unique_ptr<ActiveSlot>& sl_ptr) {
@@ -1035,21 +1041,11 @@ int main(int argc, char** argv) {
 
                 model.set_active_slot(s);
                 if (use_dspark) drafter.set_active_slot(s);
-                if (s == 0 && n_active == 0) {
-                    sl->snap_target = (sl->n_prompt >= 4) ? ((sl->n_prompt - 1) & ~1) : 0;
-                    if (model.restore_prefix_snapshot(sl->req.prompt_ids, sl->reused_len)) {
-                        if (use_dspark) drafter.restore_kv_snapshot(model.stream());
-                        sl->snap_saved = (sl->reused_len >= sl->snap_target);
-                    } else {
-                        model.reset_sequence_slot(0);
-                        sl->reused_len = 0;
-                    }
-                } else {
-                    model.reset_sequence_slot(s);
-                    sl->snap_target = 0;
-                    sl->snap_saved = true;
-                    sl->reused_len = 0;
-                }
+                // マルチターン時の圧縮KV/Indexer整合性を厳密に保つため、毎回クリーンなKVで開始する
+                model.reset_sequence_slot(s);
+                sl->snap_target = 0;
+                sl->snap_saved = true;
+                sl->reused_len = 0;
                 sl->pf_off = sl->reused_len;
                 slots[s] = std::move(sl);
                 ++n_active;
@@ -1521,19 +1517,121 @@ int main(int argc, char** argv) {
                     return (d1 || d2);
                 };
 
+                // 複数トークン一括 TXDR (Batch-Union): 1 回の 40 層 TXDR 読込で最大 corr_batch_max トークンを厳密検証する。
+                // 非反転率 ~70% の特性を活かし、単発 TXDR (M=1, 6 exp/layer で 16 I/O ワーカーが遊休) を
+                // バッチ化 (M=4..8, 16..32 uniq exp/layer) することで全ワーカーを飽和させ、トークンあたり I/O を大幅削減する。
+                auto run_corr_batch_txdr = [&](int trigger_idx, int32_t trigger_t_q) -> int {
+                    // 先行受理済み trigger_idx トークン分の隠れ状態を DSpark KV へ同期（KV 欠損防止）
+                    if (sl.req.active_dspark && trigger_idx > 0) {
+                        drafter.inject_target_hidden(model, sl.pos0, trigger_idx);
+                    }
+                    const int b_pos0 = sl.pos0 + trigger_idx;
+                    if (corr_batch_max <= 1) {
+                        const int32_t rep = run_harq_2stage_single(
+                            sl, s, verify_batch[static_cast<size_t>(trigger_idx)], b_pos0, trigger_t_q, trigger_idx);
+                        sl.corr_hyst = (rep != trigger_t_q) ? 1 : 0;
+                        if (sl.req.active_dspark) drafter.inject_target_hidden(model, b_pos0, 1);
+                        sl.pos0 = b_pos0 + 1;
+                        model.truncate_history_slot(s, sl.pos0);
+                        if (tokenizer.is_eog(rep)) {
+                            sl.finish_reason = "stop";
+                        } else {
+                            emit_piece(sl, rep);
+                            ++sl.n_gen;
+                            sl.id_last = rep;
+                        }
+                        return 1;
+                    }
+
+                    // 1) 現ラウンドで計算済みの verify_batch / draft_toks から 0 ms で初期盤面を構築
+                    std::vector<int32_t> board_in;
+                    std::vector<int32_t> board_cand;
+                    board_in.reserve(static_cast<size_t>(corr_batch_max));
+                    board_cand.reserve(static_cast<size_t>(corr_batch_max));
+                    board_in.push_back(verify_batch[static_cast<size_t>(trigger_idx)]);
+                    board_cand.push_back(trigger_t_q);
+
+                    for (size_t k = static_cast<size_t>(trigger_idx) + 1;
+                         k <= n_verify_draft && static_cast<int>(board_in.size()) < corr_batch_max; ++k) {
+                        if (tokenizer.is_eog(board_cand.back())) break;
+                        if (sl.n_gen + static_cast<int>(board_in.size()) >= sl.req.max_tokens) break;
+                        if (board_cand.back() != draft_toks[k - 1]) break;
+                        board_in.push_back(verify_batch[k]);
+                        board_cand.push_back(pick_next_b1(sl, static_cast<int>(k)));
+                    }
+
+                    // 2) 不足分を 100% RAM (TIEQ1, SSD I/O 0 ms) で最大 corr_batch_max まで高速先読み延長
+                    int cur_kv = b_pos0 + static_cast<int>(board_in.size());
+                    model.truncate_history_slot(s, cur_kv);
+                    while (static_cast<int>(board_in.size()) < corr_batch_max &&
+                           !tokenizer.is_eog(board_cand.back()) &&
+                           sl.n_gen + static_cast<int>(board_in.size()) < sl.req.max_tokens &&
+                           cur_kv < opts.max_ctx - 16) {
+                        const int32_t prev_t = board_cand.back();
+                        std::vector<int32_t> one = {prev_t};
+                        model.forward_tokens(one, cur_kv, true, nullptr);
+                        const int32_t nxt_t = pick_next_b1(sl, 0);
+                        board_in.push_back(prev_t);
+                        board_cand.push_back(nxt_t);
+                        ++cur_kv;
+                    }
+
+                    // 3) 全 B トークンを 1 パスの Batch-Union 厳密 Bit-Exact TXDR-TIEQ1 で一括検証！
+                    const int B = static_cast<int>(board_in.size());
+                    const auto th0 = std::chrono::steady_clock::now();
+                    model.truncate_history_slot(s, b_pos0);
+                    model.moe_mut().set_use_delta_pass(true);
+                    model.forward_tokens(board_in, b_pos0, true, nullptr);
+                    model.moe_mut().set_use_delta_pass(false);
+                    sl.total_harq_ms += std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - th0).count();
+                    ++sl.n_harq_checked;
+
+                    // 4) 先頭から厳密一致する限り全トークンを一括確定、最初の不一致で厳密 TXDR トークンに置換して打ち切り
+                    int committed = 0;
+                    int32_t last_emit = sl.id_last;
+                    bool any_flip = false;
+                    for (int bi = 0; bi < B; ++bi) {
+                        const int32_t txdr_tok = pick_next_b1(sl, bi);
+                        const int32_t cand_tok = board_cand[static_cast<size_t>(bi)];
+                        const bool matched = (txdr_tok == cand_tok);
+                        if (!matched) {
+                            ++sl.n_harq_flipped;
+                            any_flip = true;
+                        }
+                        committed = bi + 1;
+                        if (tokenizer.is_eog(txdr_tok)) {
+                            sl.finish_reason = "stop";
+                            break;
+                        }
+                        emit_piece(sl, txdr_tok);
+                        ++sl.n_gen;
+                        last_emit = txdr_tok;
+                        if (sl.client_gone || !matched || sl.n_gen >= sl.req.max_tokens) break;
+                    }
+                    sl.corr_hyst = any_flip ? 1 : 0;
+                    sl.pos0 = b_pos0 + committed;
+                    sl.id_last = last_emit;
+                    model.truncate_history_slot(s, sl.pos0);
+                    if (sl.req.active_dspark && committed > 0) {
+                        drafter.inject_target_hidden(model, b_pos0, committed);
+                    }
+                    return committed;
+                };
+
                 for (size_t i = 0; i < n_verify_draft; ++i) {
                     const int32_t t_q = pick_next_b1(sl, static_cast<int>(i));
+                    const int32_t argmax_q = (sl.req.temperature <= 1e-4f) ? t_q : model.argmax_logit(static_cast<int>(i));
                     const bool dspark_agree = (t_q == draft_toks[i]);
-                    if (probe_disagrees(i, t_q)) {
-                        // STATE 2 (CORRECT): 変調結果が割れた -> TXDR-TIEQ1 完全ロスレス補正を実行する。
+                    if (probe_disagrees(i, argmax_q)) {
+                        // STATE 2 (CORRECT): 変調結果が割れた -> Batch-Union TXDR-TIEQ1 完全ロスレス一括補正。
                         ++sl.n_kl_triggered;
                         corr_pos = sl.pos0 + static_cast<int>(i);
-                        bonus_tok = run_harq_2stage_single(sl, s, verify_batch[i], corr_pos, t_q, static_cast<int>(i));
-                        sl.corr_hyst = (bonus_tok != t_q) ? 1 : 0;
+                        run_corr_batch_txdr(static_cast<int>(i), t_q);
                         did_correct = true;
                         break;
                     }
-                    // STATE 0 (ACCEPT): Tier-0 遮断でも Top-1 不変 -> 安定トークンとして受理する。
+                    // STATE 0 (ACCEPT): 縮退位相変調でも Top-1 不変 -> 安定トークンとして受理する。
                     sl.corr_hyst = 0;
                     if (dspark_agree) {
                         ++accepted;
@@ -1544,22 +1642,21 @@ int main(int argc, char** argv) {
                         }
                         emit_piece(sl, t_q);
                         ++sl.n_gen;
-                        if (sl.n_gen >= sl.req.max_tokens) break;
+                        if (sl.client_gone || sl.n_gen >= sl.req.max_tokens) break;
                     } else {
                         bonus_tok = t_q;
                         break;
                     }
                 }
-                if (!did_correct && bonus_tok < 0 && sl.finish_reason != "stop" &&
+                if (!did_correct && !sl.client_gone && bonus_tok < 0 && sl.finish_reason != "stop" &&
                     sl.n_gen < sl.req.max_tokens && sl.pos0 < opts.max_ctx - 16) {
                     const int32_t t_q = pick_next_b1(sl, accepted);
+                    const int32_t argmax_q = (sl.req.temperature <= 1e-4f) ? t_q : model.argmax_logit(accepted);
                     // ボーナストークンも同じバッチ済み p1_toks で追加工数ゼロ照合する。
-                    if (probe_disagrees(static_cast<size_t>(accepted), t_q)) {
+                    if (probe_disagrees(static_cast<size_t>(accepted), argmax_q)) {
                         ++sl.n_kl_triggered;
                         corr_pos = sl.pos0 + accepted;
-                        bonus_tok = run_harq_2stage_single(
-                            sl, s, verify_batch[static_cast<size_t>(accepted)], corr_pos, t_q, accepted);
-                        sl.corr_hyst = (bonus_tok != t_q) ? 1 : 0;
+                        run_corr_batch_txdr(accepted, t_q);
                         did_correct = true;
                     } else {
                         sl.corr_hyst = 0;
@@ -1567,27 +1664,23 @@ int main(int argc, char** argv) {
                     }
                 }
 
-                if (did_correct) {
-                    if (sl.req.active_dspark) drafter.inject_target_hidden(model, corr_pos, 1);
-                    sl.pos0 = corr_pos + 1;
-                    model.truncate_history_slot(s, sl.pos0);
-                } else {
+                if (!did_correct) {
                     if (sl.req.active_dspark && (1 + accepted) > 0) {
                         drafter.inject_target_hidden(model, sl.pos0, 1 + accepted);
                     }
                     sl.pos0 += (1 + accepted);
                     model.truncate_history_slot(s, sl.pos0);
-                }
-                if (sl.finish_reason != "stop" && bonus_tok >= 0) {
-                    if (tokenizer.is_eog(bonus_tok)) {
-                        sl.finish_reason = "stop";
-                    } else {
-                        emit_piece(sl, bonus_tok);
-                        ++sl.n_gen;
-                        sl.id_last = bonus_tok;
+                    if (sl.finish_reason != "stop" && bonus_tok >= 0) {
+                        if (tokenizer.is_eog(bonus_tok)) {
+                            sl.finish_reason = "stop";
+                        } else {
+                            emit_piece(sl, bonus_tok);
+                            ++sl.n_gen;
+                            sl.id_last = bonus_tok;
+                        }
+                    } else if (accepted > 0) {
+                        sl.id_last = draft_toks[static_cast<size_t>(accepted - 1)];
                     }
-                } else if (accepted > 0) {
-                    sl.id_last = draft_toks[static_cast<size_t>(accepted - 1)];
                 }
                 if (sl.finish_reason == "stop" || sl.n_gen >= sl.req.max_tokens || sl.pos0 >= opts.max_ctx - 16) {
                     finalize_slot(slots[s]);
