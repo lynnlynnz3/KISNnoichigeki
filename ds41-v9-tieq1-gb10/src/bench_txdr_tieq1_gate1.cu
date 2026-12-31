@@ -1,5 +1,5 @@
 // Gate-1 Analysis & Verification of Exact Lossless Residual on top of SynapseDirect-TIEQ1
-// (/home/lynn/ds41_tieq_v3_153b_pack: Tier 2 3.06b / Tier 1 1.53b / Tier 0 1.03b)
+// (<tieq1_dir>: Tier 2 3.06b / Tier 1 1.53b / Tier 0 1.03b)
 #include "sd_tieq_v3_lut.cuh"
 #include <cublas_v2.h>
 #include <cuda_fp16.h>
@@ -229,16 +229,20 @@ __global__ void kernel_tieq1_residual_stats(
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string mxfp4_dir = "/home/lynn/ds41_1214_exact_pack";
-    std::string tieq1_dir = "/home/lynn/ds41_tieq1_153b_pack";
-    std::string calib_path = "/tmp/ds41_tieq1_calib40.bin";
+    std::string mxfp4_dir;
+    std::string tieq1_dir;
+    std::string calib_path = "./ds41_tieq1_calib40.bin";
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "-h") == 0 || std::strcmp(argv[i], "--help") == 0) {
-            std::printf("Usage: %s [--mxfp4-dir DIR] [--tieq1-dir DIR] [--calib FILE]\n", argv[0]);
+            std::printf("Usage: %s --mxfp4-dir DIR --tieq1-dir DIR [--calib FILE]\n", argv[0]);
             return 0;
         } else if (std::strcmp(argv[i], "--mxfp4-dir") == 0 && i + 1 < argc) mxfp4_dir = argv[++i];
         else if (std::strcmp(argv[i], "--tieq1-dir") == 0 && i + 1 < argc) tieq1_dir = argv[++i];
         else if (std::strcmp(argv[i], "--calib") == 0 && i + 1 < argc) calib_path = argv[++i];
+    }
+    if (mxfp4_dir.empty() || tieq1_dir.empty()) {
+        std::fprintf(stderr, "Usage: %s --mxfp4-dir DIR --tieq1-dir DIR [--calib FILE]\n", argv[0]);
+        return 2;
     }
 
     cudaMemcpyToSymbol(c_v3_lut, kHostTieqV3LutL10, sizeof(kHostTieqV3LutL10));

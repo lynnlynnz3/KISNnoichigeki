@@ -3836,7 +3836,7 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
         }
     }
 
-    // Optional Secondary Dispersed Pack (SD_GPU_SECONDARY_PACK=tcp://192.168.100.11:19896)
+    // Optional Secondary Dispersed Pack (SD_GPU_SECONDARY_PACK=tcp://<peer-ip>:<port>)
     if (!use_tcp_pack_ && !all_resident_) {
         if (const char* sec_env = std::getenv("SD_GPU_SECONDARY_PACK");
             sec_env != nullptr && std::strncmp(sec_env, "tcp://", 6) == 0) {

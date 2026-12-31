@@ -4,7 +4,7 @@
 // 責務 (Responsibility):
 //   - DeepSeek-V4.1-Flash-1214 向け GPU 主導 TIEQ-v2 SM-SVQ8-H64 (2.25 bpw)
 //     MoE 実行エンジンを宣言する。
-//   - 既存の 144 GiB パック (/home/lynn/ds41_tieq_v2_svq8_pack/hot-00..39.bin) と
+//   - パックファイル (<tieq_pack_dir>/hot-00..39.bin) と
 //     'HOTM' ホットマニフェストをそのまま再利用（追加 SSD 0 B）。
 //   - miss == 0 の層では GPU 内ヒットテーブル参照＋間接起動 (v82c<1..6>) で
 //     CPU↔GPU 同期バブルゼロを実現し、miss > 0 の層では Shared Expert + Hit MoE

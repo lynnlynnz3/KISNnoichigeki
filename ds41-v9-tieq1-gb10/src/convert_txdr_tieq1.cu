@@ -1,7 +1,7 @@
 // ============================================================================
 // convert_txdr_tieq1.cu
 // Builds 100.0000% Bit-Exact Lossless TXDR-TIEQ1 residual pack on top of
-// in-RAM SynapseDirect-TIEQ1 (/home/lynn/ds41_tieq_v3_153b_pack).
+// in-RAM SynapseDirect-TIEQ1 (<tieq1_dir>).
 //   - Neuron order: exact pi_e descending importance (Tier 2 -> Tier 1 -> Tier 0)
 //   - 9-Context 10-bit-limited Canonical Huffman (9.0 KiB shared LUT)
 //   - 4-entry 2-bit dict UE8M0 scale coding (with 0xFF raw fallback -> 100% lossless)
@@ -358,9 +358,9 @@ int main(int argc, char** argv) {
     int max_exps = 384;
     std::string out_path;
     bool do_verify = true;
-    std::string mxfp4_dir = "/home/lynn/ds41_1214_exact_pack";
-    std::string tieq1_dir = "/home/lynn/ds41_tieq1_153b_pack";
-    std::string calib_path = "/tmp/ds41_tieq1_calib40.bin";
+    std::string mxfp4_dir;
+    std::string tieq1_dir;
+    std::string calib_path = "./ds41_tieq1_calib40.bin";
 
     int pos_idx = 0;
     for (int i = 1; i < argc; ++i) {
@@ -400,6 +400,13 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (mxfp4_dir.empty() || tieq1_dir.empty()) {
+        std::fprintf(stderr,
+            "[convert_txdr_tieq1] ERROR: --mxfp4-dir and --tieq1-dir are required.\n"
+            "Usage: %s --layer N --mxfp4-dir DIR --tieq1-dir DIR --calib FILE --out PATH\n",
+            argv[0]);
+        return 2;
+    }
     if (il < 0 || il >= 40 || max_exps <= 0 || max_exps > 384) {
         std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: invalid layer=%d or max_exps=%d\n", il, max_exps);
         return 1;

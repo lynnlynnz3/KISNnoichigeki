@@ -137,9 +137,11 @@ bool check_parity(const char* label, const std::vector<float>& gpu_out,
 }  // namespace
 
 int main(int argc, char** argv) {
-    const std::string gguf_dir = (argc > 1)
-        ? argv[1]
-        : "/media/lynn/storage/ds41_1214_official/gguf-r843-q4k-mix";
+    if (argc < 2 || std::strcmp(argv[1], "-h") == 0 || std::strcmp(argv[1], "--help") == 0) {
+        std::fprintf(stderr, "Usage: %s <gguf_dir>\n", argv[0]);
+        return (argc < 2) ? 2 : 0;
+    }
+    const std::string gguf_dir = argv[1];
 
     sd_gpu::GgufGpuStore store;
     if (!store.index_directory(gguf_dir)) return 1;

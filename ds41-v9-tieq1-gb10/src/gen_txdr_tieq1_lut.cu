@@ -1,5 +1,5 @@
 // Collect exact 9-context (3 tiers x 3 |p-7| bins) oriented delta counts across L00, L20, L39
-// from /home/lynn/ds41_tieq_v3_153b_pack (SynapseDirect-TIEQ1) vs /home/lynn/ds41_1214_exact_pack!
+// from <tieq1_dir> (SynapseDirect-TIEQ1) vs <mxfp4_dir>!
 #include "sd_tieq_v3_lut.cuh"
 #include <cublas_v2.h>
 #include <cuda_fp16.h>
@@ -142,18 +142,22 @@ __global__ void kernel_collect_9ctx(
 }
 }
 int main(int argc, char** argv) {
-    std::string mxfp4_dir = "/home/lynn/ds41_1214_exact_pack";
-    std::string tieq1_dir = "/home/lynn/ds41_tieq1_153b_pack";
-    std::string calib_path = "/tmp/ds41_tieq1_calib40.bin";
-    std::string out_path = "/tmp/txdr_tieq1_9ctx.bin";
+    std::string mxfp4_dir;
+    std::string tieq1_dir;
+    std::string calib_path = "./ds41_tieq1_calib40.bin";
+    std::string out_path = "./txdr_tieq1_9ctx.bin";
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "-h") == 0 || std::strcmp(argv[i], "--help") == 0) {
-            std::printf("Usage: %s [--mxfp4-dir DIR] [--tieq1-dir DIR] [--calib FILE] [--out FILE]\n", argv[0]);
+            std::printf("Usage: %s --mxfp4-dir DIR --tieq1-dir DIR [--calib FILE] [--out FILE]\n", argv[0]);
             return 0;
         } else if (std::strcmp(argv[i], "--mxfp4-dir") == 0 && i + 1 < argc) mxfp4_dir = argv[++i];
         else if (std::strcmp(argv[i], "--tieq1-dir") == 0 && i + 1 < argc) tieq1_dir = argv[++i];
         else if (std::strcmp(argv[i], "--calib") == 0 && i + 1 < argc) calib_path = argv[++i];
         else if (std::strcmp(argv[i], "--out") == 0 && i + 1 < argc) out_path = argv[++i];
+    }
+    if (mxfp4_dir.empty() || tieq1_dir.empty()) {
+        std::fprintf(stderr, "Usage: %s --mxfp4-dir DIR --tieq1-dir DIR [--calib FILE] [--out FILE]\n", argv[0]);
+        return 2;
     }
     cudaMemcpyToSymbol(c_v3_lut, kHostTieqV3LutL10, sizeof(kHostTieqV3LutL10));
     cublasHandle_t cb; cublasCreate(&cb);

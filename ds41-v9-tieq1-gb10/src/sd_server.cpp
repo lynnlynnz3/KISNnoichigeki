@@ -293,8 +293,8 @@ int main(int argc, char** argv) {
 
     sd_gpu::Ds41EngineOptions opts;
     opts.engram_mode = sd_gpu::parse_engram_mode_from_env();
-    std::string dspark_path = "/tmp/dspark-1214-exps-q2k.gguf";
-    std::string model_alias = "DS41-552B-V9-GPU-Resident-TIEQ";
+    std::string dspark_path;
+    std::string model_alias = "DeepSeek-V4.1-Flash-552B-V9-TIEQ1";
     int port = 18445;
     int draft_n_max = 5;
     int draft_n_min = 1;
@@ -322,18 +322,27 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "-h") == 0 || std::strcmp(argv[i], "--help") == 0) {
             std::printf(
-                "Usage: %s [options]\n"
+                "Usage: %s --gguf-dir <dir> --pack-dir <dir> [options]\n"
+                "Required:\n"
                 "  --gguf-dir <dir>       Directory containing DS41 GGUF shards (dense + tokenizer + engram)\n"
-                "  --tieq-dir <dir>       Directory containing TIEQ-v2/v3 hot-00..39.bin pack\n"
-                "  --hot-manifest <file>  Hot expert manifest binary (ds41_hot_manifest.bin)\n"
-                "  --dspark <file>        DSpark speculative drafter GGUF (or use --no-dspark)\n"
+                "  --pack-dir <dir>       Directory containing Pure TIEQ1 1.531 bpw pack (hot-00..39.bin)\n"
+                "Optional:\n"
+                "  --delta-dir <dir|url>  TXDR-TIEQ1 bit-exact residual pack directory or tcp://<host>:<port>\n"
+                "  --corr-automaton       Enable zero-parameter PM6_Sim phase-modulation error-correction automaton\n"
+                "  --pm-mode <N>          Phase-modulation mode (default: 6 = FWHT-64 unitary similarity rotation)\n"
+                "  --pm-angle <rad>       Phase rotation angle in radians (default: 0.45)\n"
+                "  --pm-sub-ff <N>        Reduced-matrix probe width (default: 1152 = 1/2 submatrix; 0 = full 2304)\n"
+                "  --pm-conj              Enable conjugate +/-theta double-probe verification\n"
+                "  --kl-layer <0..39>     Start layer for PM6_Sim probe (default: 30)\n"
+                "  --delta-layers <spec>  Restrict TXDR correction layers, e.g. 0-39 or 10-29\n"
+                "  --corr-batch <1..16>   Batch-TXDR verify width (default: 1; >1 experimental)\n"
+                "  --dspark <file>        Optional DSpark speculative drafter GGUF (omitted => --no-dspark)\n"
                 "  --no-dspark            Disable speculative drafting\n"
                 "  --port <N>             HTTP listen port (default: 18445)\n"
                 "  --alias <name>         Model ID advertised on /v1/models\n"
-                "  --cache-gb <G>         TIEQ RAM budget in GiB (97.1 = 100%% resident TIEQ-v3 on 128 GB GB10)\n"
-                "  --max-ctx <N>          Max context length in tokens up to 1048576 / 1M (default: 16384)\n"
-                "  --parallel <1..16>     Max concurrent slots / cross-request batch size (default: 4)\n"
-                "  --draft-p-min <0..1>   Confidence-gated omission threshold (recommended: 0.60)\n",
+                "  --cache-gb <G>         TIEQ1 RAM budget in GiB (98.0 = 100%% resident on 128 GB GB10)\n"
+                "  --max-ctx <N>          Max context length in tokens up to 1048576 (default: 16384)\n"
+                "  --parallel <1..16>     Max concurrent slots (default: 2)\n",
                 argv[0]);
             return 0;
         }
@@ -398,6 +407,16 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (opts.gguf_dir.empty() || opts.tieq_pack_dir.empty()) {
+        std::fprintf(stderr,
+            "[sd_server] ERROR: --gguf-dir and --pack-dir are required.\n"
+            "Run '%s --help' for usage.\n",
+            argv[0]);
+        return 2;
+    }
+    if (dspark_path.empty()) {
+        use_dspark = false;
+    }
     if (corr_automaton) opts.tieq_delta_always_on = false;
 
     sd_gpu::Ds41BpeTokenizer tokenizer;

@@ -164,13 +164,20 @@ static double calc_auroc(const std::vector<double>& score, const std::vector<int
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     sd_gpu::Ds41EngineOptions opts;
-    opts.tieq_pack_dir  = "/home/lynn/ds41_tieq1_153b_pack";
-    opts.tieq_delta_dir = "tcp://192.168.100.11:19895";
     opts.tieq_cache_gib = 98.0;
     opts.tieq_delta_cache_gib = 0.0; // zero extra RAM -> Swap=0B!
     opts.engram_mode = sd_gpu::EngramMode::kTable;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--gguf-dir") == 0 && i + 1 < argc) opts.gguf_dir = argv[++i];
+        else if (std::strcmp(argv[i], "--pack-dir") == 0 && i + 1 < argc) opts.tieq_pack_dir = argv[++i];
+        else if (std::strcmp(argv[i], "--delta-dir") == 0 && i + 1 < argc) opts.tieq_delta_dir = argv[++i];
+    }
+    if (opts.gguf_dir.empty() || opts.tieq_pack_dir.empty() || opts.tieq_delta_dir.empty()) {
+        std::fprintf(stderr, "Usage: %s --gguf-dir DIR --pack-dir DIR --delta-dir DIR_OR_TCP_URL\n", argv[0]);
+        return 2;
+    }
 
     sd_gpu::Ds41BpeTokenizer tok;
     if (!tok.load_from_gguf(opts.gguf_dir)) { std::fprintf(stderr, "Tokenizer load failed\n"); return 1; }

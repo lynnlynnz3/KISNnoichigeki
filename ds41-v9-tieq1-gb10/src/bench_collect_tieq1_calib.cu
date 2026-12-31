@@ -37,10 +37,10 @@ std::string read_file_slice(const std::string& path, size_t max_bytes) {
 
 int main(int argc, char** argv) {
     sd_gpu::Ds41EngineOptions opts;
-    opts.tieq_pack_dir  = "/home/lynn/ds41_1214_exact_pack";
+    opts.tieq_pack_dir  = "";
     opts.tieq_cache_gib = 96.0;
     opts.engram_mode    = sd_gpu::EngramMode::kTable;
-    std::string out_path = "/tmp/ds41_tieq1_calib40.bin";
+    std::string out_path = "./ds41_tieq1_calib40.bin";
     int per_dom_train = 96; // 4 domains x 96 = 384 train tokens
     int per_dom_val   = 32; // 4 domains x 32 = 128 strictly held-out val tokens
 
@@ -56,6 +56,10 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--out") == 0 && i + 1 < argc) out_path = argv[++i];
         else if (std::strcmp(argv[i], "--per-dom-train") == 0 && i + 1 < argc) per_dom_train = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--per-dom-val") == 0 && i + 1 < argc) per_dom_val = std::atoi(argv[++i]);
+    }
+    if (opts.gguf_dir.empty() || opts.tieq_pack_dir.empty()) {
+        std::fprintf(stderr, "Usage: %s --gguf-dir DIR --pack-dir DIR --out FILE [--cache-gb 96.0]\n", argv[0]);
+        return 2;
     }
 
     sd_gpu::Ds41BpeTokenizer tok;
@@ -85,7 +89,7 @@ int main(int argc, char** argv) {
         "currents governed by temperature and salinity gradients. Satellite altimetry and autonomous profiling "
         "floats provide continuous measurements of deep-water formation and mesoscale eddy transport.";
 
-    std::string code_train = read_file_slice("/home/lynn/sd_gpu_engine/include/sd_matrix_automaton.hpp", 4000);
+    std::string code_train = read_file_slice("include/sd_tieq_moe.cuh", 4000);
     if (code_train.empty()) {
         code_train = "template <typename T> class RingBuffer { public: bool push(const T& v) { "
                      "size_t next = (head_ + 1) & mask_; if (next == tail_) return false; "

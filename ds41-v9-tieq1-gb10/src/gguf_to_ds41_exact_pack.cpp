@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // ============================================================================
 // KISN KTR4 — Fast C++17 OpenMP DS41 GGUF -> Exact 8 KiB MXFP4 Pack Converter
-//   (Runs directly on Orchestra /mnt/nvme0 SSD RAID, zero USB SSD I/O)
 //
 // 責務 (Responsibility):
-//   - Orchestra `/mnt/nvme0/ds41_1214_gguf/gguf-r843-q4k-mix/*.gguf` から
+//   - 指定ディレクトリ (`<gguf_dir>/*.gguf`) から
 //     `blk.{0..39}.ffn_{gate,up,down}_exps.weight` (`GGML_TYPE_MXFP4 = 39`) を読み、
 //     `unit-gpu-r822.cu` 互換の 8,192 B/unit 整列パック `hot-{00..39}.bin`
-//     (`7,247,757,312 B/layer`) を `/mnt/nvme0/ds41_1214_exact_pack/` へ生成する。
+//     (`7,247,757,312 B/layer`) を `<out_dir>/` へ生成する。
 //   - `gate` / `up` は GGUF 内の MXFP4 (17 B/block) から scale[160] + qs[2560] へ
 //     100% ビット同一で並べ替える（再量子化ゼロ）。
 //   - `down` は行方向 MXFP4 を逆量子化→転置→列方向 MXFP4 (`repack_down_mxfp4_r844` 同一式)

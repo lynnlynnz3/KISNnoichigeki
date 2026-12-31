@@ -3,17 +3,20 @@
 # Target: DeepSeek-V4.1-Flash-1214 (552B MoE) on 1x DGX Spark (GB10 sm_121a)
 # ==============================================================================
 # Beginner notes / 初心者向けメモ:
-#   - SM_ARCH controls target GPU architecture (DGX Spark GB10 = sm_121a)
+#   - SM_ARCH controls target GPU architecture:
+#       DGX Spark GB10 = sm_121a (default), RTX 5090 = sm_120, H100 = sm_90, RTX 4090 = sm_89
+#   - Example: make -j8 SM_ARCH=sm_90 all
 #   - --ptxas-options=-v verifies 0 B stack frame / 0 B register spill on all kernels
 #   - Always run build/bench_txdr_tieq1_gate1 to verify 0-error TXDR bit-exactness
 # ==============================================================================
 
-NVCC      ?= /usr/local/cuda/bin/nvcc
-CXX       ?= g++
-SM_ARCH   ?= sm_121a
+NVCC         ?= $(shell command -v nvcc 2>/dev/null || echo /usr/local/cuda/bin/nvcc)
+CXX          ?= g++
+SM_ARCH      ?= sm_121a
+COMPUTE_ARCH ?= $(patsubst sm_%,compute_%,$(SM_ARCH))
 
 INCLUDES  := -Iinclude
-NVCCFLAGS := -O3 -std=c++17 -gencode arch=compute_121a,code=$(SM_ARCH) -use_fast_math \
+NVCCFLAGS := -O3 -std=c++17 -gencode arch=$(COMPUTE_ARCH),code=$(SM_ARCH) -use_fast_math \
              --ptxas-options=-v \
              -Xcompiler '-Wall -Wextra -Wno-unused-function -pthread' \
              $(INCLUDES)
