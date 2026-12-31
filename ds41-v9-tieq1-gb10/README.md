@@ -70,23 +70,48 @@ All 4 arms were freshly measured using the **identical clean-built MIT release b
 
 *Pure `TXDR-TIEQ1` (`--delta-layers 0-39`) bit-exactness across all 3 I/O paths (`tcp_only`, `local_only`, `dual_path`): 100% character-for-character identical (`承久の乱（1221年）における中心人物は以下の通りです`).*
 
+### 2B. Partial-Layer & Tier-2 Prefix Ablation (`benchmarks/v9_layer_prefix_ab.json`)
+
+Measured across the same 8 prompts (`T = 0.0`, `Swap = 0 B`, `Sub1152_PM6_45` / `PM6_Sim`) to locate where factual memory lives and test standalone local-NVMe fast tiers ([raw JSON](benchmarks/v9_layer_prefix_ab.json)):
+
+| Correction Band / Tier | 8-Prompt Avg E2E | `code_py` | `math_proof` | `ja_jokyu` (承久の乱) | Audit |
+|---|---:|---:|---:|---|---|
+| `L0–L19` Full TXDR Dual-Path | `14.09 tok/s` *(warm)* | **`33.73`** | `17.22` | `12.28` · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** |
+| **`L10–L29` Full TXDR Dual-Path** (`--delta-layers 10-29`) | **`14.18 tok/s`** | **`29.08`** | **`20.99`** | **`12.13`** · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** (`267.5 ms/trig`) |
+| `L20–L39` Full TXDR Dual-Path | `12.81 tok/s` | `26.87` | `20.51` | `8.31` · ❌ `藤原信頼・三浦義村` *(wrong side)* | `7 / 8` *(proves facts live in `L0–L29`)* |
+| **★ `L0–L39 SD_TXDR_PREFIX=1`** *(Tier-2 outlier only, Local SSD 0 W peer)* | **`15.06 tok/s`** | **`30.00`** | **`24.21`** | **`12.35`** · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** (`216.9 ms/trig`, `3.4×` faster local) |
+| `L0–L39 SD_TXDR_PREFIX=2` *(Tier-2 + Tier-1, Local SSD)* | `11.31 tok/s` | `27.50` | `17.07` | `10.92` · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** |
+
 ---
 
 ## 3. Honest Negative Results (What Did NOT Work)
 
 1. **`W_down` Left-Nullspace Parity $H$ (`2.4 GiB` INT8, $k=32$)**: Despite strong single-layer `W_down` L2 correlation (`r = 0.88`), end-to-end token-error detection on the real 171-token `承久の乱` trace scored **`AUROC = 0.539`** (`L39` only `0.691`; even oracle `True_FFN_RelErr` scored `0.461`). Crucially, the `#97 定` (`藤原定家`) token was **Rank `1 / 171`** in true FFN error (`0.758`) yet **Rank `102 / 171` (`top 59.6%`)** in `W_down` parity — because `W_gate / W_up` neuron misfires produce a corrupted activation $z_{\text{wrong}}$ that still satisfies $H W_{\text{down}} z_{\text{wrong}} = 0$. Therefore, we rejected parity matrices and saved `2.4 GiB` RAM.
 2. **Drafter-Agreement Skip (`if (dspark_agree && hyst == 0)`)**: Skipping tail modulation whenever `DSpark` agreed with `TIEQ1` caused `藤原定家` to slip through because the small drafter shares the same high-frequency Japanese bigram prior (`藤原 → 定家`). Removing this skip eliminated the blind spot.
-3. **Deprecated `TIEQ-v2 / TIEQ-v3` (`V9 / V9.1`)**: Retired and removed from this repository in favor of the pure `TIEQ1 + TXDR-TIEQ1 + PM6_Sim` architecture.
+3. **Consecutive Multi-Token Batch-TXDR (`--corr-batch 4`)**: Batching 4 consecutive speculative tokens into one `TXDR` pass dropped 8-prompt E2E from **`11.09 tok/s`** (`B=1`, `77` calls, `476.6 ms/call`, Code `35.62 tok/s`) down to **`4.86 tok/s`** (`B=4`, `61` calls, `2,039.9 ms/call` — **`4.28×` slower/call**) because DS41's sparse routing (`E = 384, top_k = 6`) has near-zero expert overlap across 4 consecutive tokens (~20–22 unique experts/layer) while breaking Pass-1 prefetch. `--corr-batch 1` remains the default.
+4. **Deprecated `TIEQ-v2 / TIEQ-v3` (`V9 / V9.1`)**: Retired and removed from this repository in favor of the pure `TIEQ1 + TXDR-TIEQ1 + PM6_Sim` architecture.
+
+---
+
+## 3B. Chat & Loop-Prevention Bugfixes (`sd_server.cpp`, 2027-01-01)
+
+Four root causes of repetition loops and stuck slots during Open WebUI interactive chat (`temperature > 0` and multi-turn sessions) were identified and fixed:
+1. **Disabled unsafe `restore_prefix_snapshot`**: Partial KV snapshots omitted `d_comp_kv` / `d_idx_k`, corrupting multi-turn attention state on retry/follow-up.
+2. **Synced `DSpark` KV on `trigger_idx > 0`**: Added `inject_target_hidden` synchronization when correction triggers past token 0 of a speculative verify block.
+3. **`argmax`-vs-`argmax` probe comparison for `temperature > 0`**: Sampling noise at `temp = 0.7` previously caused false probe triggers and degenerate token loops; `probe_disagrees` now always compares deterministic `argmax` logits.
+4. **Immediate client-disconnect abort + `max_tokens = 4096` default**: Aborts generation immediately on SSE `send_all` failure so abandoned WebUI requests never wedge slot 0.
+
+Verified on live Open WebUI (`384`-token Japanese prompt `"2027年に予定されていることを教えて"`): **`13.09 tok/s`** (`temp = 0.0`) and **`10.42 tok/s`** (`temp = 0.7`), **0 looping**.
 
 ---
 
 ## 4. 1-Command Prebuilt Install or Build from Source (1× DGX Spark GB10 / CUDA 13)
 
 ```bash
-# Option A: 1-Command Prebuilt ARM64 sm_121a Install (2.3 MiB, SHA256 verified, no weights)
+# Option A: 1-Command Prebuilt ARM64 sm_121a Install (3.9 MiB / 10 binaries, SHA256 verified, no weights)
 ./scripts/install_v9_tieq1_dgx_spark.sh
 
-# Option B: Build all 8 binaries cleanly from source (0 B spill)
+# Option B: Build all 10 binaries cleanly from source (0 B spill)
 cd ds41-v9-tieq1-gb10
 make -j8 server tools gate1
 

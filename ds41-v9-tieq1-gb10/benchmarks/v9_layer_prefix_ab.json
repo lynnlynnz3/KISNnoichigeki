@@ -1,0 +1,285 @@
+{
+  "timestamp": "2026-12-31T17:28:44+0000",
+  "arms": {
+    "L0_19_full_dual": {
+      "avg_tps": 8.92,
+      "tot_harq_checked": 12,
+      "tot_harq_flipped": 84,
+      "avg_ms_per_trigger": 0.0,
+      "prompts": {
+        "ja_reason": {
+          "tokens": 128,
+          "sec": 42.087,
+          "tps": 3.04,
+          "text": "空が青く見えるのは、太陽光のうち波長の短い青い光が、空気中の分子によって散乱されやすいためです（レイリー散乱）。散乱された青い光が広い範囲から目に入るので、空全体が青く見えます。\n\n夕焼けが赤く見えるのは、太陽が地平線近くにあるとき、光が大気中を長く通過するためです。波長の短い青い光は途中で散乱されて失われやすく、波長の長い赤い光は散乱されにく"
+        },
+        "ja_history": {
+          "tokens": 128,
+          "sec": 11.977,
+          "tps": 10.69,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n\n2. **社会・経済の近代化**：身分制度の撤廃、殖産興業・富国強兵による工業化と資本主義経済への移行を推進した。\n\n3. **西洋文明の導入と自主性の確保**：西洋の制度・技術・思想を広範に取り入れつつ、不平等"
+        },
+        "ja_jokyu": {
+          "tokens": 82,
+          "sec": 6.677,
+          "tps": 12.28,
+          "text": "承久の乱（1221年）における朝廷側の中心人物は**後鳥羽上皇**（上皇として朝廷側を主導し、幕府打倒を目的とした挙兵を企図した人物）です。幕府側の中心人物は**北条義時**（執権として幕府側の政治・軍事指揮を担った人物）です。"
+        },
+        "ja_med": {
+          "tokens": 82,
+          "sec": 9.864,
+          "tps": 8.31,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の強い痛み、患肢の短縮・外旋変形、歩行困難です。治療法は、骨折型や患者の状態に応じて、人工股関節置換術や骨接合術（釘・スクリュー固定）などの手術療法、または保存療法が選択されます。"
+        },
+        "math_proof": {
+          "tokens": 128,
+          "sec": 7.433,
+          "tps": 17.22,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then \\(\\sqrt{2}=p/q\\) for integers \\(p,q\\) with \\(q\\neq 0\\), in lowest terms.\n\nSquaring gives \\(2q^2=p^2\\). Thus \\(2\\mid p^2\\), so \\(2\\mid p\\); write \\(p=2k\\). Then \\(p^2=4k^2\\), hence \\(2q^2=4k^2\\), so \\(q^2=2k^2\\). Thus \\(2\\mid q^2\\), so \\(2\\mid q\\).\n\nTherefore \\(2\\) divides both"
+        },
+        "code_py": {
+          "tokens": 103,
+          "sec": 3.053,
+          "tps": 33.73,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 24,
+          "sec": 1.814,
+          "tps": 13.23,
+          "text": "47 × 89 = 4183. Adding 202 gives 4385. Final integer: 4385."
+        },
+        "arith_32278": {
+          "tokens": 128,
+          "sec": 7.109,
+          "tps": 18.0,
+          "text": "Alright, let's compute \\(137 \\times 249 - 1835\\) step-by-step.\n\nFirst, compute \\(137 \\times 249\\).\n\nWe can break it down:\n\\[\n137 \\times 249 = 137 \\times (250 - 1)\n\\]\n\\[\n= 137 \\times 250 - 137\n\\]\n\nNow \\(137 \\times 250\\):\n\\[\n137 \\times 250 = 137 \\times (25 \\times 10)\n\\]\n\\[\n137 \\times 25 = 137 \\times (20 + 5) = 137 \\times 20 + 137"
+        }
+      }
+    },
+    "L20_39_full_dual": {
+      "avg_tps": 12.81,
+      "tot_harq_checked": 34,
+      "tot_harq_flipped": 94,
+      "avg_ms_per_trigger": 0.0,
+      "prompts": {
+        "ja_reason": {
+          "tokens": 94,
+          "sec": 7.989,
+          "tps": 11.77,
+          "text": "空が青く見えるのは、大気中の分子によるレイリー散乱で、波長の短い青い光が赤い光より強く散乱されるためです。夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が大気中を長く通過し、散乱されやすい青い光が途中で弱まり、残った赤い光が届くためです。"
+        },
+        "ja_history": {
+          "tokens": 128,
+          "sec": 12.607,
+          "tps": 10.15,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n2. **社会・身分制度の近代化**：四民平等や職業選択の自由など、封建的身分秩序を解体し、近代的な社会構造へ移行した。\n3. **産業・軍事・教育の近代化による国力向上**：殖産興業、近代軍隊、義務教育の導入により、欧米列"
+        },
+        "ja_jokyu": {
+          "tokens": 128,
+          "sec": 15.407,
+          "tps": 8.31,
+          "text": "承久の乱（1221年）における朝廷側と幕府側の中心人物は以下の通りです。\n\n**朝廷側（後鳥羽上皇側）**\n- **後鳥羽上皇**：乱の首謀者・中心人物。上皇自身が朝廷軍の総指揮を執り、院宣を発して幕府側の討伐を命じました。\n- 補佐的な人物としては、**藤原信頼**（院宣の起草に関与）や、**三浦義村**（朝廷軍の主力武将の一人）などが挙げられますが"
+        },
+        "ja_med": {
+          "tokens": 87,
+          "sec": 9.348,
+          "tps": 9.31,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の痛み、患肢の短縮・外旋変形、起立や歩行困難です。治療法は、転位の程度や患者背景に応じて、保存的治療（安静・牵引など）または手術療法（観血的手術、人工骨頭置換術、骨折固定術など）が選択されます。"
+        },
+        "math_proof": {
+          "tokens": 128,
+          "sec": 6.241,
+          "tps": 20.51,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then write\n\\[\n\\sqrt{2}=\\frac{p}{q}\n\\]\nin lowest terms, with integers \\(p,q\\), \\(q\\neq 0\\), and \\(\\gcd(p,q)=1\\).\n\nSquaring gives\n\\[\n2q^2=p^2.\n\\]\nThus \\(2\\mid p^2\\), so \\(2\\mid p\\). Write \\(p=2k\\). Then\n\\[\n2q^2=(2k)^2=4k^2,\n\\]\nso \\(q^2=2k^2\\). Hence \\(2\\mid"
+        },
+        "code_py": {
+          "tokens": 103,
+          "sec": 3.833,
+          "tps": 26.87,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 28,
+          "sec": 2.051,
+          "tps": 13.65,
+          "text": "47 × 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**."
+        },
+        "arith_32278": {
+          "tokens": 128,
+          "sec": 6.85,
+          "tps": 18.69,
+          "text": "Alright, let's compute step by step.\n\nFirst, multiply 137 by 249.\n\nWe can break it down:\n137 × 249 = 137 × (250 - 1) = 137 × 250 - 137.\n\n137 × 250 = 137 × 25 × 10.\n137 × 25 = 137 × (100 / 4) = 13700 / 4 = 3425.\nThen × 10 gives 34250.\n\nSo 137 × 249 = 34250 - 137 = 34113.\n\nNow subtract 1835:\n34113 - 1835 ="
+        }
+      }
+    },
+    "L10_29_full_dual": {
+      "avg_tps": 14.18,
+      "tot_harq_checked": 24,
+      "tot_harq_flipped": 75,
+      "avg_ms_per_trigger": 0.0,
+      "prompts": {
+        "ja_reason": {
+          "tokens": 96,
+          "sec": 8.16,
+          "tps": 11.76,
+          "text": "空が青く見えるのは、太陽光のうち波長の短い青い光が、空気中の分子によって散乱されやすいためです（レイリー散乱）。夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が長い距離を通過し、散乱されやすい青い光が途中で失われ、波長の長い赤い光が残って届くためです。"
+        },
+        "ja_history": {
+          "tokens": 128,
+          "sec": 12.295,
+          "tps": 10.41,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n\n2. **社会・経済の近代化**：身分制度を撤廃し、殖産興業・近代産業・交通通信・教育制度の導入により資本主義経済へ移行した。\n\n3. **国際秩序への参入と国力強化**：近代軍制・徴兵制の導入で軍事力を強化し、不平等"
+        },
+        "ja_jokyu": {
+          "tokens": 60,
+          "sec": 4.948,
+          "tps": 12.13,
+          "text": "承久の乱（1221年）における朝廷側の中心人物は**後鳥羽上皇**（上皇軍の実質的指導者）です。幕府側の中心人物は**北条義時**（幕府軍の総指揮者）です。"
+        },
+        "ja_med": {
+          "tokens": 78,
+          "sec": 7.877,
+          "tps": 9.9,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の強い痛み、患肢の短縮・外旋変形、歩行不能などです。治療法は、骨折型や患者の年齢・全身状態に応じて、人工股関節置換術や骨接合術（スクリュー固定など）が行われます。"
+        },
+        "math_proof": {
+          "tokens": 128,
+          "sec": 6.098,
+          "tps": 20.99,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then write \\(\\sqrt{2}=p/q\\) in lowest terms, with integers \\(p,q\\) and \\(q\\neq 0\\). Squaring gives \\(2q^2=p^2\\), so \\(p^2\\) is even. Hence \\(p\\) is even, say \\(p=2k\\). Then \\(2q^2=4k^2\\), so \\(q^2=2k^2\\), making \\(q^2\\) even and therefore \\(q\\) even. Thus both \\(p\\) and \\(q\\) are divisible by \\(2\\),"
+        },
+        "code_py": {
+          "tokens": 103,
+          "sec": 3.542,
+          "tps": 29.08,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 24,
+          "sec": 1.807,
+          "tps": 13.28,
+          "text": "47 × 89 = 4183. Adding 202 gives 4385. Final integer: 4385."
+        },
+        "arith_32278": {
+          "tokens": 128,
+          "sec": 7.804,
+          "tps": 16.4,
+          "text": "Alright, let's compute \\(137 \\times 249 - 1835\\) step-by-step.\n\nFirst, multiply \\(137\\) and \\(249\\).\n\nWe can break it down:\n\\[\n137 \\times 249 = 137 \\times (250 - 1)\n\\]\n\\[\n= 137 \\times 250 - 137\n\\]\n\nNow \\(137 \\times 250\\):\n\\[\n137 \\times 250 = 137 \\times (1000 / 4) = (137 \\times 1000) / 4 = 137000 / 4 = 34250\n\\]\nWait, let's"
+        }
+      }
+    },
+    "L0_39_prefix1_loc": {
+      "avg_tps": 15.06,
+      "tot_harq_checked": 8,
+      "tot_harq_flipped": 81,
+      "avg_ms_per_trigger": 0.0,
+      "prompts": {
+        "ja_reason": {
+          "tokens": 98,
+          "sec": 7.136,
+          "tps": 13.73,
+          "text": "空が青く見えるのは、太陽光のうち波長の短い青い光が大気中の分子によって散乱されやすいためです（レイリー散乱）。夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が大気中を長く通過し、波長の短い青い光が散乱で失われて、波長の長い赤い光が残るためです。"
+        },
+        "ja_history": {
+          "tokens": 128,
+          "sec": 11.782,
+          "tps": 10.86,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n2. **社会・経済の近代化**：身分制度を撤廃して社会の流動性を高め、殖産興業・近代産業・近代教育・近代軍事制度を導入した。\n3. **西洋文明の受容と自主的近代化**：欧米の制度・技術・思想を広く取り"
+        },
+        "ja_jokyu": {
+          "tokens": 82,
+          "sec": 6.638,
+          "tps": 12.35,
+          "text": "承久の乱（1221年）における朝廷側の中心人物は**後鳥羽上皇**（上皇として朝廷側を主導し、幕府打倒を目的とした挙兵を企図した人物）です。幕府側の中心人物は**北条義時**（執権として幕府側の政治・軍事指揮を担った人物）です。"
+        },
+        "ja_med": {
+          "tokens": 81,
+          "sec": 8.318,
+          "tps": 9.74,
+          "text": "大腿骨頸部骨折の主な症状は、股関節付近の強い痛み、患肢の短縮・外旋変形、歩行不能などです。治療法は、転位の程度や患者の状態に応じて、保存的治療（安静・固定）、観血的整復固定術、人工股関節置換術などが行われます。"
+        },
+        "math_proof": {
+          "tokens": 128,
+          "sec": 5.286,
+          "tps": 24.21,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then write \\(\\sqrt{2}=p/q\\) in lowest terms, with integers \\(p,q\\) and \\(q\\neq 0\\). Squaring gives \\(2q^2=p^2\\), so \\(p^2\\) is even. Hence \\(p\\) is even, say \\(p=2k\\). Then \\(2q^2=4k^2\\), so \\(q^2=2k^2\\), making \\(q^2\\) even and therefore \\(q\\) even. Thus both \\(p\\) and \\(q\\) are divisible by \\(2\\),"
+        },
+        "code_py": {
+          "tokens": 103,
+          "sec": 3.434,
+          "tps": 30.0,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 28,
+          "sec": 1.771,
+          "tps": 15.81,
+          "text": "47 × 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**."
+        },
+        "arith_32278": {
+          "tokens": 128,
+          "sec": 7.171,
+          "tps": 17.85,
+          "text": "Alright, let's compute \\(137 \\times 249 - 1835\\) step-by-step.\n\nFirst, multiply \\(137\\) and \\(249\\).\n\nWe can break \\(249\\) into \\(250 - 1\\):\n\n\\[\n137 \\times 249 = 137 \\times (250 - 1) = 137 \\times 250 - 137.\n\\]\n\nNow \\(137 \\times 250\\):  \nSince \\(250 = 25 \\times 10\\), we can do \\(137 \\times 25\\) first, then multiply by 10.\n\n\\(137 \\times 25\\):  \nBreak \\(25\\) into \\("
+        }
+      }
+    },
+    "L0_39_prefix2_loc": {
+      "avg_tps": 11.31,
+      "tot_harq_checked": 19,
+      "tot_harq_flipped": 71,
+      "avg_ms_per_trigger": 0.0,
+      "prompts": {
+        "ja_reason": {
+          "tokens": 127,
+          "sec": 13.695,
+          "tps": 9.27,
+          "text": "空が青く見えるのは、太陽光のうち波長の短い青い光が、空気中の分子によって散乱されやすいためです（レイリー散乱）。青い光は散乱されやすく、私たちの目に多く届くので空は青く見えます。一方、夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が長い距離を空気中を通るため、散乱されやすい青い光が途中で失われ、波長の長い赤い光が残って届くからです。"
+        },
+        "ja_history": {
+          "tokens": 128,
+          "sec": 13.289,
+          "tps": 9.63,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n2. **社会・身分制度の近代化**：士農工商の身分制を撤廃し、職業選択の自由や平等原則を導入して社会構造を近代化した。\n3. **産業・軍事・教育の近代化による国力向上**：殖産興業、近代軍隊、義務教育制度などを導入し"
+        },
+        "ja_jokyu": {
+          "tokens": 55,
+          "sec": 5.036,
+          "tps": 10.92,
+          "text": "承久の乱（1221年）における朝廷側の中心人物は**後鳥羽上皇**（朝廷側の指導者）であり、幕府側の中心人物は**北条義時**（幕府側の指導者）です。"
+        },
+        "ja_med": {
+          "tokens": 88,
+          "sec": 12.258,
+          "tps": 7.18,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の痛み、患肢の短縮・外旋変形、起立や歩行困難です。治療法は、転位の程度や患者の全身状態・年齢に応じて、保存療法（牽引・安静）または手術療法（骨接合術、人工股関節置換術など）が選択されます。"
+        },
+        "math_proof": {
+          "tokens": 128,
+          "sec": 7.5,
+          "tps": 17.07,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then write \\(\\sqrt{2}=p/q\\) in lowest terms, with integers \\(p,q\\) and \\(q\\neq 0\\). Squaring gives \\(2q^2=p^2\\), so \\(p^2\\) is even. Hence \\(p\\) is even, say \\(p=2k\\). Then \\(2q^2=4k^2\\), so \\(q^2=2k^2\\), making \\(q^2\\) even and therefore \\(q\\) even. Thus both \\(p\\) and \\(q\\) are divisible by \\(2\\),"
+        },
+        "code_py": {
+          "tokens": 103,
+          "sec": 3.745,
+          "tps": 27.5,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 28,
+          "sec": 2.361,
+          "tps": 11.86,
+          "text": "47 × 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**."
+        },
+        "arith_32278": {
+          "tokens": 128,
+          "sec": 11.546,
+          "tps": 11.09,
+          "text": "Alright, let's compute step-by-step.\n\nFirst, multiply 137 by 249.\n\nWe can break 249 into 250 - 1 for easier multiplication:\n\n137 × 249 = 137 × (250 - 1)  \n= 137 × 250 - 137 × 1.\n\n137 × 250 = 137 × (1000 / 4)? Wait, better: 250 = 25 × 10, so  \n137 × 25 = 137 × (100 / 4)? Actually simpler:  \n137 × 250 = 137 × 100 × 2.5? That's messy"
+        }
+      }
+    }
+  }
+}

@@ -14,8 +14,9 @@
 > 2. **`TXDR-TIEQ1` 完全ロスレス差分（`184 GiB`, 271 GiB 比 `-32.2%`, 重み誤差 `0 / 543.6B`）**：ローカル NVMe SSD からオンデマンド復元。さらに **デュアルパス（ローカル NVMe `3/8` ＋ 100GbE ゼロコピー `sendfile` `5/8`）＋ Pass-1 層間先読み** で 1 補正 **`922 ms → 461–494 ms`（約 1.9 倍高速化）**。
 > 3. **確率閾値ゼロ・縮退行列ユニタリ位相変調オートマトン（`Sub1152_PM6_45`: `FWHT-64` 空間 $R_{-\theta}\circ\mathrm{MoE}_{\text{sub}}\circ R_{+\theta}$, 追加 RAM `0 GiB`）**：
 >    - 重要度順上位 `1,152 / 2,304` ニューロン（**1/2 縮退行列**, `--pm-sub-ff 1152 --pm-angle 0.45`）だけで `L30–L39` ノルム保存 Givens 位相回転を実行し、フル行列比 **プローブ遅延 `-16%〜-32%` 短縮・同適合率 `50.0%` のまま再現率向上（`44.0% → 48.0%`）**。**振幅変調（`AM`）に対し再現率 `2.5〜3.3 倍`・過信ミス捕獲率 `3.0〜4.5 倍`** を達成し、`p1 = 0.80` の `藤原定家` トラップも撃破（純粋縮退 `Sub1152_Trunc0` でも `AUROC = 0.889`）。
+>    - **チャット安定化・ループ解消修正（`sd_server.cpp`）**：不完全な `restore_prefix_snapshot` 廃止、`trigger_idx > 0` 時の `DSpark` KV 同期追加、`temperature > 0` 時の `argmax` 比較プローブ修正、クライアント切断時の即時中断を実装（Open WebUI 実機で `13.09 tok/s` @ `T=0.0`・`10.42 tok/s` @ `T=0.7`・ループ 0 件を検証済）。
 >    - **1 コマンド導入（`3.9 MiB` ビルド済み ARM64 `sm_121a` パッケージ・全 10 バイナリ＆4 段一括エンコード `encode_ds41_v9_tieq1.sh` 同梱・重み非同梱）**：[`v9.0-tieq1-pm6` Release](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/v9.0-tieq1-pm6) · `./ds41-v9-tieq1-gb10/scripts/install_v9_tieq1_dgx_spark.sh`
->    - 詳細・陰性結果（`W_down` パリティ $H$ `AUROC = 0.539`・連続バッチ `B=4` TXDR `4.86 tok/s` の不採用根拠）・役割分担：[`ds41-v9-tieq1-gb10/README_JA.md`](ds41-v9-tieq1-gb10/README_JA.md) · 生 JSON：[`v9_sub1152_pm6_live_8prompt.json`](ds41-v9-tieq1-gb10/benchmarks/v9_sub1152_pm6_live_8prompt.json)。
+>    - 詳細・陰性結果（`W_down` パリティ $H$ `AUROC = 0.539`・連続バッチ `B=4` TXDR `4.86 tok/s` の不採用根拠）・役割分担：[`ds41-v9-tieq1-gb10/README_JA.md`](ds41-v9-tieq1-gb10/README_JA.md) · 生 JSON：[`v9_sub1152_pm6_live_8prompt.json`](ds41-v9-tieq1-gb10/benchmarks/v9_sub1152_pm6_live_8prompt.json) · [`v9_layer_prefix_ab.json`](ds41-v9-tieq1-gb10/benchmarks/v9_layer_prefix_ab.json)。
 
 | V9 クリーンビルド実測 `DS41-552B`（`1× DGX Spark GB10`, `T=0.0`, `Swap = 0 B`, 確率閾値 0 個） | 6 ドメイン平均 E2E | `code_py` / `math` | `ja_jokyu` | 全 8 問監査（`承久の乱`, `4385`, `32278`） |
 |---|---:|---:|---:|---|
