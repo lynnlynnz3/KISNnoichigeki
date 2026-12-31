@@ -1,0 +1,89 @@
+# KISNnoichigeki V9 — Pure `TIEQ1` (`1.531 bpw`) + `TXDR-TIEQ1` Bit-Exact Residual + `PM6_Sim` Phase-Modulation Automaton
+
+[🇯🇵 日本語 (Japanese)](README_JA.md) · [⬆️ Repository Root](../README.md)
+
+Zero-dependency MIT CUDA (`sm_121a`) engine, pack builders, and zero-copy `sendfile()` streamer for running **`DeepSeek-V4.1-Flash-1214` (552B MoE, 40 layers × 384 experts)** with a **100% Pure `TIEQ1` stack** (no runtime MXFP4) on **1× NVIDIA DGX Spark (`128 GB` UMA, `Swap = 0 B`, `0 B` register spill)**:
+
+1. **In-RAM Base Model (`SynapseDirect-TIEQ1`, `97.03 GiB`, `1.531 bpw`)**: 100% resident (`15,360 / 15,360` experts, `SSD I/O = 0.0 ms` on the fast path) using 3-Tier DP (`L=10` trellis + `pi_e` neuron budgeting) in Walsh–Hadamard `FWHT-64` space.
+2. **Bit-Exact Lossless Residual (`TXDR-TIEQ1`, `184 GiB`, `-32.2%` vs. 271 GiB)**: On-demand pure-TIEQ lossless reconstruction (**`0 / 543.6B` weight errors** verified at Gate-1; `ch = 1, 4, 6, 12` multi-token bit-exact verified) stored on local GB10 NVMe SSD, with optional **Dual-Path (`Local NVMe 3/8 + 100GbE sendfile 5/8`) + Pass-1 Cross-Layer Prefetch** (`922 ms → 461–494 ms` per correction, **`1.9×` faster**).
+3. **Zero-Parameter Unitary Similarity Phase-Modulation Automaton (`PM6_Sim`, `0 GiB` extra RAM, `0` probability thresholds)**:
+   - Applies a **100% norm-preserving Givens phase rotation** in `FWHT-64` space ($R_{-\theta} \circ \mathrm{MoE} \circ R_{+\theta}$, default `L30–L39`, $\theta = 0.60\text{ rad}$) to the active verify batch (`1..6` tokens) without mutating KV cache.
+   - Decisions are made **purely from discrete model computation** (`argmax(P_Q) != argmax(P_{PM})`), requiring **zero probability thresholds (`p1`, `margin`, `KL`)**, **zero extra RAM**, and **no drafter-agreement skip** (preventing shared-prior blind spots).
+
+> ### Honest Authorship & AI Co-Design Disclosure
+> - **Human maintainer's role**:
+>   - Provided physical hardware (DGX Spark GB10, Orchestra, Mac), set all architectural requirements, retired the deprecated `TIEQ-v2/v3` (`V9/V9.1`) detour, insisted on returning to **original `TIEQ1` (`pi_e` + 3-Tier DP)** with a **pure-TIEQ lossless residual** (no runtime MXFP4), proposed deciding correction **purely from model computation via a zero-parameter automaton**, proposed **layer-selective modulation**, and specifically proposed **Phase Modulation (`位相変調`)** — which led directly to `PM6_Sim` outperforming amplitude modulation (`AM`) by `2.5×–3.3×` recall and `3×–4.5×` overconfident-error capture.
+> - **AI assistant's role (Antigravity / Gemini)**:
+>   - Mathematical formulation and CUDA/C++ implementation of `SynapseDirect-TIEQ1`, `TXDR-TIEQ1` bit-exact residual encoding/decoding, `PM6_Sim` unitary similarity Givens rotation in `kernel_sd_fwht64`, Dual-Path (`O_DIRECT` + `sendfile` TCP) + Pass-1 cross-layer prefetch, bug fixes (`TXDR` `bm <= 4` register-limit fix, `5A/5B/5C` job-buffer race fix), and empirical ablations.
+> - **Precision Contract & No Weights Redistributed**:
+>   - Pure MIT source code and scripts only — zero model weights are distributed.
+>   - Naming rigor: Strict Top-1 Full Crossword = *Strict Lossless*; Soft-Accept Full Crossword (`--crossword-full`) = *Distribution-Preserving Lossless*; Selective `PM6_Sim` Automaton (`--corr-automaton`) = *Error-Corrected / Near-Lossless* (100% bit-exact `TXDR-TIEQ1` on every triggered token).
+
+---
+
+## 1. Phase Modulation (`PM6_Sim`) vs. Amplitude Modulation (`AM`) — Controlled Ablation
+
+Measured on 6 domains (`144` tokens along exact `TXDR-TIEQ1` teacher trajectory, `TrueErr = 29`, Overconfident Errors `p1 >= 0.50` = `15`) plus the exact overconfident `p1 = 0.799` historical-name trap (`承久の乱` → `藤原定家` vs. true `TXDR`):
+
+| Method (`L30–39`, `0 GiB` extra RAM, `0` prob thresholds) | `1×` Single-Probe Prec / Rec / OverConf | `±θ` Conjugate Prec / Rec / OverConf | `KL` AUROC | Exact `p1=0.80` `藤原定家` Trap |
+|---|---:|---:|---:|---|
+| `AM_Tier0_Drop` (`mode=3`, amplitude drop) | `60.0%` / `20.7%` (`6/29`) / `2/15` | — | `0.852` | ❌ Missed (`same "定"`) |
+| `AM_Tier2_Drop` (`mode=2`, amplitude drop) | `62.5%` / `17.2%` (`5/29`) / `0/15` | — | `0.859` | ❌ Missed (`same "定"`) |
+| `PM4_In` (`mode=4`, input `FWHT-64` rotation `0.45 rad`) | `61.5%` / `27.6%` (`8/29`) / `2/15` | `55.0%` / `37.9%` (`11/29`) / `3/15` | **`0.884`** | ✅ Caught on `-θ` (`"秀"` = 藤原秀康!) |
+| `PM5_Out` (`mode=5`, output `FWHT-64` rotation `0.60 rad`) | `55.6%` / `17.2%` (`5/29`) / `1/15` | `57.1%` / `41.4%` (`12/29`) / `3/15` | **`0.885`** | ✅ Caught on `±θ` |
+| **`PM6_Sim_0.45`** (`mode=6`, $R_{-\theta}\circ\mathrm{MoE}\circ R_{+\theta}$) | **`66.7%`** / `34.5%` (`10/29`) / `1/15` | **`72.2%`** / `44.8%` (`13/29`) / `3/15` | `0.858` | — |
+| **★ `PM6_Sim_0.60`** (`mode=6`, **Default**) | **`60.0%` / `51.7%` (`15/29`, `2.5×` AM) / `6/15` (`3.0×` AM)** | **`58.8%` / `69.0%` (`20/29`, `3.3×` AM) / `9/15` (`4.5×` AM)** | `0.843` | ✅ **Caught on `1×` (`+θ` → exact true token `"（"`!)** |
+
+**Why `PM6_Sim` beats `AM`**: Dropping weak neurons (`AM`) mostly scales along the existing quantized vector, leaving orthogonal quantization biases ($\Delta W \perp W_Q$) untouched. Unitary similarity rotation $R_{-\theta} \circ \mathrm{MoE} \circ R_{+\theta}$ (`PM6_Sim`) strictly preserves $\|\tilde{x}\|_2$ and the residual coordinate frame while probing off-axis curvature of the discrete Hadamard-64 quantization grid.
+
+---
+
+## 2. Verified Live 8-Prompt Benchmark on 1× DGX Spark (`T = 0.0`, `Swap = 0 B`, `0 B` Spill)
+
+Prompts: 6 domains (`ja_reason`, `ja_history`, `ja_jokyu` [承久の乱], `ja_med`, `math_proof` [$\sqrt{2}$], `code_py` [LIS]) + 2 multi-step arithmetic traps (`47×89+202 = 4385`, `137×249-1835 = 32278`):
+
+| Mode (`Pure TIEQ1 1.531 bpw` + `TXDR-TIEQ1` Bit-Exact Residual) | `TXDR` Latency | 6-Domain Avg E2E | `code_py` | `math_proof` | `ja_jokyu` (承久の乱) | `arith` | Full 8-Prompt Audit |
+|---|---:|---:|---:|---:|---|---|---|
+| **★ `PM6_Sim 0.60 rad (1×)` Dual-Path** *(Default `--corr-automaton`)* | **`~482 ms`** | **`11.70 tok/s`** | **`29.09`** *(Dec `32.19`)* | **`18.97`** *(Dec `19.40`)* | **`9.88 tok/s`** · 後鳥羽上皇・北条義時 *(clean, 0 hallucinations)* | `4385` ✅ / `34250-137` ✅ | **`8 / 8` SPOTLESS** |
+| **`PM6_Sim ±0.45 rad (±θ Conj)` Dual-Path** (`--pm-angle 0.45 --pm-conj`) | **`~500 ms`** | **`8.78 tok/s`** | **`25.02`** *(Dec `27.22`)* | **`14.68`** *(Dec `14.92`)* | `6.50 tok/s` · 後鳥羽上皇・**藤原光親・大江親広**・北条義時・北条泰時 | `4385` ✅ / `34113-1835` ✅ | **`8 / 8` SPOTLESS** |
+| `AM Tier-0 Drop` Standalone Local SSD *(0 W peer)* | `~735 ms` | `12.12 tok/s` | `33.87` | `24.49` | `9.34 tok/s` · 葉室光親 (slip: 藤原信頼 at tail ❌) | `4385` ✅ / `2740+685` ✅ | `7 / 8` *(AM phrasing slip)* |
+| `AM Tier-0 Drop` Dual-Path | `~482 ms` | `14.05 tok/s` | `29.72` | `26.73` | `10.42 tok/s` · 藤原定家 slip ❌ | `4385` ✅ / `2740+685` ✅ | `7 / 8` *(AM phrasing slip)* |
+| Soft-Accept Full Crossword (`B=12`, `--crossword-full`) | — | `1.48 tok/s` | — | — | `mean = 6.43–10.11 / 12` tok/board | `4385` ✅ / `32278` ✅ | **`8 / 8` Distribution-Preserving** |
+
+*Pure `TXDR-TIEQ1` (`--delta-layers 0-39`) bit-exactness across all 3 I/O paths (`tcp_only`, `local_only`, `dual_path`): 100% character-for-character identical (`承久の乱（1221年）における中心人物は以下の通りです`).*
+
+---
+
+## 3. Honest Negative Results (What Did NOT Work)
+
+1. **`W_down` Left-Nullspace Parity $H$ (`2.4 GiB` INT8, $k=32$)**: Despite strong single-layer `W_down` L2 correlation (`r = 0.88`), end-to-end token-error detection on the real 171-token `承久の乱` trace scored **`AUROC = 0.539`** (`L39` only `0.691`; even oracle `True_FFN_RelErr` scored `0.461`). Crucially, the `#97 定` (`藤原定家`) token was **Rank `1 / 171`** in true FFN error (`0.758`) yet **Rank `102 / 171` (`top 59.6%`)** in `W_down` parity — because `W_gate / W_up` neuron misfires produce a corrupted activation $z_{\text{wrong}}$ that still satisfies $H W_{\text{down}} z_{\text{wrong}} = 0$. Therefore, we rejected parity matrices and saved `2.4 GiB` RAM.
+2. **Drafter-Agreement Skip (`if (dspark_agree && hyst == 0)`)**: Skipping tail modulation whenever `DSpark` agreed with `TIEQ1` caused `藤原定家` to slip through because the small drafter shares the same high-frequency Japanese bigram prior (`藤原 → 定家`). Removing this skip eliminated the blind spot.
+3. **Deprecated `TIEQ-v2 / TIEQ-v3` (`V9 / V9.1`)**: Retired and removed from this repository in favor of the pure `TIEQ1 + TXDR-TIEQ1 + PM6_Sim` architecture.
+
+---
+
+## 4. Build & Run (1× DGX Spark GB10 / CUDA 13)
+
+```bash
+cd ds41-v9-tieq1-gb10
+make -j8 server tools gate1
+
+# 1) Standalone GB10 Local SSD (Zero peer / 0 W external node)
+GGUF_DIR=/path/to/ds41_gguf \
+TIEQ1_DIR=/path/to/ds41_tieq1_153b_pack \
+TXDR_DIR=/path/to/ds41_txdr_tieq1_pack \
+DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
+./scripts/run_ds41_v9_tieq1_local.sh
+
+# 2) Optional Dual-Path (Local NVMe 3/8 + 100GbE sendfile 5/8, 1.9x faster TXDR):
+# On peer node hosting a mirror of TXDR_DIR:
+./build/tcp_pack_srv_sf /path/to/ds41_txdr_tieq1_pack 19895
+# On DGX Spark:
+TXDR_SECONDARY=tcp://<PEER-IP>:19895 ./scripts/run_ds41_v9_tieq1_dual.sh
+
+# 3) High-coverage Conjugate Phase Pair (+/-0.45 rad, 72.2% precision):
+./scripts/run_ds41_v9_tieq1_dual.sh --pm-angle 0.45 --pm-conj
+
+# 4) Smoke test & Swap=0 verification:
+./scripts/test_smoke.sh 18445
+```

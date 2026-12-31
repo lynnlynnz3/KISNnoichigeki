@@ -132,6 +132,71 @@ __global__ void kernel_surprisal_deficit_batch(
 
 }  // namespace
 
+
+__global__ void kernel_pair_logits_kl(
+    const float* __restrict__ lg_a,
+    const float* __restrict__ lg_b,
+    float* __restrict__ out_kl,
+    int32_t* __restrict__ out_top1_b,
+    int M, int V) {
+    const int m = blockIdx.x;
+    if (m >= M) return;
+    const int tid = threadIdx.x;
+    const float* a = lg_a + static_cast<size_t>(m) * V;
+    const float* b = lg_b + static_cast<size_t>(m) * V;
+    __shared__ float sm_a[256], sm_b[256];
+    __shared__ int32_t sm_ib[256];
+
+    float mxa = -1e30f, mxb = -1e30f;
+    int32_t best_b = 0;
+    for (int i = tid; i < V; i += 256) {
+        mxa = fmaxf(mxa, a[i]);
+        float vb = b[i];
+        if (vb > mxb) { mxb = vb; best_b = i; }
+    }
+    sm_a[tid] = mxa; sm_b[tid] = mxb; sm_ib[tid] = best_b; __syncthreads();
+    for (int s = 128; s > 0; s >>= 1) {
+        if (tid < s) {
+            sm_a[tid] = fmaxf(sm_a[tid], sm_a[tid + s]);
+            if (sm_b[tid + s] > sm_b[tid]) { sm_b[tid] = sm_b[tid + s]; sm_ib[tid] = sm_ib[tid + s]; }
+        }
+        __syncthreads();
+    }
+    mxa = sm_a[0]; mxb = sm_b[0];
+    if (tid == 0 && out_top1_b != nullptr) out_top1_b[m] = sm_ib[0];
+    __syncthreads();
+
+    float za = 0.0f, zb = 0.0f;
+    for (int i = tid; i < V; i += 256) {
+        float da = a[i] - mxa, db = b[i] - mxb;
+        if (da > -30.0f) za += __expf(da);
+        if (db > -30.0f) zb += __expf(db);
+    }
+    sm_a[tid] = za; sm_b[tid] = zb; __syncthreads();
+    for (int s = 128; s > 0; s >>= 1) {
+        if (tid < s) { sm_a[tid] += sm_a[tid + s]; sm_b[tid] += sm_b[tid + s]; }
+        __syncthreads();
+    }
+    const float lza = logf(sm_a[0] + 1e-20f), lzb = logf(sm_b[0] + 1e-20f);
+    __syncthreads();
+
+    float kl = 0.0f;
+    for (int i = tid; i < V; i += 256) {
+        float lpa = (a[i] - mxa) - lza;
+        if (lpa > -20.0f) {
+            float pa = __expf(lpa);
+            float lpb = (b[i] - mxb) - lzb;
+            kl += pa * (lpa - lpb);
+        }
+    }
+    sm_a[tid] = kl; __syncthreads();
+    for (int s = 128; s > 0; s >>= 1) {
+        if (tid < s) sm_a[tid] += sm_a[tid + s];
+        __syncthreads();
+    }
+    if (tid == 0) out_kl[m] = fmaxf(0.0f, sm_a[0]);
+}
+
 Ds41GpuModel::~Ds41GpuModel() {
     for (int s = 0; s < kTieqMaxOooSlots; ++s) {
         for (float* p : d_extracted_slots_[s]) {
@@ -185,6 +250,7 @@ Ds41GpuModel::~Ds41GpuModel() {
     sf(d_spec_raw_kv_);
     sf(d_spec_topk_idx_);
     sf(d_spec_topk_cnt_);
+    sf(d_tail_x_hc_); sf(d_tail_pre_mix_); sf(d_tail_logits_); sf(d_tail_kl_); sf(d_tail_top1_);
     sf(d_snap_raw_kv_);
     sf(d_snap_comp_kv_);
     sf(d_snap_comp_score_);
@@ -336,7 +402,12 @@ bool Ds41GpuModel::init(const Ds41EngineOptions& opts) {
         !alloc(&d_spec_comb_, static_cast<size_t>(kGpuFusedMaxM) * 16) ||
         !alloc(&d_spec_raw_kv_, static_cast<size_t>(kRawKvRingSlots) * cfg.head_dim_k) ||
         !alloc(&d_spec_topk_idx_, static_cast<size_t>(kGpuFusedMaxM) * kMaxIndexerTopK) ||
-        !alloc(&d_spec_topk_cnt_, static_cast<size_t>(kGpuFusedMaxM))) {
+        !alloc(&d_spec_topk_cnt_, static_cast<size_t>(kGpuFusedMaxM)) ||
+        !alloc(&d_tail_x_hc_, static_cast<size_t>(kMaxSpecVerifyTokens) * kHcStreamCount * H) ||
+        !alloc(&d_tail_pre_mix_, static_cast<size_t>(kMaxSpecVerifyTokens) * kHcStreamCount) ||
+        !alloc(&d_tail_logits_, static_cast<size_t>(kMaxSpecVerifyTokens) * cfg.n_vocab) ||
+        !alloc(&d_tail_kl_, static_cast<size_t>(kMaxSpecVerifyTokens)) ||
+        !alloc(&d_tail_top1_, static_cast<size_t>(kMaxSpecVerifyTokens))) {
         std::fprintf(stderr, "[sd_model] ERROR: scratch GPU allocation failed\n");
         return false;
     }
@@ -379,7 +450,7 @@ bool Ds41GpuModel::init(const Ds41EngineOptions& opts) {
     std::printf("[sd_model] READY: Dense=%.2f GiB | KV=%.1f MiB | %s=%d/%d experts | Engram=%s\n",
                 static_cast<double>(store_.total_gpu_bytes()) / (1024.0 * 1024.0 * 1024.0),
                 static_cast<double>(kv_caches_[0].total_vram_bytes()) / (1024.0 * 1024.0),
-                (moe_.pack_format() == MoePackFormat::kMxfp4Lossless) ? "Pure-MXFP4" : (moe_.pack_format() == MoePackFormat::kTieqV3TwoStage ? "TIEQ-2Stage" : (moe_.is_tieq_v3() ? "TIEQ-v3" : "TIEQ-v2")), moe_.resident_slots(), moe_.total_experts(),
+                (moe_.pack_format() == MoePackFormat::kMxfp4Lossless) ? "Pure-MXFP4" : (moe_.pack_format() == MoePackFormat::kTieqV3TwoStage ? "TIEQ-2Stage" : (moe_.pack_format() == MoePackFormat::kTieq2StageSingle ? "SynapseDirect-TIEQ-2S" : (moe_.pack_format() == MoePackFormat::kTieq1x3Adaptive ? "SynapseDirect-TIEQ1" : (moe_.is_tieq_v3() ? "TIEQ-v3" : "TIEQ-v2")))), moe_.resident_slots(), moe_.total_experts(),
                 (opts_.engram_mode == EngramMode::kTable) ? "table"
                     : (opts_.engram_mode == EngramMode::kOff ? "off" : "vecfn"));
     return true;
@@ -549,6 +620,12 @@ bool Ds41GpuModel::forward_tokens(
     for (int il = 0; il < L; ++il) {
         const int max_pos_in_batch = start_pos + M - 1;
         const Ds41LayerWeights& lw = layers_[static_cast<size_t>(il)];
+        if (tail_capture_layer_ >= 0 && il == tail_capture_layer_ && compute_all_logits && M <= kMaxSpecVerifyTokens) {
+            cudaMemcpyAsync(d_tail_x_hc_, d_x_cur, static_cast<size_t>(M) * kHcStreamCount * H * sizeof(float), cudaMemcpyDeviceToDevice, stream_);
+            cudaMemcpyAsync(d_tail_pre_mix_, d_pre_mix_, static_cast<size_t>(M) * kHcStreamCount * sizeof(float), cudaMemcpyDeviceToDevice, stream_);
+            tail_last_m_ = M;
+            tail_last_start_pos_ = start_pos;
+        }
 
         // Optional DSpark target layer extraction (GPU-only, 0 host copies)
         for (size_t ei = 0; ei < extract_layers_.size(); ++ei) {
@@ -1658,6 +1735,152 @@ bool Ds41GpuModel::forward_tokens_interleaved_nslot(
         out_stats->draft_overlaps  = draft_overlaps;
         out_stats->draft_total     = draft_total;
     }
+    return true;
+}
+
+
+bool Ds41GpuModel::forward_tail_perturb_kl(
+    int start_layer, int perturb_mode, float perturb_strength, std::vector<float>& out_kl, std::vector<int32_t>* out_top1) {
+    out_kl.clear();
+    const ModelConfig& cfg = store_.config();
+    const int L = cfg.n_layers;
+    const int H = cfg.n_embd;
+    const int M = tail_last_m_;
+    if (M <= 0 || M > kMaxSpecVerifyTokens || start_layer < 0 || start_layer >= L || start_layer != tail_capture_layer_) {
+        return false;
+    }
+    const int start_pos = tail_last_start_pos_;
+    const int max_pos_in_batch = start_pos + M - 1;
+    const int oa_dim = cfg.o_group_count * cfg.o_lora_rank;
+    const int group_K = (cfg.n_heads / cfg.o_group_count) * cfg.head_dim_k;
+    const float idx_w_scale = 1.0f / std::sqrt(static_cast<float>(cfg.indexer_head_dim * cfg.indexer_heads));
+    Ds41KvCache& kv = active_kv();
+
+    float* d_x_cur = d_x_hc_a_;
+    float* d_x_alt = d_x_hc_b_;
+    cudaMemcpyAsync(d_x_cur, d_tail_x_hc_, static_cast<size_t>(M) * kHcStreamCount * H * sizeof(float), cudaMemcpyDeviceToDevice, stream_);
+    cudaMemcpyAsync(d_pre_mix_, d_tail_pre_mix_, static_cast<size_t>(M) * kHcStreamCount * sizeof(float), cudaMemcpyDeviceToDevice, stream_);
+
+    moe_.set_mid_trim_context(nullptr, 0);
+    moe_.set_perturb(perturb_mode, start_layer, L - 1, perturb_strength);
+
+    for (int il = start_layer; il < L; ++il) {
+        const Ds41LayerWeights& lw = layers_[static_cast<size_t>(il)];
+        launch_hc_mix_sinkhorn(
+            d_x_cur,
+            reinterpret_cast<const float*>(lw.hc_attn_fn->d_ptr),
+            reinterpret_cast<const float*>(lw.hc_attn_scale->d_ptr),
+            reinterpret_cast<const float*>(lw.hc_attn_base->d_ptr),
+            d_attn_pre_, d_post_, d_comb_,
+            M, H, cfg.rms_norm_eps, cfg.hc_eps, cfg.hc_sinkhorn_iters, stream_);
+        launch_hc_pre_rmsnorm_q8_1(
+            d_x_cur, d_pre_mix_, reinterpret_cast<const float*>(lw.attn_norm->d_ptr),
+            d_cur_f32_, d_cur_q8_1_, M, H, cfg.rms_norm_eps, stream_);
+
+        const int ratio = kv.compress_ratio[il];
+        const RopeParams& rp = (ratio == 0) ? rope_raw_ : rope_comp_;
+        launch_dense_gemv_multi(lw.wq_a->d_ptr, lw.wq_a->type, d_cur_q8_1_, d_qr_f32_, M, cfg.q_lora_rank, H, stream_);
+        launch_rmsnorm_q8_1(d_qr_f32_, reinterpret_cast<const float*>(lw.attn_q_a_norm->d_ptr),
+                            d_qr_f32_, d_qr_q8_1_, M, cfg.q_lora_rank, cfg.rms_norm_eps, stream_);
+        launch_dense_gemv_multi(lw.wq_b->d_ptr, lw.wq_b->type, d_qr_q8_1_, d_q_f32_,
+                                M, cfg.n_heads * cfg.head_dim_k, cfg.q_lora_rank, stream_);
+        launch_rope_inplace(d_q_f32_, d_pos_, M, cfg.n_heads, cfg.head_dim_k, rp, true, stream_);
+
+        launch_dense_gemv_multi(lw.wkv->d_ptr, lw.wkv->type, d_cur_q8_1_, d_kv_f32_, M, cfg.head_dim_k, H, stream_);
+        launch_rmsnorm_q8_1(d_kv_f32_, reinterpret_cast<const float*>(lw.attn_kv_norm->d_ptr),
+                            d_kv_f32_, nullptr, M, cfg.head_dim_k, cfg.rms_norm_eps, stream_);
+        launch_rope_inplace(d_kv_f32_, d_pos_, M, 1, cfg.head_dim_k, rp, true, stream_);
+
+        // KV 非破壊: raw_kv_layer を d_spec_raw_kv_ へコピーしてから変調 K/V を書く
+        const half* raw_kv_layer = kv.d_raw_kv + static_cast<size_t>(il) * kRawKvRingSlots * cfg.head_dim_k;
+        cudaMemcpyAsync(d_spec_raw_kv_, raw_kv_layer,
+                        static_cast<size_t>(kRawKvRingSlots) * cfg.head_dim_k * sizeof(half),
+                        cudaMemcpyDeviceToDevice, stream_);
+        launch_store_raw_kv(d_kv_f32_, d_pos_, d_spec_raw_kv_, M, cfg.head_dim_k, stream_);
+
+        half* comp_kv_cache = nullptr;
+        if (ratio > 0) {
+            const int src_id = kv.kv_source_id[il];
+            comp_kv_cache = kv.d_comp_kv + kv.comp_src_offset[src_id];
+            half* idx_k_cache = kv.d_idx_k + kv.idx_src_offset[src_id];
+            if (kv.is_idx_src_layer[il]) {
+                const int max_vis = (max_pos_in_batch + 1) / ratio;
+                if (max_vis > cfg.indexer_top_k) {
+                    launch_dense_gemv_multi(lw.idx_q_b->d_ptr, lw.idx_q_b->type, d_qr_q8_1_, d_idx_q_f32_,
+                                            M, cfg.indexer_heads * cfg.indexer_head_dim, cfg.q_lora_rank, stream_);
+                    launch_rope_inplace(d_idx_q_f32_, d_pos_, M, cfg.indexer_heads, cfg.indexer_head_dim, rope_idx_, true, stream_);
+                    launch_bf16_gemv(reinterpret_cast<const __nv_bfloat16*>(lw.idx_proj->d_ptr),
+                                     d_cur_f32_, d_idx_w_f32_, M, cfg.indexer_heads, H, idx_w_scale, stream_);
+                }
+                launch_indexer_topk(d_idx_q_f32_, d_idx_w_f32_, idx_k_cache, d_pos_,
+                                    kv.d_topk_idx, kv.d_topk_count,
+                                    M, ratio, cfg.indexer_heads, cfg.indexer_head_dim,
+                                    cfg.indexer_top_k, max_pos_in_batch, stream_);
+            }
+        }
+
+        launch_dsv41_mqa_attn_derope_q8_1(
+            d_q_f32_, d_spec_raw_kv_, comp_kv_cache,
+            (ratio > 0) ? kv.d_topk_idx : nullptr,
+            (ratio > 0) ? kv.d_topk_count : nullptr,
+            reinterpret_cast<const float*>(lw.attn_sinks->d_ptr),
+            d_pos_, nullptr, d_attn_out_q8_1_,
+            M, cfg.n_heads, cfg.sliding_window, ratio, rp, stream_);
+        launch_grouped_wo_a(lw.wo_a->d_ptr, lw.wo_a->type, d_attn_out_q8_1_, d_wo_a_f32_,
+                            M, cfg.o_group_count, cfg.o_lora_rank, group_K, stream_);
+        launch_quantize_q8_1(d_wo_a_f32_, d_wo_a_q8_1_, M, oa_dim, stream_);
+        launch_dense_gemv_multi(lw.wo_b->d_ptr, lw.wo_b->type, d_wo_a_q8_1_, d_attn_out_f32_, M, H, oa_dim, stream_);
+        launch_hc_post(d_attn_out_f32_, d_x_cur, d_post_, d_comb_, d_x_alt, M, H, stream_);
+        std::swap(d_x_cur, d_x_alt);
+
+        launch_hc_mix_sinkhorn(
+            d_x_cur,
+            reinterpret_cast<const float*>(lw.hc_ffn_fn->d_ptr),
+            reinterpret_cast<const float*>(lw.hc_ffn_scale->d_ptr),
+            reinterpret_cast<const float*>(lw.hc_ffn_base->d_ptr),
+            d_pre_mix_, d_post_, d_comb_,
+            M, H, cfg.rms_norm_eps, cfg.hc_eps, cfg.hc_sinkhorn_iters, stream_);
+        launch_hc_pre_rmsnorm_q8_1(
+            d_x_cur, d_attn_pre_, reinterpret_cast<const float*>(lw.ffn_norm->d_ptr),
+            d_cur_f32_, d_cur_q8_1_, M, H, cfg.rms_norm_eps, stream_);
+
+        const float clamp_exp = (il < static_cast<int>(cfg.swiglu_clamp_exp.size())) ? cfg.swiglu_clamp_exp[il] : 10.0f;
+        const float clamp_sh  = (il < static_cast<int>(cfg.swiglu_clamp_shexp.size())) ? cfg.swiglu_clamp_shexp[il] : 10.0f;
+        auto run_shexp = [&]() {
+            launch_fused_shexp_glu(lw.shexp_gate->d_ptr, lw.shexp_up->d_ptr, lw.shexp_up->type,
+                                   d_cur_q8_1_, d_shexp_mid_f32_, M, cfg.n_ff_exp, H, clamp_sh, stream_);
+            launch_quantize_q8_1(d_shexp_mid_f32_, d_shexp_mid_q8_1_, M, cfg.n_ff_exp, stream_);
+            launch_dense_gemv_multi(lw.shexp_down->d_ptr, lw.shexp_down->type,
+                                    d_shexp_mid_q8_1_, d_shexp_out_f32_, M, H, cfg.n_ff_exp, stream_);
+        };
+        auto no_spec_la = [](const float*, int) -> bool { return false; };
+        if (!moe_.forward_layer_with_overlap_and_spec(
+                il,
+                reinterpret_cast<const __nv_bfloat16*>(lw.ffn_gate_inp->d_ptr),
+                reinterpret_cast<const float*>(lw.exp_probs_b->d_ptr),
+                d_cur_f32_, d_moe_out_f32_, M, clamp_exp, stream_, run_shexp, no_spec_la)) {
+            moe_.set_perturb(0, 0, L - 1, 0.0f);
+            return false;
+        }
+        launch_vec_add(d_moe_out_f32_, d_shexp_out_f32_, d_ffn_out_f32_, M * H, stream_);
+        launch_hc_post(d_ffn_out_f32_, d_x_cur, d_post_, d_comb_, d_x_alt, M, H, stream_);
+        std::swap(d_x_cur, d_x_alt);
+    }
+
+    launch_hc_pre_rmsnorm_q8_1(
+        d_x_cur, d_pre_mix_, reinterpret_cast<const float*>(output_norm_->d_ptr),
+        d_cur_f32_, d_cur_q8_1_, M, H, cfg.rms_norm_eps, stream_);
+    launch_dense_gemv_multi(output_w_->d_ptr, output_w_->type,
+                            d_cur_q8_1_, d_tail_logits_, M, cfg.n_vocab, H, stream_);
+    kernel_pair_logits_kl<<<M, 256, 0, stream_>>>(d_logits_, d_tail_logits_, d_tail_kl_, d_tail_top1_, M, cfg.n_vocab);
+    out_kl.resize(static_cast<size_t>(M), 0.0f);
+    cudaMemcpyAsync(out_kl.data(), d_tail_kl_, static_cast<size_t>(M) * sizeof(float), cudaMemcpyDeviceToHost, stream_);
+    if (out_top1 != nullptr) {
+        out_top1->resize(static_cast<size_t>(M), 0);
+        cudaMemcpyAsync(out_top1->data(), d_tail_top1_, static_cast<size_t>(M) * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_);
+    }
+    cudaStreamSynchronize(stream_);
+    moe_.set_perturb(0, 0, L - 1, 0.0f);
     return true;
 }
 

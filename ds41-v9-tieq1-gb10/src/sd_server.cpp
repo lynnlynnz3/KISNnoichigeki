@@ -300,6 +300,17 @@ int main(int argc, char** argv) {
     int draft_n_min = 1;
     float draft_p_min = 0.50f;
     float harq_thresh = 0.0f;  // Pass-1 Top-1 確率がこれ未満ならローカル SSD Stage-2 差分で HARQ 補正 (0=OFF, 1.01=常時2段)
+    bool  crossword_num = false;      // 数字・演算・記号スパン中心に Batch-Union TXDR-TIEQ1 厳密 Crossword 検証
+    int   cw_board_max = 12;          // Numeric Crossword の最大盤面トークン数 (1..32)
+    float cw_relax_margin = 2.0f;     // 盤面内の非数字トークンに対する R689 緩和マージン (数字/演算/EOG は常に厳密 Top-1)
+    bool  crossword_full = false;     // 全盤面・確率許容型フル Crossword (数字は厳密 Top-1、一般語は p_draft/p_top1 >= cw_soft_ratio)
+    float cw_soft_ratio  = 0.20f;     // 確率許容型フル Crossword の許容比 (0.20 => log-gap <= 1.609)
+    float kl_perturb_thresh = 0.0f;   // 後半層変調 KL(P_Q || P_Q') > thresh で HARQ 発火 (0=OFF)
+    int   kl_start_layer    = 30;     // 量子化変調の開始層 (既定 L30-39 = 後半10層のみ, 追加RAM 0 GiB)
+    bool  corr_automaton    = false;  // パラメータゼロ補正オートマトン (PM6_Sim 位相変調 -> TXDR-TIEQ1)
+    int   corr_pm_mode      = 6;      // 既定: mode=6 (FWHT-64 入出力共役位相相似回転 R_{-theta} o MoE o R_{+theta})
+    float corr_pm_angle_rad = 0.60f;  // 既定位相回転角 [rad] (ノルム完全保存, 定家トラップ単発捕獲帯)
+    bool  corr_pm_conjugate = false;  // true で +/-theta 共役位相ペア 2 回照合 (再現率 69% / 過信捕獲 60%)
     bool use_dspark = true;
     int max_parallel = 2;
     std::string automaton_matrix_path;
@@ -336,6 +347,17 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--delta-dir") == 0 && i + 1 < argc) opts.tieq_delta_dir = argv[++i];
         else if (std::strcmp(argv[i], "--delta-cache-gb") == 0 && i + 1 < argc) opts.tieq_delta_cache_gib = std::atof(argv[++i]);
         else if (std::strcmp(argv[i], "--harq-thresh") == 0 && i + 1 < argc) harq_thresh = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--crossword-num") == 0) crossword_num = true;
+        else if (std::strcmp(argv[i], "--crossword-board") == 0 && i + 1 < argc) cw_board_max = std::max(1, std::min(32, std::atoi(argv[++i])));
+        else if (std::strcmp(argv[i], "--crossword-relax-margin") == 0 && i + 1 < argc) cw_relax_margin = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--crossword-full") == 0) crossword_full = true;
+        else if (std::strcmp(argv[i], "--crossword-soft-ratio") == 0 && i + 1 < argc) cw_soft_ratio = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--kl-perturb") == 0 && i + 1 < argc) kl_perturb_thresh = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--kl-layer") == 0 && i + 1 < argc) kl_start_layer = std::max(0, std::min(39, std::atoi(argv[++i])));
+        else if (std::strcmp(argv[i], "--corr-automaton") == 0) corr_automaton = true;
+        else if (std::strcmp(argv[i], "--pm-mode") == 0 && i + 1 < argc) corr_pm_mode = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--pm-angle") == 0 && i + 1 < argc) corr_pm_angle_rad = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--pm-conj") == 0) corr_pm_conjugate = true;
         else if (std::strcmp(argv[i], "--2stage-paired") == 0) opts.two_stage_paired = true;
         else if (std::strcmp(argv[i], "--delta-layers") == 0 && i + 1 < argc) {
             std::string spec(argv[++i]);
@@ -447,6 +469,18 @@ int main(int argc, char** argv) {
     if (!automaton_matrix_path.empty()) {
         matrix_loaded = matrix_auto.load_matrix(automaton_matrix_path);
     }
+    if (corr_automaton && model.moe().has_delta()) {
+        model.set_tail_capture_layer(kl_start_layer);
+        std::printf("[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v3 ENABLED: L%02d-39 mode=%d angle=%.2frad conj=%s -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)\n",
+                    kl_start_layer, corr_pm_mode, corr_pm_angle_rad, corr_pm_conjugate ? "ON(+-)" : "OFF(1x)");
+    }
+    if (kl_perturb_thresh > 0.0f && model.moe().has_delta()) {
+        model.set_tail_capture_layer(kl_start_layer);
+        std::printf("[sd_server] KL-PERTURB MONITOR ENABLED: L%02d-39 Tier-0 drop | kl_thresh=%.3f (0 GiB extra RAM!)\n", kl_start_layer, kl_perturb_thresh);
+    }
+    if (crossword_full && model.moe().has_delta()) {
+        std::printf("[sd_server] SOFT-ACCEPT FULL CROSSWORD ENABLED: board=%d soft_ratio=%.2f (digits strict Top-1!)\n", cw_board_max, cw_soft_ratio);
+    }
     std::printf("[sd_server] LISTENING on 0.0.0.0:%d | alias=%s | dspark=%s (n_max=%d p_min=%.2f) | parallel=%d%s | cont_draft_ooo=%s | matrix_auto=%s(learn=%s,loaded=%s)\n",
                 port, model_alias.c_str(), use_dspark ? "ON" : "OFF", draft_n_max, draft_p_min,
                 max_parallel, (max_parallel >= 2 ? " (OoO-Layer)" : ""),
@@ -494,6 +528,14 @@ int main(int argc, char** argv) {
         int n_harq_checked = 0;
         int n_harq_flipped = 0;
         double total_harq_ms = 0.0;
+        int n_cw_boards = 0;
+        int n_cw_tokens = 0;
+        int n_cw_flipped = 0;
+        double total_cw_ms = 0.0;
+        int n_kl_checked = 0;
+        int n_kl_triggered = 0;
+        double total_kl_ms = 0.0;
+        int corr_hyst = 0; // オートマトン履歴状態: 1 = 直前に真の誤り訂正発生 (次ラウンドも PROBE 警戒)
         int n_draft_proposed = 0;
         int n_draft_accepted = 0;
         int ooo_switches = 0;
@@ -730,7 +772,7 @@ int main(int argc, char** argv) {
         const double d_io_ms    = model.moe().stat_miss_io_ms() - sl.io_ms0;
         const double d_eg_ms    = model.engram().wait_io_ms() - sl.eg_ms0;
 
-        std::printf("[REQ s%d] %s prompt=%d (reused=%d, %.1f ms, %.1f t/s) gen=%d (%.1f ms, %.2f t/s) rounds=%d mean=%.2f acc=%d/%d dft=%.1fms vrf=%.1fms io=%.1fms eg=%.1fms hit=%llu/%llu la=%llu/%llu ela=%llu/%llu trim=%llu(save=%llu) ooo_sw=%d harq=%d/%d(%.1fms)\n",
+        std::printf("[REQ s%d] %s prompt=%d (reused=%d, %.1f ms, %.1f t/s) gen=%d (%.1f ms, %.2f t/s) rounds=%d mean=%.2f acc=%d/%d dft=%.1fms vrf=%.1fms io=%.1fms eg=%.1fms hit=%llu/%llu la=%llu/%llu ela=%llu/%llu trim=%llu(save=%llu) ooo_sw=%d harq=%d/%d(%.1fms) kl=%d/%d(%.1fms) cw=%d/%d/%db(%.1fms)\n",
                     sl.slot_id, sl.req.is_chat ? "chat" : "comp", sl.n_prompt, sl.reused_len, sl.prompt_ms, prompt_tps,
                     sl.n_gen, decode_ms, pred_tps, sl.n_rounds, mean_len,
                     sl.n_draft_accepted, sl.n_draft_proposed,
@@ -746,7 +788,7 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(model.moe().total_early_la_submitted()),
                     static_cast<unsigned long long>(d_trim),
                     static_cast<unsigned long long>(d_tsave),
-                    sl.ooo_switches, sl.n_harq_flipped, sl.n_harq_checked, sl.total_harq_ms);
+                    sl.ooo_switches, sl.n_harq_flipped, sl.n_harq_checked, sl.total_harq_ms, sl.n_kl_triggered, sl.n_kl_checked, sl.total_kl_ms, sl.n_cw_flipped, sl.n_cw_tokens, sl.n_cw_boards, sl.total_cw_ms);
         if (use_matrix_auto) {
             std::printf("%s\n", matrix_auto.format_summary().c_str());
             if (!automaton_matrix_path.empty()) {
@@ -829,13 +871,39 @@ int main(int argc, char** argv) {
         out_p1  = static_cast<float>(1.0 / std::max(sum_e, 1e-12));
     };
 
-    auto run_harq_2stage_single = [&](ActiveSlot& sl, int s, int32_t in_tok, int pos_at, int32_t pass1_tok) -> int32_t {
+    // 数字・数式演算子・単位記号など 1.53bit でこぼしやすい危険トークン判定
+    auto is_numeric_risk_tok = [&](int32_t tok_id) -> bool {
+        if (tok_id < 0 || tokenizer.is_eog(tok_id)) return false;
+        const std::string pc = tokenizer.decode_token(tok_id, true);
+        if (pc.empty()) return false;
+        for (size_t i = 0; i < pc.size(); ++i) {
+            const unsigned char c = static_cast<unsigned char>(pc[i]);
+            if (c >= '0' && c <= '9') return true;
+            // UTF-8 全角数字 ０..９ (EF BC 90..99)
+            if (c == 0xEF && i + 2 < pc.size() && static_cast<unsigned char>(pc[i + 1]) == 0xBC) {
+                const unsigned char c2 = static_cast<unsigned char>(pc[i + 2]);
+                if (c2 >= 0x90 && c2 <= 0x99) return true;
+            }
+            // UTF-8 乗除・不等号 (× C3 97, ÷ C3 B7, ± C2 B1)
+            if (c == 0xC3 && i + 1 < pc.size()) {
+                const unsigned char c1 = static_cast<unsigned char>(pc[i + 1]);
+                if (c1 == 0x97 || c1 == 0xB7) return true;
+            }
+            if (c == 0xC2 && i + 1 < pc.size() && static_cast<unsigned char>(pc[i + 1]) == 0xB1) return true;
+        }
+        return false;
+    };
+
+        auto run_harq_2stage_single = [&](ActiveSlot& sl, int s, int32_t in_tok, int pos_at, int32_t pass1_tok, int tok_batch_idx = 0) -> int32_t {
         const auto th0 = std::chrono::steady_clock::now();
         model.truncate_history_slot(s, pos_at);
+        // Pass-1 (TIEQ1) の全 40 層ルータ選択結果を用いて L00/L01 から層間先読みを即時起動する。
+        model.moe_mut().begin_pass1_delta_prefetch(tok_batch_idx);
         model.moe_mut().set_use_delta_pass(true);
         std::vector<int32_t> one = {in_tok};
         model.forward_tokens(one, pos_at, true, nullptr);
         model.moe_mut().set_use_delta_pass(false);
+        model.moe_mut().end_pass1_delta_prefetch();
         const int32_t repaired = pick_next_b1(sl, 0);
         sl.total_harq_ms += std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - th0).count();
@@ -1031,6 +1099,22 @@ int main(int argc, char** argv) {
                     std::chrono::steady_clock::now() - sl.t_req0).count();
                 sl.id_last = pick_next_b1(sl, 0);
                 sl.pos0    = sl.n_prompt;
+                if (crossword_num && model.moe().has_delta() && sl.n_prompt > 0 && is_numeric_risk_tok(sl.id_last)) {
+                    const int32_t last_prompt_tok = sl.req.prompt_ids.back();
+                    const int32_t orig_tok = sl.id_last;
+                    const auto tcw0 = std::chrono::steady_clock::now();
+                    model.truncate_history_slot(s, sl.n_prompt - 1);
+                    model.moe_mut().set_use_delta_pass(true);
+                    std::vector<int32_t> one = {last_prompt_tok};
+                    model.forward_tokens(one, sl.n_prompt - 1, true, nullptr);
+                    model.moe_mut().set_use_delta_pass(false);
+                    sl.id_last = pick_next_b1(sl, 0);
+                    sl.total_cw_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tcw0).count();
+                    ++sl.n_cw_boards;
+                    ++sl.n_cw_tokens;
+                    if (sl.id_last != orig_tok) ++sl.n_cw_flipped;
+                    if (sl.req.active_dspark) drafter.inject_target_hidden(model, sl.n_prompt - 1, 1);
+                }
                 if (tokenizer.is_eog(sl.id_last)) {
                     sl.finish_reason = "stop";
                 } else {
@@ -1269,8 +1353,252 @@ int main(int argc, char** argv) {
             ++sl.n_rounds;
 
             const bool harq_active = (harq_thresh > 0.0f && model.moe().has_delta());
+            const bool cw_num_active = ((crossword_num || crossword_full) && model.moe().has_delta());
             const size_t n_verify_draft = std::min(draft_toks.size(),
                 static_cast<size_t>(std::max(0, eff_M - 1)));
+
+            // Numeric-Targeted Batch-Union Crossword:
+            // まず Pass-1 (TIEQ1 RAM 0ms SSD) の予測列を先読み確認し、数字/数式が含まれれば
+            // 最大 cw_board_max トークンの盤面を RAM で伸ばした上で TXDR-TIEQ1 完全 Lossless で 1 パス厳密採点!
+            bool handled_by_cw = false;
+            if (cw_num_active) {
+                std::vector<int32_t> board_in;
+                std::vector<int32_t> board_cand;
+                board_in.reserve(static_cast<size_t>(cw_board_max));
+                board_cand.reserve(static_cast<size_t>(cw_board_max));
+                bool has_num = false;
+                bool all_draft_matched = true;
+                for (size_t i = 0; i < n_verify_draft; ++i) {
+                    const int32_t pt = pick_next_b1(sl, static_cast<int>(i));
+                    board_in.push_back(verify_batch[i]);
+                    board_cand.push_back(pt);
+                    if (is_numeric_risk_tok(pt)) has_num = true;
+                    if (pt != draft_toks[i] || tokenizer.is_eog(pt)) {
+                        all_draft_matched = false;
+                        break;
+                    }
+                }
+                if (all_draft_matched && (board_cand.empty() || !tokenizer.is_eog(board_cand.back()))) {
+                    const int32_t bt = pick_next_b1(sl, static_cast<int>(n_verify_draft));
+                    board_in.push_back(verify_batch[n_verify_draft]);
+                    board_cand.push_back(bt);
+                    if (is_numeric_risk_tok(bt)) has_num = true;
+                } else if (board_cand.empty()) {
+                    const int32_t bt = pick_next_b1(sl, 0);
+                    board_in.push_back(verify_batch[0]);
+                    board_cand.push_back(bt);
+                    if (is_numeric_risk_tok(bt)) has_num = true;
+                }
+                if (crossword_full || has_num) {
+                    handled_by_cw = true;
+                    const auto tcw0 = std::chrono::steady_clock::now();
+                    const int board_pos0 = sl.pos0;
+                    // 末尾の非数字が 2 連続するまで、または最大 cw_board_max まで RAM TIEQ1 で高速盤面延長
+                    int non_num_streak = 0;
+                    for (int k = static_cast<int>(board_cand.size()) - 1; k >= 0; --k) {
+                        if (is_numeric_risk_tok(board_cand[static_cast<size_t>(k)])) break;
+                        ++non_num_streak;
+                    }
+                    int cur_kv_pos = board_pos0 + static_cast<int>(board_in.size());
+                    model.truncate_history_slot(s, cur_kv_pos);
+                    while (static_cast<int>(board_cand.size()) < cw_board_max &&
+                           (crossword_full || non_num_streak < 2) &&
+                           !tokenizer.is_eog(board_cand.back()) &&
+                           sl.n_gen + static_cast<int>(board_cand.size()) < sl.req.max_tokens &&
+                           cur_kv_pos < opts.max_ctx - 16) {
+                        const int32_t prev_t = board_cand.back();
+                        std::vector<int32_t> one = {prev_t};
+                        model.forward_tokens(one, cur_kv_pos, true, nullptr);
+                        const int32_t nxt_t = pick_next_b1(sl, 0);
+                        board_in.push_back(prev_t);
+                        board_cand.push_back(nxt_t);
+                        ++cur_kv_pos;
+                        non_num_streak = is_numeric_risk_tok(nxt_t) ? 0 : (non_num_streak + 1);
+                    }
+                    // 1 パス Batch-Union で盤面全トークンを TXDR-TIEQ1 完全 Lossless 採点！
+                    const int B = static_cast<int>(board_in.size());
+                    model.truncate_history_slot(s, board_pos0);
+                    model.moe_mut().set_use_delta_pass(true);
+                    model.forward_tokens(board_in, board_pos0, true, nullptr);
+                    model.moe_mut().set_use_delta_pass(false);
+
+                    int committed = 0;
+                    int32_t last_emit = sl.id_last;
+                    std::vector<float> lg;
+                    for (int bi = 0; bi < B; ++bi) {
+                        model.copy_logits_to_host(bi, lg);
+                        int txdr_tok = 0;
+                        float best_v = lg[0];
+                        for (size_t vi = 1; vi < lg.size(); ++vi) {
+                            if (lg[vi] > best_v) { best_v = lg[vi]; txdr_tok = static_cast<int>(vi); }
+                        }
+                        const int32_t cand_tok = board_cand[static_cast<size_t>(bi)];
+                        const bool strict_tok = is_numeric_risk_tok(cand_tok) || is_numeric_risk_tok(txdr_tok) ||
+                                                tokenizer.is_eog(cand_tok) || tokenizer.is_eog(txdr_tok);
+                        bool pass = (cand_tok == txdr_tok);
+                        int32_t emit_tok = txdr_tok;
+                        const float eff_margin = crossword_full
+                            ? (cw_soft_ratio > 0.0f ? -std::log(cw_soft_ratio) : 0.0f)
+                            : cw_relax_margin;
+                        if (!pass && !strict_tok && eff_margin > 0.0f &&
+                            cand_tok >= 0 && static_cast<size_t>(cand_tok) < lg.size()) {
+                            const float cv = lg[static_cast<size_t>(cand_tok)];
+                            if ((best_v - cv) <= eff_margin) {
+                                int rank = 1;
+                                for (size_t vi = 0; vi < lg.size(); ++vi) {
+                                    if (lg[vi] > cv && ++rank > 5) break;
+                                }
+                                if (rank <= 5) { pass = true; emit_tok = cand_tok; }
+                            }
+                        }
+                        ++sl.n_cw_tokens;
+                        if (!pass) ++sl.n_cw_flipped;
+                        committed = bi + 1;
+                        if (tokenizer.is_eog(emit_tok)) {
+                            sl.finish_reason = "stop";
+                            break;
+                        }
+                        emit_piece(sl, emit_tok);
+                        ++sl.n_gen;
+                        last_emit = emit_tok;
+                        if (!pass || sl.n_gen >= sl.req.max_tokens) break;
+                    }
+                    ++sl.n_cw_boards;
+                    sl.total_cw_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tcw0).count();
+                    sl.pos0 = board_pos0 + committed;
+                    sl.id_last = last_emit;
+                    model.truncate_history_slot(s, sl.pos0);
+                    if (sl.req.active_dspark && committed > 0) {
+                        drafter.inject_target_hidden(model, board_pos0, committed);
+                    }
+                    if (sl.finish_reason == "stop" || sl.n_gen >= sl.req.max_tokens || sl.pos0 >= opts.max_ctx - 16) {
+                        finalize_slot(slots[s]);
+                    }
+                }
+            }
+            if (handled_by_cw) continue;
+
+            // ================================================================
+            // パラメータゼロ・単一変調補正オートマトン v2 (PROBE -> ACCEPT / CORRECT)
+            //   - 遷移は純粋にモデル演算結果 (argmax の一致/不一致) のみで決定する。
+            //   - 浮動小数点の確率閾値 (p1 / margin / KL) を一切使わない。
+            //   - DSpark 一致スキップを禁止する理由: DSpark も高頻度連想 (例: 藤原->定家) を
+            //     共有するため、一致を安全根拠にすると静的量子化ミスを見逃す。
+            //   - verify_batch 全体に対し L30-39 Tier-0 遮断を 1 回だけバッチ実行し、
+            //     通常出力 t_q と変調出力 p1_toks[i] が割れた位置のみ TXDR-TIEQ1 で補正する。
+            //   - 不変条件: forward_tail_perturb_kl は KV キャッシュを破壊せず d_spec_raw_kv_ のみを使う。
+            // ================================================================
+            if (corr_automaton && model.moe().has_delta()) {
+                int accepted = 0;
+                int32_t bonus_tok = -1;
+                bool did_correct = false;
+                int corr_pos = -1;
+                std::vector<int32_t> p1_toks, p2_toks;
+                std::vector<float> dummy_kl;
+
+                // STATE 1 (PROBE): verify_batch 全体 (1..6 tok) を L30-39 FWHT-64 位相変調でバッチ照合する。
+                //   - mode=6 (既定): R_{-theta} o MoE o R_{+theta} のユニタリ相似位相回転 (ノルム完全保存, 追加 RAM 0 GiB)
+                //   - corr_pm_conjugate=true の場合は -theta の共役位相も照合し、偽アトラクタの非対称性を検波する。
+                const auto tp0 = std::chrono::steady_clock::now();
+                model.forward_tail_perturb_kl(
+                    kl_start_layer, corr_pm_mode, corr_pm_angle_rad, dummy_kl, &p1_toks);
+                if (corr_pm_conjugate && corr_pm_mode >= 4) {
+                    model.forward_tail_perturb_kl(
+                        kl_start_layer, corr_pm_mode, -corr_pm_angle_rad, dummy_kl, &p2_toks);
+                }
+                sl.total_kl_ms += std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - tp0).count();
+                sl.n_kl_checked += static_cast<int>(p1_toks.size());
+
+                auto probe_disagrees = [&](size_t idx, int32_t t_q) -> bool {
+                    const bool d1 = (idx < p1_toks.size() && p1_toks[idx] != t_q);
+                    const bool d2 = (corr_pm_conjugate && idx < p2_toks.size() && p2_toks[idx] != t_q);
+                    return (d1 || d2);
+                };
+
+                for (size_t i = 0; i < n_verify_draft; ++i) {
+                    const int32_t t_q = pick_next_b1(sl, static_cast<int>(i));
+                    const bool dspark_agree = (t_q == draft_toks[i]);
+                    if (probe_disagrees(i, t_q)) {
+                        // STATE 2 (CORRECT): 変調結果が割れた -> TXDR-TIEQ1 完全ロスレス補正を実行する。
+                        ++sl.n_kl_triggered;
+                        corr_pos = sl.pos0 + static_cast<int>(i);
+                        bonus_tok = run_harq_2stage_single(sl, s, verify_batch[i], corr_pos, t_q, static_cast<int>(i));
+                        sl.corr_hyst = (bonus_tok != t_q) ? 1 : 0;
+                        did_correct = true;
+                        break;
+                    }
+                    // STATE 0 (ACCEPT): Tier-0 遮断でも Top-1 不変 -> 安定トークンとして受理する。
+                    sl.corr_hyst = 0;
+                    if (dspark_agree) {
+                        ++accepted;
+                        ++sl.n_draft_accepted;
+                        if (tokenizer.is_eog(t_q)) {
+                            sl.finish_reason = "stop";
+                            break;
+                        }
+                        emit_piece(sl, t_q);
+                        ++sl.n_gen;
+                        if (sl.n_gen >= sl.req.max_tokens) break;
+                    } else {
+                        bonus_tok = t_q;
+                        break;
+                    }
+                }
+                if (!did_correct && bonus_tok < 0 && sl.finish_reason != "stop" &&
+                    sl.n_gen < sl.req.max_tokens && sl.pos0 < opts.max_ctx - 16) {
+                    const int32_t t_q = pick_next_b1(sl, accepted);
+                    // ボーナストークンも同じバッチ済み p1_toks で追加工数ゼロ照合する。
+                    if (probe_disagrees(static_cast<size_t>(accepted), t_q)) {
+                        ++sl.n_kl_triggered;
+                        corr_pos = sl.pos0 + accepted;
+                        bonus_tok = run_harq_2stage_single(
+                            sl, s, verify_batch[static_cast<size_t>(accepted)], corr_pos, t_q, accepted);
+                        sl.corr_hyst = (bonus_tok != t_q) ? 1 : 0;
+                        did_correct = true;
+                    } else {
+                        sl.corr_hyst = 0;
+                        bonus_tok = t_q;
+                    }
+                }
+
+                if (did_correct) {
+                    if (sl.req.active_dspark) drafter.inject_target_hidden(model, corr_pos, 1);
+                    sl.pos0 = corr_pos + 1;
+                    model.truncate_history_slot(s, sl.pos0);
+                } else {
+                    if (sl.req.active_dspark && (1 + accepted) > 0) {
+                        drafter.inject_target_hidden(model, sl.pos0, 1 + accepted);
+                    }
+                    sl.pos0 += (1 + accepted);
+                    model.truncate_history_slot(s, sl.pos0);
+                }
+                if (sl.finish_reason != "stop" && bonus_tok >= 0) {
+                    if (tokenizer.is_eog(bonus_tok)) {
+                        sl.finish_reason = "stop";
+                    } else {
+                        emit_piece(sl, bonus_tok);
+                        ++sl.n_gen;
+                        sl.id_last = bonus_tok;
+                    }
+                } else if (accepted > 0) {
+                    sl.id_last = draft_toks[static_cast<size_t>(accepted - 1)];
+                }
+                if (sl.finish_reason == "stop" || sl.n_gen >= sl.req.max_tokens || sl.pos0 >= opts.max_ctx - 16) {
+                    finalize_slot(slots[s]);
+                }
+                continue;
+            }
+
+            std::vector<float> kl_vals;
+            const bool kl_active = (kl_perturb_thresh > 0.0f && model.moe().has_delta());
+            if (kl_active) {
+                const auto tkl0 = std::chrono::steady_clock::now();
+                model.forward_tail_perturb_kl(kl_start_layer, 3, -1.0f, kl_vals);
+                sl.total_kl_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tkl0).count();
+                sl.n_kl_checked += static_cast<int>(kl_vals.size());
+            }
+
             int accepted = 0;
             int32_t bonus_tok = -1;
             bool harq_did_recompute = false;
@@ -1278,11 +1606,13 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < n_verify_draft; ++i) {
                 int32_t tgt_tok = -1;
                 float p1 = 1.0f;
-                if (harq_active) {
+                if (harq_active || kl_active) {
                     eval_b1_top1_prob(static_cast<int>(i), tgt_tok, p1);
-                    if (p1 < harq_thresh) {
+                    const bool kl_hit = (kl_active && i < kl_vals.size() && kl_vals[i] > kl_perturb_thresh);
+                    if ((harq_active && p1 < harq_thresh) || kl_hit) {
+                        if (kl_hit && !(harq_active && p1 < harq_thresh)) ++sl.n_kl_triggered;
                         harq_pos = sl.pos0 + static_cast<int>(i);
-                        bonus_tok = run_harq_2stage_single(sl, s, verify_batch[i], harq_pos, tgt_tok);
+                        bonus_tok = run_harq_2stage_single(sl, s, verify_batch[i], harq_pos, tgt_tok, static_cast<int>(i));
                         harq_did_recompute = true;
                         break;
                     }
@@ -1305,13 +1635,15 @@ int main(int argc, char** argv) {
                 }
             }
             if (!harq_did_recompute && bonus_tok < 0 && sl.finish_reason != "stop" && sl.n_gen < sl.req.max_tokens && sl.pos0 < opts.max_ctx - 16) {
-                if (harq_active) {
+                if (harq_active || kl_active) {
                     int32_t p1_tok = -1;
                     float p1 = 1.0f;
                     eval_b1_top1_prob(accepted, p1_tok, p1);
-                    if (p1 < harq_thresh) {
+                    const bool kl_hit = (kl_active && static_cast<size_t>(accepted) < kl_vals.size() && kl_vals[static_cast<size_t>(accepted)] > kl_perturb_thresh);
+                    if ((harq_active && p1 < harq_thresh) || kl_hit) {
+                        if (kl_hit && !(harq_active && p1 < harq_thresh)) ++sl.n_kl_triggered;
                         harq_pos = sl.pos0 + accepted;
-                        bonus_tok = run_harq_2stage_single(sl, s, verify_batch[static_cast<size_t>(accepted)], harq_pos, p1_tok);
+                        bonus_tok = run_harq_2stage_single(sl, s, verify_batch[static_cast<size_t>(accepted)], harq_pos, p1_tok, accepted);
                         harq_did_recompute = true;
                     } else {
                         bonus_tok = p1_tok;

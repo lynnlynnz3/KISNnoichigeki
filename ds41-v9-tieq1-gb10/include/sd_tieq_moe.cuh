@@ -4,7 +4,7 @@
 // 責務 (Responsibility):
 //   - DeepSeek-V4.1-Flash-1214 向け GPU 主導 TIEQ-v2 SM-SVQ8-H64 (2.25 bpw)
 //     MoE 実行エンジンを宣言する。
-//   - 既存の 144 GiB パック (ds41_tieq_v2_svq8_pack/hot-00..39.bin) と
+//   - 既存の 144 GiB パック (/home/lynn/ds41_tieq_v2_svq8_pack/hot-00..39.bin) と
 //     'HOTM' ホットマニフェストをそのまま再利用（追加 SSD 0 B）。
 //   - miss == 0 の層では GPU 内ヒットテーブル参照＋間接起動 (v82c<1..6>) で
 //     CPU↔GPU 同期バブルゼロを実現し、miss > 0 の層では Shared Expert + Hit MoE
@@ -53,15 +53,29 @@ constexpr int    kTieqDeltaLaPerBank    = 16;   // 2 banks x 16 = 32 slots for M
 
 struct DeltaExpertJob {
     GpuFusedExpertJob base;
-    int32_t           delta_slot;  // d_delta_scratch_ 内のスロット番号 (0..63)
+    int32_t           delta_slot;  // d_delta_scratch_ 内のスロット番号 (-1 = TIEQ1 のみ)
+};
+
+// TXDR-TIEQ1 レイヤーファイル先頭 8 KiB のエキスパート索引 (384 体 x 16 B)
+struct TxdrExpIdx {
+    uint64_t off;     // ファイル内バイトオフセット (4096 B アライン)
+    uint32_t sz;      // 完全 Lossless 時の読込サイズ (4096 B アライン, ~12.2 MiB)
+    uint32_t t2_end;  // Tier 2 先頭プレフィックス終端バイト (~0.6-1.0 MiB)
 };
 
 // パック形式（hot-00.bin のサイズから自動判定）
+constexpr int    kTieq1x3Tier2Bytes   = 5888; // 2-Stage L=10 Trellis (3.062 bpw)
+constexpr int    kTieq1x3Tier1Bytes   = 2944; // 1-Stage L=10 Trellis (1.531 bpw)
+constexpr int    kTieq1x3Tier0Bytes   = 1984; // 1-bit   L=10 Trellis (1.031 bpw, r=2 k=2)
+constexpr int    kTieq1x3Tier0Uint4   = 124;  // 1984 B / 16 B = 124 uint4
+
 enum class MoePackFormat : uint8_t {
-    kTieqV2Svq8    = 0,  // TIEQ-v2 SM-SVQ8-H64 (2.250 bpw, 9.56 MiB/expert)
-    kTieqV3Trellis = 1,  // TIEQ-v3 Trellis-L10 (1.531 bpw, 6.47 MiB/expert)
-    kMxfp4Lossless  = 2,  // Official 4-bit MXFP4 (4.250 bpw, 18.00 MiB/expert, 100% Lossless)
-    kTieqV3TwoStage = 3,  // 2-Stage Residual TIEQ-v3 Paired (3.062 bpw, 12.94 MiB/expert, 16.46 dB / W_Cos 0.9886)
+    kTieqV2Svq8      = 0,  // TIEQ-v2 SM-SVQ8-H64 (2.250 bpw, 9.56 MiB/expert)
+    kTieqV3Trellis   = 1,  // TIEQ-v3 Trellis-L10 (1.531 bpw, 6.47 MiB/expert)
+    kMxfp4Lossless   = 2,  // Official 4-bit MXFP4 (4.250 bpw, 18.00 MiB/expert, 100% Lossless)
+    kTieqV3TwoStage  = 3,  // 2-Stage Residual TIEQ-v3 Paired (3.062 bpw, 12.94 MiB/expert, 16.46 dB / W_Cos 0.9886)
+    kTieq1x3Adaptive  = 4,  // SynapseDirect-TIEQ1 (TIEQ1 pi_e + 3-Tier DP L=10, 1.531 bpw, 6.47 MiB/expert)
+    kTieq2StageSingle = 5,  // SynapseDirect-TIEQ-2S Single-File Interleaved (3.062 bpw, 12.94 MiB/expert, io_uring ON)
 };
 
 // 2-Slot 層 Out-of-Order インタリーブ用の 1 スロット分非同期ミス状態
@@ -123,6 +137,14 @@ public:
     void set_delta_expert_mask(const std::vector<uint8_t>& mask) { delta_expert_mask_ = mask; }
     void clear_delta_expert_mask() { delta_expert_mask_.clear(); }
     bool use_delta_pass() const { return use_delta_pass_; }
+    bool is_delta_txdr() const { return delta_is_txdr_; }
+    int  delta_txdr_prefix_mode() const { return delta_txdr_prefix_mode_; }
+    void set_delta_txdr_prefix_mode(int mode) { delta_txdr_prefix_mode_ = mode; }
+    void set_perturb(int mode, int l_start, int l_end, float strength);
+    // Pass-1 (TIEQ1) のルータ選択結果を Pass-2 (TXDR-TIEQ1) 層間先読みに引き渡す (追加 RAM 0 GiB)。
+    void begin_pass1_delta_prefetch(int tok_idx);
+    void end_pass1_delta_prefetch();
+    bool has_delta_sec_tcp() const { return use_delta_sec_tcp_; }
     double   stat_delta_io_ms() const { return stat_delta_io_ms_; }
     uint64_t stat_delta_exps()  const { return stat_delta_exps_; }
     uint64_t stat_delta_hits()  const { return stat_delta_hits_; }
@@ -238,6 +260,8 @@ public:
     bool is_all_resident() const { return all_resident_; }
     bool is_mxfp4_lossless() const { return pack_format_ == MoePackFormat::kMxfp4Lossless; }
     bool is_2stage_paired() const { return pack_format_ == MoePackFormat::kTieqV3TwoStage; }
+    bool is_tieq1x3() const { return pack_format_ == MoePackFormat::kTieq1x3Adaptive; }
+    bool is_2stage_single() const { return pack_format_ == MoePackFormat::kTieq2StageSingle; }
     bool load_early_lookahead(const std::string& path, float prob_thresh = 0.72f);
     void run_early_lookahead_at_layer(int il, const float* d_x_f32, int M, cudaStream_t stream);
     void enqueue_early_lookahead_miss(int tgt_il, int eid);
@@ -337,6 +361,8 @@ private:
     void enqueue_lookahead_miss(int cur_il, int tgt_il, int eid);
     void io_worker_loop(int worker_idx);
     void io_uring_worker_loop();
+    void sec_tcp_worker_loop(int worker_idx);
+    int  enqueue_fg_expert_dual_locked(int il, int eid, int sl, int fg_slot, int ri, int n_read);
     void notify_io_workers();
 
     ModelConfig cfg_;
@@ -356,6 +382,9 @@ private:
         OverlapFn&& overlap_shexp_fn,
         SpecLaFn&& spec_la_fn);
     bool pread_delta_to_scratch(int il, int eid, int scratch_idx, int staging_idx);
+    bool pread_delta_to_scratch_on_fd(int il, int eid, int scratch_idx, int staging_idx, int tcp_fd_override);
+    void delta_sec_worker_loop(int worker_idx);
+    void enqueue_delta_la_ids(int tgt_il, const int32_t* eids, int n_ids);
     void launch_2stage_delta_buckets(int il, int M, float clamp_limit, cudaStream_t stream,
                                      const std::vector<int>& uniq_eids,
                                      const std::vector<int>& delta_slots,
@@ -363,19 +392,60 @@ private:
                                      int job_buf_half = 0);
     void enqueue_delta_la_from_host(int tgt_il, int M);
 
-    void launch_prepare_input_h2(const float* d_x_norm_f32, __half2* d_x_h2, int M, int H, cudaStream_t stream) const;
-    void launch_reduce_and_emit(const float* d_out_buf, const float* d_weights, float* d_dst_f32, int M, int top_k, int H, cudaStream_t stream) const;
+    void launch_prepare_input_h2(const float* d_x_norm_f32, __half2* d_x_h2, int M, int H, cudaStream_t stream, int il = -1) const;
+    void launch_reduce_and_emit(const float* d_out_buf, const float* d_weights, float* d_dst_f32, int M, int top_k, int H, cudaStream_t stream, int il = -1) const;
 
     size_t        slot_bytes_  = 0;                          // V2: 10.03MB | V3: 6.78MB | MXFP4: 18.87MB
     MoePackFormat pack_format_ = MoePackFormat::kTieqV2Svq8; // hot-00.bin サイズから自動判定
     bool          is_tieq_v3_  = false;
+    std::vector<uint8_t> h_exp_m_;
+    uint8_t*             m_slot_m_ = nullptr;
+    uint8_t*             d_slot_m_ = nullptr;
+    bool                 hybrid_mode_       = false;
+    int                  cur_il_            = 0;
+    uint64_t             hybrid_mxfp4_mask_ = 0ull;
+    std::vector<size_t>  layer_read_bytes_;
+    bool is_layer_mxfp4(int il) const {
+        if (hybrid_mode_ && il >= 0) return ((hybrid_mxfp4_mask_ >> il) & 1ull) != 0;
+        return pack_format_ == MoePackFormat::kMxfp4Lossless;
+    }
+    int layer_fmt_override(int il) const {
+        if (pack_format_ == MoePackFormat::kTieq2StageSingle) return 5;
+        if (!hybrid_mode_ || il < 0) return -1;
+        return is_layer_mxfp4(il) ? 2 : 4;
+    }
 
     // Stage-2 差分パック (ローカル SSD O_DIRECT + 414 MiB ゼロコピー ATS スクラッチ)
-    bool             has_delta_        = false;
-    bool             use_delta_pass_   = false;
-    uint64_t         delta_layer_mask_ = ~0ull;
+    bool             has_delta_              = false;
+    bool             use_delta_pass_         = false;
+    bool             delta_is_txdr_          = false;  // TIEQ1 + TXDR-TIEQ1 完全 Lossless 差分モード
+    int              delta_txdr_prefix_mode_ = 0;      // 0=Full Lossless, 1=Tier2のみ, 2=Tier2+1
+    int              perturb_mode_    = 0;
+    int              perturb_l_start_ = 0;
+    int              perturb_l_end_   = 39;
+    float            perturb_strength_= 0.0f;
+    size_t           delta_slot_bytes_       = 0;      // 1 スロットあたりのバイト幅 (TXDR 時 ~13 MiB)
+    std::vector<TxdrExpIdx> txdr_exp_idx_;             // [n_layers * n_experts] 240 KiB 索引表
+    uint64_t         delta_layer_mask_       = ~0ull;
     std::vector<uint8_t> delta_expert_mask_;
     std::vector<int> delta_layer_fds_;
+    bool             use_delta_tcp_ = false;
+    std::string      delta_tcp_host_;
+    int              delta_tcp_port_ = 0;
+    int              delta_tcp_fds_[8] = {-1,-1,-1,-1,-1,-1,-1,-1};
+    // Stage-2 TXDR デュアルパス補助 100GbE 経路 (SD_GPU_DELTA_SECONDARY=tcp://host:port)
+    // ローカル NVMe (3/8) と Orchestra 100GbE (5/8) を並列駆動し 1 補正を ~300ms 帯へ短縮する。
+    static constexpr int    kDeltaSecTcpWorkers    = 8;
+    static constexpr size_t kDeltaDualSecShareMod8 = 5u;
+    bool             use_delta_sec_tcp_ = false;
+    std::string      delta_sec_tcp_host_;
+    int              delta_sec_tcp_port_ = 0;
+    int              delta_sec_tcp_fds_[kDeltaSecTcpWorkers] = {-1,-1,-1,-1,-1,-1,-1,-1};
+    // Pass-1 (TIEQ1) ルータ履歴バッファ (40L x max_M x top_k = ~7.6 KiB, CPU 同期ゼロで GPU 内記録)
+    int32_t*             d_pass1_top_ids_ = nullptr;
+    int                  pass1_top_ids_m_ = 0;
+    std::vector<int32_t> pass1_delta_hints_;
+    bool                 pass1_delta_hints_valid_ = false;
     uint8_t*         d_delta_scratch_  = nullptr;
     size_t           delta_pool_bytes_ = 0;
     DeltaExpertJob*  m_delta_jobs_     = nullptr;
@@ -404,6 +474,14 @@ private:
     std::string tcp_host_;
     int         tcp_port_ = 0;
     int         tcp_worker_fds_[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+
+    // デュアルパス分散 SSD 読込 (SD_GPU_SECONDARY_PACK=tcp://host:port):
+    // ローカル Gen4 NVMe (io_uring 4.9 GiB/s) と Orchestra 100GbE 16本 TCP (6.9 GiB/s) を同時並列駆動!
+    static constexpr int kSecTcpWorkers = 16;
+    bool        use_sec_tcp_ = false;
+    std::string sec_tcp_host_;
+    int         sec_tcp_port_ = 0;
+    int         sec_tcp_fds_[kSecTcpWorkers] = {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
 
     // GPU/UMA 常駐プール（0..n_resident_slots-1 が常駐、その後ろ kTieqScratchMissSlots 個が miss 用）
     // GB10 Grace Blackwell ATS により mmap(MAP_ANONYMOUS) + MADV_HUGEPAGE を CPU/GPU ゼロコピー共有
@@ -453,6 +531,15 @@ private:
     std::condition_variable la_cv_;
     std::condition_variable la_done_cv_;
     std::deque<IoJob>       fg_queue_;
+    std::deque<IoJob> sec_fg_queue_;
+    std::deque<IoJob> sec_la_queue_;
+    std::condition_variable sec_cv_;
+    std::vector<std::thread> sec_tcp_workers_;
+    std::deque<IoJob>       delta_sec_fg_queue_;
+    std::deque<IoJob>       delta_sec_la_queue_;
+    std::condition_variable delta_sec_cv_;
+    std::vector<std::thread> delta_sec_workers_;
+    uint64_t    sec_la_rr_ = 0;
     std::deque<IoJob>       la_queue_;
     int                     fg_pending_      = 0;
     int                     fg_pending_slot_[kTieqMaxOooSlots] = {};
@@ -625,6 +712,16 @@ bool TieqSvq8MoeEngine::forward_layer_with_overlap_and_spec(
         if (!forward_decode_gpu_driven_begin(il, d_gate_inp_w, d_exp_bias, d_x_norm_f32, M, clamp_limit, stream)) {
             return false;
         }
+        // Pass-1 (非変調) のルータ Top-K を GPU 内で非同期記録 (ホスト同期ゼロ, TXDR 発火時の層間先読みに利用)
+        if (has_delta_ && !use_delta_pass_ && perturb_mode_ == 0 && d_pass1_top_ids_ != nullptr && M <= kGpuFusedMaxM) {
+            pass1_top_ids_m_ = M;
+            const size_t stride = static_cast<size_t>(kGpuFusedMaxM) * static_cast<size_t>(cfg_.n_experts_used);
+            cudaMemcpyAsync(
+                d_pass1_top_ids_ + static_cast<size_t>(il) * stride,
+                d_top_ids_,
+                static_cast<size_t>(M) * static_cast<size_t>(cfg_.n_experts_used) * sizeof(int32_t),
+                cudaMemcpyDeviceToDevice, stream);
+        }
         if (profile_detail_) {
             cudaEventRecord(ev_prof_a_, stream);
             overlap_shexp_fn();
@@ -672,7 +769,7 @@ bool TieqSvq8MoeEngine::forward_layer_2stage_delta(
     cudaEventRecord(ev_doorbell_, stream);
 
     // 2) 入力 FWHT64 + 出力ゼロ初期化 + Shared Expert を先行投入
-    launch_prepare_input_h2(d_x_norm_f32, d_x_rot_h2_, M, H, stream);
+    launch_prepare_input_h2(d_x_norm_f32, d_x_rot_h2_, M, H, stream, il);
     cudaMemsetAsync(d_out_rot_, 0, static_cast<size_t>(total_pairs) * H * sizeof(float), stream);
     overlap_shexp_fn();
 
@@ -773,9 +870,19 @@ bool TieqSvq8MoeEngine::forward_layer_2stage_delta(
         cur_job_half ^= 1;
     }
 
-    // 5B) ダブルバッファ 2-Bank (各 32 枠) で未キャッシュ SSD ミスを GPU 計算と完全オーバーラップ！
+    // 5B) ダブルバッファ 2-Bank (各 32 枠) で未キャッシュ SSD ミスを並列読込。
+    //     デュアルパス有効時は 5/8 を Orchestra 100GbE、3/8 をローカル NVMe へ分散し、
+    //     空きワーカーで同時に次層 (il+1) の Pass-1 ヒントを裏バンクへ先読みする。
     constexpr size_t kHalfBank = static_cast<size_t>(kTieqDeltaScratchSlots / 2);  // 32 slots/bank
     const size_t n_chunks = (miss_eids.size() + kHalfBank - 1u) / kHalfBank;
+    bool next_la_queued = false;
+    auto maybe_queue_next_pass1_la = [&]() {
+        if (next_la_queued) return;
+        if (pass1_delta_hints_valid_ && (il + 1 < cfg_.n_layers) && ((delta_layer_mask_ >> (il + 1)) & 1ull)) {
+            enqueue_delta_la_ids(il + 1, pass1_delta_hints_.data() + static_cast<size_t>(il + 1) * static_cast<size_t>(top_k), top_k);
+            next_la_queued = true;
+        }
+    };
     for (size_t b = 0; b < n_chunks; ++b) {
         const size_t c0 = b * kHalfBank;
         const size_t cnt = std::min(kHalfBank, miss_eids.size() - c0);
@@ -789,6 +896,8 @@ bool TieqSvq8MoeEngine::forward_layer_2stage_delta(
         std::vector<int> c_slots(cnt, -1);
         std::vector<std::pair<int,int>> newly_admitted;
         int n_read = 0;
+        int n_loc_read = 0;
+        int n_sec_read = 0;
         {
             std::lock_guard<std::mutex> lk(la_mu_);
             int scratch_next = bank_slot0;
@@ -824,13 +933,23 @@ bool TieqSvq8MoeEngine::forward_layer_2stage_delta(
                 }
                 if (target_sl < 0) target_sl = scratch_next++;
                 c_slots[u] = target_sl;
-                fg_queue_.push_back({il, eid, target_sl, false, false, -1, -1, -1, 0, 0, true});
+                const IoJob fj{il, eid, target_sl, false, false, -1, -1, -1, 0, 0, true};
+                if (use_delta_sec_tcp_ && ((u % 8u) < kDeltaDualSecShareMod8)) {
+                    delta_sec_fg_queue_.push_back(fj);
+                    ++n_sec_read;
+                } else {
+                    fg_queue_.push_back(fj);
+                    ++n_loc_read;
+                }
                 ++n_read;
             }
             fg_pending_ += n_read;
         }
+        if (n_loc_read > 0) la_cv_.notify_all();
+        if (n_sec_read > 0) delta_sec_cv_.notify_all();
+        // 現層 FG 投入直後に次層 (il+1) を別バンクへ先読み投入し、層境界の待ちバブルを消す。
+        if (b == 0) maybe_queue_next_pass1_la();
         if (n_read > 0) {
-            la_cv_.notify_all();
             std::unique_lock<std::mutex> lk(la_mu_);
             la_done_cv_.wait(lk, [this]() { return fg_pending_ == 0; });
             for (const auto& kv : newly_admitted) {
@@ -840,8 +959,12 @@ bool TieqSvq8MoeEngine::forward_layer_2stage_delta(
         launch_2stage_delta_buckets(il, M, clamp_limit, stream, c_eids, c_slots, c_pairs, cur_job_half);
         cur_job_half ^= 1;
     }
+    maybe_queue_next_pass1_la();
 
-    // 5C) 進行中だった M2 先読みエキスパートの完了待ち＋実行
+    // 5C) 進行中だった先読みエキスパートの完了待ち＋実行
+    //     同期不変条件: m_delta_jobs_ / d_delta_jobs_ は 2 面バッファのため、
+    //     5A (hit) と 5B (miss) の両面を使った直後に 5C が 0 面を再利用する場合は
+    //     GPU 側の旧 0 面読取完了を待ってから上書きする（競合防止）。
     if (!la_wait_eids.empty()) {
         std::unique_lock<std::mutex> lk(la_mu_);
         la_done_cv_.wait(lk, [&]() {
@@ -851,16 +974,23 @@ bool TieqSvq8MoeEngine::forward_layer_2stage_delta(
             return true;
         });
         lk.unlock();
+        if (!hit_eids.empty() && n_chunks > 0) {
+            cudaStreamSynchronize(stream);
+        }
         launch_2stage_delta_buckets(il, M, clamp_limit, stream, la_wait_eids, la_wait_slots, la_wait_pairs, cur_job_half);
+    }
+    // 同期不変条件: 次層以降がスクラッチ枠や la_bank (il & 1) を上書きする前に GPU 読取完了を保証する。
+    if (n_chunks > 0 || !la_wait_eids.empty() || !hit_eids.empty()) {
+        cudaStreamSynchronize(stream);
     }
 
     stat_delta_io_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tio0).count();
     stat_delta_exps_  += static_cast<uint64_t>(all_uniq_eids.size());
 
-    launch_reduce_and_emit(d_out_rot_, d_top_weights_, d_moe_out_f32, M, top_k, H, stream);
+    launch_reduce_and_emit(d_out_rot_, d_top_weights_, d_moe_out_f32, M, top_k, H, stream, il);
 
-    // 6) 次層も Stage-2 対象なら、完全 2-Stage 出力を使って M2 次層先読みを非同期投入！
-    if (M <= kGpuFusedMaxM && (il + 1 < cfg_.n_layers) && ((delta_layer_mask_ >> (il + 1)) & 1ull)) {
+    // 6) Pass-1 先読み未使用時のみ、従来の M2 次層先読みをフォールバック実行する。
+    if (!next_la_queued && M <= kGpuFusedMaxM && (il + 1 < cfg_.n_layers) && ((delta_layer_mask_ >> (il + 1)) & 1ull)) {
         if (spec_la_fn(d_moe_out_f32, il + 1)) {
             cudaMemcpyAsync(m_delta_la_ids_, d_la_top_ids_,
                             static_cast<size_t>(M * top_k) * sizeof(int32_t),

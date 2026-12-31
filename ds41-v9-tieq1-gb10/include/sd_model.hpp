@@ -30,14 +30,14 @@
 namespace sd_gpu {
 
 struct Ds41EngineOptions {
-    std::string gguf_dir          = "./models/ds41_gguf";
-    std::string tieq_pack_dir     = "./models/ds41_tieq_v2_svq8_pack";
+    std::string gguf_dir          = "/media/lynn/storage/ds41_1214_official/gguf-r843-q4k-mix";
+    std::string tieq_pack_dir     = "/home/lynn/ds41_tieq_v2_svq8_pack";
     std::string tieq_delta_dir    = "";  // 2 段残差 TIEQ-v3 差分パック (ローカル SSD HARQ 用)
     double      tieq_delta_cache_gib = 4.0;
     uint64_t    tieq_delta_layer_mask = ~0ull;
     bool        tieq_delta_always_on  = false; // Stage-2 差分用ホット RAM キャッシュ予算 [GiB] (HOTM + CLOCK-LRU)
     bool        two_stage_paired     = false; // true: Base+Delta ペア (12.94 MiB/exp) を統一プールで 47% ホット常駐＋全40層M2先読み
-    std::string hot_manifest_path = "";
+    std::string hot_manifest_path = "/home/lynn/ds41_tieq_server/v81_assets/ds41_hot_manifest.bin";
     double tieq_cache_gib         = 96.0;   // GB10 117 GiB UMA で Swap=0B を保つ既定値 [GiB]
     int max_ctx                   = 16384;  // 最大コンテキスト長 [tokens]
     int max_parallel              = 4;      // 同時並行リクエスト上限 (1..16, KV 確保数を制御)
@@ -224,6 +224,10 @@ public:
         int start_pos,
         SpecLookaheadStats& stats);
 
+    // 後半層 (例: L30-39) のみ量子化変調して元のロジットとの KL(P_Q || P_Q') を高速計測 (追加RAM 0 GiB)
+    void set_tail_capture_layer(int layer_id) { tail_capture_layer_ = layer_id; }
+    bool forward_tail_perturb_kl(int start_layer, int perturb_mode, float perturb_strength, std::vector<float>& out_kl, std::vector<int32_t>* out_top1 = nullptr);
+
     // 直近 forward のトークン idx のロジットをホストへ取得（または GPU argmax）
     int32_t argmax_logit(int tok_idx);
     bool    copy_logits_to_host(int tok_idx, std::vector<float>& out_logits);
@@ -350,6 +354,16 @@ private:
     half*  d_snap_raw_kv_      = nullptr;
     float* d_snap_comp_kv_     = nullptr;
     float* d_snap_comp_score_  = nullptr;
+
+    // 後半層変調 KL モニタ用スクラッチ (< 7.2 MiB, KV 非破壊)
+    int    tail_capture_layer_  = -1;
+    int    tail_last_m_         = 0;
+    int    tail_last_start_pos_ = 0;
+    float* d_tail_x_hc_         = nullptr;
+    float* d_tail_pre_mix_      = nullptr;
+    float* d_tail_logits_       = nullptr;
+    float*   d_tail_kl_           = nullptr;
+    int32_t* d_tail_top1_         = nullptr;
 };
 
 }  // namespace sd_gpu
