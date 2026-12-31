@@ -226,7 +226,7 @@ public:
 
     // 後半層 (例: L30-39) のみ量子化変調して元のロジットとの KL(P_Q || P_Q') を高速計測 (追加RAM 0 GiB)
     void set_tail_capture_layer(int layer_id) { tail_capture_layer_ = layer_id; }
-    bool forward_tail_perturb_kl(int start_layer, int perturb_mode, float perturb_strength, std::vector<float>& out_kl, std::vector<int32_t>* out_top1 = nullptr);
+    bool forward_tail_perturb_kl(int start_layer, int perturb_mode, float perturb_strength, std::vector<float>& out_kl, std::vector<int32_t>* out_top1 = nullptr, int sub_ff = 0);
 
     // 直近 forward のトークン idx のロジットをホストへ取得（または GPU argmax）
     int32_t argmax_logit(int tok_idx);

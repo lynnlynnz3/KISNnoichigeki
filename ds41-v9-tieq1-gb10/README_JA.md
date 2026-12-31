@@ -1,6 +1,6 @@
 # KISNnoichigeki V9 — 純 `TIEQ1` (`1.531 bpw`) ＋ `TXDR-TIEQ1` 完全ロスレス差分 ＋ `PM6_Sim` 位相変調オートマトン
 
-[🇺🇸 English](README.md) · [⬆️ リポジトリトップ](../README_JA.md) · 📦 **[ビルド済み ARM64 パッケージ (`v9.0-tieq1-pm6`, 2.3 MiB)](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/v9.0-tieq1-pm6)** · 📊 **[生ベンチマーク JSON](benchmarks/v9_tieq1_pm6_live_8prompt.json)**
+[🇺🇸 English](README.md) · [⬆️ リポジトリトップ](../README_JA.md) · 📦 **[ビルド済み ARM64 パッケージ (`v9.0-tieq1-pm6`, 3.9 MiB / 全10バイナリ)](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/v9.0-tieq1-pm6)** · 📊 **[生ベンチマーク JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)**
 
 <p align="center">
   <img src="docs/kisn_v9_tieq1_poster_ja.jpg" alt="KISNnoichigeki V9 純 TIEQ1 + TXDR-TIEQ1 + PM6_Sim 技術ポスター (日本語)" width="960" />
@@ -11,7 +11,7 @@ NVIDIA DGX Spark（GB10, `128 GB` Unified Memory）**1 台**で **`DeepSeek-V4.1
 1. **RAM 常駐本体（`SynapseDirect-TIEQ1`, `97.03 GiB`, `1.531 bpw`）**：Walsh–Hadamard `FWHT-64` 空間上の 3-Tier DP（`L=10` トレリス ＋ `pi_e` ニューロン配分）により全 `15,360 / 15,360` エキスパートを 100% RAM 常駐（通常経路 `SSD I/O = 0.0 ms`）。
 2. **ビット完全一致ロスレス差分（`TXDR-TIEQ1`, `184 GiB`, 271 GiB 比 `-32.2%`）**：純 TIEQ 差分による **重み誤差 `0 / 543.6B`** の厳密ロスレス復元（Gate-1 およびマルチトークン `ch = 1, 4, 6, 12` ビット完全一致を検証済み）。ローカル NVMe SSD 単体動作に加え、**デュアルパス（ローカル NVMe `3/8` ＋ 100GbE ゼロコピー `sendfile` `5/8`）＋ Pass-1 層間先読み** により 1 補正あたり **`922 ms → 461–494 ms`（約 1.9 倍高速化）** を達成。
 3. **確率閾値ゼロ・ユニタリ相似位相変調オートマトン（`PM6_Sim`, 追加 RAM `0 GiB`）**：
-   - `FWHT-64` 空間で **ノルム完全保存の Givens 位相回転**（$R_{-\theta} \circ \mathrm{MoE} \circ R_{+\theta}$、既定 `L30–L39`, $\theta = 0.60\text{ rad}$）を KV キャッシュ非破壊で実行。
+   - `FWHT-64` 空間で **ノルム完全保存の Givens 位相回転**（$R_{-\theta} \circ \mathrm{MoE}_{\text{sub}} \circ R_{+\theta}$、既定 `L30–L39`, $\theta = 0.45\text{ rad}$, **`--pm-sub-ff 1152`**＝重要度上位 `1/2` 縮退行列）を KV キャッシュ非破壊で実行。
    - **`p1`・マージン・KL 等の浮動小数点閾値を一切使わず**、純粋にモデル演算の離散一致／不一致（`argmax(P_Q) != argmax(P_{PM})`）のみで `TXDR-TIEQ1` ロスレス補正を呼び出します（`DSpark` 一致スキップも禁止し、共通バイグラムの死角を排除）。
 
 > ### 発案・開発の役割分担（透明性開示）
@@ -39,6 +39,20 @@ NVIDIA DGX Spark（GB10, `128 GB` Unified Memory）**1 台**で **`DeepSeek-V4.1
 | **★ `PM6_Sim_0.60`**（`mode=6`, **既定**） | **`60.0%` / `51.7%` (`15/29`, AM の 2.5 倍!) / `6/15` (3.0 倍!)** | **`58.8%` / `69.0%` (`20/29`, AM の 3.3 倍!) / `9/15` (4.5 倍!!)** | `0.843` | ✅ **1 回打ちで即撃破 (`+θ` → 真の正解 `"（"` 的中!)** |
 
 **なぜ `PM6_Sim` が `AM` を圧倒するか**：ニューロン遮断（`AM`）は既存ベクトルの大きさ方向の変化が主であり、量子化誤差 $\Delta W$ が直交方向にずれた静的バイアスを動かしにくい弱点があります。一方、ユニタリ相似位相回転 $R_{-\theta} \circ \mathrm{MoE} \circ R_{+\theta}$（`PM6_Sim`）は $\|\tilde{x}\|_2$ と残差座標系を厳密保存したまま Hadamard-64 量子化格子の直交曲率を直接叩くため、同じ適合率（`60%`）で再現率 `2.5〜3.3 倍`・過信ミス捕獲率 `3.0〜4.5 倍` を達成しました。
+
+### 1B. 縮退行列による高速エラー検出（`--pm-sub-ff`, 追加 RAM `0 GiB`）
+
+`SynapseDirect-TIEQ1` の全 `2,304` ニューロンは SwiGLU 重要度順（`perm[0..2303]`）に事前整列されているため、エラー検出プローブにフル行列は不要です。上位 `sub_ff` ニューロンの縮退行列（既定 `--pm-sub-ff 1152`＝**1/2 縮退**）だけで位相変調プローブを回すことで、適合率を維持したまま再現率を引き上げつつプローブ遅延を **`-16〜-32%`** 短縮しました（[144トークン生ログ](benchmarks/bench_sub_matrix_144tok.txt) / [実機8問JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)）：
+
+| 検出手法（`L30–39`, 追加 RAM `0 GiB`） | `ms/probe` | 1回打ち 適合率 / 再現率 / 過信捕獲 | `KL` AUROC | `p1=0.80` `藤原定家` トラップ |
+|---|---:|---:|---:|---|
+| `Full2304_PM6_60`（フル行列） | `14.23 ms` | `50.0%` / `44.0%` (`11/25`) / `2/11` | `0.872` | ✅ 撃破 |
+| **★ `Sub1152_PM6_45`（1/2 縮退行列, 新既定）** | **`11.99 ms`** | **`50.0%` / `48.0%` (`12/25`)** / `2/11` | `0.853` | ✅ **撃破（`+θ`/`-θ` 両側）** |
+| `Sub576_PM6_60`（1/4 縮退行列） | `10.88 ms` | `36.8%` / **`56.0%` (`14/25`) / `4/11`** | `0.789` | ✅ 撃破 |
+| `Sub1152_Trunc0`（1/2 縮退・位相回転ゼロ） | `11.82 ms` | `45.5%` / `20.0%` (`5/25`) / `2/11` | **`0.889`** | ✅ 撃破 |
+| `Sub576_Trunc0`（1/4 縮退・位相回転ゼロ） | `10.83 ms` | `40.7%` / `44.0%` (`11/25`) / `2/11` | `0.843` | ✅ 撃破 |
+
+実機 8 問 E2E（`T = 0.0`, `Swap = 0 B`, Dual-Path）では **`Sub1152_PM6_45`** が **8/8 全問正解** を維持したままプローブ時間を **`-19〜-32%`** 短縮（Code **`30.98 tok/s`** E2E / **`34.51 tok/s`** Decode、Arith `32278` **`25.55 tok/s`** E2E / **`27.08 tok/s`** Decode、Math **`17.09 tok/s`**、暖機 7 問平均 **`11.61 tok/s`**）。
 
 ---
 

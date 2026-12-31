@@ -1,6 +1,6 @@
 # KISNnoichigeki V9 — Pure `TIEQ1` (`1.531 bpw`) + `TXDR-TIEQ1` Bit-Exact Residual + `PM6_Sim` Phase-Modulation Automaton
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · [⬆️ Repository Root](../README.md) · 📦 **[Prebuilt ARM64 Release (`v9.0-tieq1-pm6`, 2.3 MiB)](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/v9.0-tieq1-pm6)** · 📊 **[Raw Benchmark JSON](benchmarks/v9_tieq1_pm6_live_8prompt.json)**
+[🇯🇵 日本語 (Japanese)](README_JA.md) · [⬆️ Repository Root](../README.md) · 📦 **[Prebuilt ARM64 Release (`v9.0-tieq1-pm6`, 3.9 MiB / 10 binaries)](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/v9.0-tieq1-pm6)** · 📊 **[Raw Benchmark JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)**
 
 <p align="center">
   <img src="docs/kisn_v9_tieq1_poster_en.jpg" alt="KISNnoichigeki V9 Pure TIEQ1 + TXDR-TIEQ1 + PM6_Sim Technical Poster (English)" width="960" />
@@ -11,7 +11,7 @@ Zero-dependency MIT CUDA (`sm_121a`) engine, pack builders, and zero-copy `sendf
 1. **In-RAM Base Model (`SynapseDirect-TIEQ1`, `97.03 GiB`, `1.531 bpw`)**: 100% resident (`15,360 / 15,360` experts, `SSD I/O = 0.0 ms` on the fast path) using 3-Tier DP (`L=10` trellis + `pi_e` neuron budgeting) in Walsh–Hadamard `FWHT-64` space.
 2. **Bit-Exact Lossless Residual (`TXDR-TIEQ1`, `184 GiB`, `-32.2%` vs. 271 GiB)**: On-demand pure-TIEQ lossless reconstruction (**`0 / 543.6B` weight errors** verified at Gate-1; `ch = 1, 4, 6, 12` multi-token bit-exact verified) stored on local GB10 NVMe SSD, with optional **Dual-Path (`Local NVMe 3/8 + 100GbE sendfile 5/8`) + Pass-1 Cross-Layer Prefetch** (`922 ms → 461–494 ms` per correction, **`1.9×` faster**).
 3. **Zero-Parameter Unitary Similarity Phase-Modulation Automaton (`PM6_Sim`, `0 GiB` extra RAM, `0` probability thresholds)**:
-   - Applies a **100% norm-preserving Givens phase rotation** in `FWHT-64` space ($R_{-\theta} \circ \mathrm{MoE} \circ R_{+\theta}$, default `L30–L39`, $\theta = 0.60\text{ rad}$) to the active verify batch (`1..6` tokens) without mutating KV cache.
+   - Applies a **100% norm-preserving Givens phase rotation** in `FWHT-64` space ($R_{-\theta} \circ \mathrm{MoE}_{\text{sub}} \circ R_{+\theta}$, default `L30–L39`, $\theta = 0.45\text{ rad}$, **`--pm-sub-ff 1152`** = top `1/2` importance-ranked reduced submatrix) to the active verify batch (`1..6` tokens) without mutating KV cache.
    - Decisions are made **purely from discrete model computation** (`argmax(P_Q) != argmax(P_{PM})`), requiring **zero probability thresholds (`p1`, `margin`, `KL`)**, **zero extra RAM**, and **no drafter-agreement skip** (preventing shared-prior blind spots).
 
 > ### Honest Authorship & AI Co-Design Disclosure
@@ -39,6 +39,20 @@ Measured on 6 domains (`144` tokens along exact `TXDR-TIEQ1` teacher trajectory,
 | **★ `PM6_Sim_0.60`** (`mode=6`, **Default**) | **`60.0%` / `51.7%` (`15/29`, `2.5×` AM) / `6/15` (`3.0×` AM)** | **`58.8%` / `69.0%` (`20/29`, `3.3×` AM) / `9/15` (`4.5×` AM)** | `0.843` | ✅ **Caught on `1×` (`+θ` → exact true token `"（"`!)** |
 
 **Why `PM6_Sim` beats `AM`**: Dropping weak neurons (`AM`) mostly scales along the existing quantized vector, leaving orthogonal quantization biases ($\Delta W \perp W_Q$) untouched. Unitary similarity rotation $R_{-\theta} \circ \mathrm{MoE} \circ R_{+\theta}$ (`PM6_Sim`) strictly preserves $\|\tilde{x}\|_2$ and the residual coordinate frame while probing off-axis curvature of the discrete Hadamard-64 quantization grid.
+
+### 1B. Reduced-Matrix Error Detection (`--pm-sub-ff`, 0 GiB Extra RAM)
+
+Because `SynapseDirect-TIEQ1` neurons are pre-sorted by SwiGLU importance (`perm[0..2303]`), error-detection probes do not need the full `2,304`-neuron matrix. Truncating the probe kernel to the top `sub_ff` neurons (`--pm-sub-ff 1152` = `1/2` matrix, default) cuts probe latency **`-16%` to `-32%`** while improving recall at matched precision ([raw 144-token ablation](benchmarks/bench_sub_matrix_144tok.txt), [live 8-prompt JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)):
+
+| Probe Method (`L30–39`, `0 GiB` extra RAM) | `ms/probe` | `1×` Prec / Rec / OverConf | `KL` AUROC | `p1=0.80` `藤原定家` Trap |
+|---|---:|---:|---:|---|
+| `Full2304_PM6_60` (full matrix) | `14.23 ms` | `50.0%` / `44.0%` (`11/25`) / `2/11` | `0.872` | ✅ Caught |
+| **★ `Sub1152_PM6_45` (`1/2` reduced matrix, Default)** | **`11.99 ms`** | **`50.0%` / `48.0%` (`12/25`)** / `2/11` | `0.853` | ✅ **Caught (`+θ` & `-θ`)** |
+| `Sub576_PM6_60` (`1/4` reduced matrix) | `10.88 ms` | `36.8%` / **`56.0%` (`14/25`) / `4/11`** | `0.789` | ✅ Caught |
+| `Sub1152_Trunc0` (`1/2` matrix, $\theta=0$) | `11.82 ms` | `45.5%` / `20.0%` (`5/25`) / `2/11` | **`0.889`** | ✅ Caught |
+| `Sub576_Trunc0` (`1/4` matrix, $\theta=0$) | `10.83 ms` | `40.7%` / `44.0%` (`11/25`) / `2/11` | `0.843` | ✅ Caught |
+
+On live 8-prompt E2E (`T = 0.0`, `Swap = 0 B`, Dual-Path), **`Sub1152_PM6_45`** scored **`8/8` spotless**, cutting verify-probe wall time by **`-19%` to `-32%`** (`Code: 30.98 tok/s` E2E / `34.51 tok/s` decode; `Arith 32278: 25.55 tok/s` E2E / `27.08 tok/s` decode; `Math: 17.09 tok/s`; warm 7-prompt avg `11.61 tok/s`).
 
 ---
 

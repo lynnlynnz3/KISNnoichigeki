@@ -158,10 +158,13 @@ constexpr int kTieqSvq8ActiveUint4 = 270;  // 4320 B (3 * 1440 B) / 16 B = 270 u
 // ============================================================================
 // 1. 0-Barrier Warp-Shuffle FWHT64 (順変換・逆変換共通、自己逆行列 H^-1 = H)
 // ============================================================================
-// 量子化変調設定 (mode=0:OFF, 1:LUT-dither, 2:Tier2-scale, 3:Tier0-drop,
-//                4:PM-1入力FWHT64位相回転, 5:PM-1出力FWHT64位相回転, 6:PM-1入出力共役位相相似回転)
-struct TieqPerturbCfg { int mode; float strength; };
-__constant__ TieqPerturbCfg c_tieq_perturb = {0, 0.0f};
+// 量子化変調・縮退プローブ設定
+//   mode=0:OFF, 1:LUT-dither, 2:Tier2-scale, 3:Tier0-drop,
+//   4:PM-1入力FWHT64位相回転, 5:PM-1出力FWHT64位相回転, 6:PM-1入出力共役位相相似回転,
+//   7:純粋縮退行列プローブ (sub_ff > 0 のみ適用、位相回転なし)
+//   sub_ff: 0=全2304ニューロン, >0=重要度ソート済み上位 sub_ff ニューロンの縮退行列で高速検出
+struct TieqPerturbCfg { int mode; float strength; int sub_ff; };
+__constant__ TieqPerturbCfg c_tieq_perturb = {0, 0.0f, 0};
 
 template <bool kEmitH2>
 __global__ void kernel_sd_fwht64(
@@ -2330,9 +2333,13 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_expert_fused(
     const uint8_t* base_mid = base_hi  + static_cast<size_t>(n_hi)  * static_cast<size_t>(kTieq1x3Tier2Bytes);
     const uint8_t* base_lo  = base_mid + static_cast<size_t>(n_mid) * static_cast<size_t>(kTieq1x3Tier1Bytes);
 
-    const int units_per_cta = (n_ff + ctas_per_exp - 1) / ctas_per_exp;
+    // 縮退行列プローブ (sub_ff > 0): 重要度順に並んだ先頭 eff_n_ff ニューロンのみを読み込み・演算し、
+    // エラー検出のメモリ帯域と計算量を eff_n_ff / n_ff 倍へ削減する (追加 RAM 0 GiB, 0 B スピル)。
+    const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
+                       ? c_tieq_perturb.sub_ff : n_ff;
+    const int units_per_cta = (eff_n_ff + ctas_per_exp - 1) / ctas_per_exp;
     const int u_begin = c_id * units_per_cta;
-    const int u_end   = min(n_ff, u_begin + units_per_cta);
+    const int u_end   = min(eff_n_ff, u_begin + units_per_cta);
     if (u_begin >= u_end) return;
 
     __shared__ uint32_t s_v3_lut[512];
@@ -5312,18 +5319,20 @@ void TieqSvq8MoeEngine::launch_2stage_delta_buckets(
     }
 }
 
-void TieqSvq8MoeEngine::set_perturb(int mode, int l_start, int l_end, float strength) {
-    perturb_mode_ = mode; perturb_l_start_ = l_start; perturb_l_end_ = l_end; perturb_strength_ = strength;
-    if (mode == 0) {
-        TieqPerturbCfg z{0, 0.0f};
+void TieqSvq8MoeEngine::set_perturb(int mode, int l_start, int l_end, float strength, int sub_ff) {
+    perturb_mode_ = mode; perturb_l_start_ = l_start; perturb_l_end_ = l_end;
+    perturb_strength_ = strength; perturb_sub_ff_ = sub_ff;
+    if (mode == 0 && sub_ff == 0) {
+        TieqPerturbCfg z{0, 0.0f, 0};
         cudaMemcpyToSymbol(c_tieq_perturb, &z, sizeof(z));
     }
 }
 
 void TieqSvq8MoeEngine::launch_prepare_input_h2(
     const float* d_x_norm_f32, __half2* d_x_h2, int M, int H, cudaStream_t stream, int il) const {
-    if (perturb_mode_ != 0) {
-        TieqPerturbCfg pc{(il >= perturb_l_start_ && il <= perturb_l_end_) ? perturb_mode_ : 0, perturb_strength_};
+    if (perturb_mode_ != 0 || perturb_sub_ff_ > 0) {
+        const bool in_range = (il >= perturb_l_start_ && il <= perturb_l_end_);
+        TieqPerturbCfg pc{in_range ? perturb_mode_ : 0, perturb_strength_, in_range ? perturb_sub_ff_ : 0};
         cudaMemcpyToSymbolAsync(c_tieq_perturb, &pc, sizeof(pc), 0, cudaMemcpyHostToDevice, stream);
     }
     if (is_layer_mxfp4(il) || (use_delta_pass_ && delta_is_txdr_ && ((delta_layer_mask_ >> il) & 1ull))) {

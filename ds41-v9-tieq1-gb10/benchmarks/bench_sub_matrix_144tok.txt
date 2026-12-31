@@ -1,0 +1,36 @@
+[sd_tokenizer] Loaded vocab=129280 merges=127741 special=1283 bos=0 eos=1
+[sd_tieq_moe] Auto-detected SynapseDirect-TIEQ1 (TIEQ1 pi_e + 3-Tier DP L=10, 1.531 bpw, avg_m=12.85, slot=6.47 MiB, 2.0 KiB LUT)
+[sd_tieq_moe] Preloaded 15360 / 15360 experts (97.03 GiB, 100.0% | pinned=3840(25%) dynamic=11520 | io=pread8 la=OFF(mv=1,me=6) nonblock_la=ON la_qd=2 m2_hit>=L25 mid_trim=OFF(fut=0.45ms,minM=2)) in 20.99 s (4.62 GiB/s)
+[sd_tieq_moe] TXDR-TIEQ1 index loaded (40L x 384): avg Full=12.20 MiB, Tier2=0.66 MiB, slot=12.38 MiB, prefix_mode=0
+[sd_tieq_moe] DUAL-PATH TXDR-TIEQ1 ENABLED: Local O_DIRECT (3/8) + Secondary tcp://192.168.100.11:19895 (5/8, 8 TCP workers, 100% Bit-Exact!)
+[sd_tieq_moe] TXDR-TIEQ1 Bit-Exact Lossless Residual READY: /home/lynn/ds41_txdr_tieq1_pack (local O_DIRECT+100GbE Dual-Path, scratch=0+96 slots = 1188.0 MiB, prefix_mode=0)
+[sd_model] READY: Dense=5.70 GiB | KV=23.3 MiB | SynapseDirect-TIEQ1=15360/15360 experts | Engram=table
+
+=== TEST 1: EXACT TEIKA TRAP (TIEQ1="定" vs TRUE="（") ===
+  Full2304_PM6_60  (15.5ms) | +th: FLIP! ("（") | -th: FLIP! ("氏") | CATCH!!
+  Sub1152_PM6_60   (12.9ms) | +th: FLIP! ("北") | -th: FLIP! ("氏") | CATCH!!
+  Sub1152_PM6_45   (12.3ms) | +th: FLIP! ("北") | -th: FLIP! ("忠") | CATCH!!
+  Sub576_PM6_60    (11.7ms) | +th: FLIP! ("北") | -th: FLIP! ("氏") | CATCH!!
+  Sub576_PM6_45    (11.2ms) | +th: FLIP! ("北") | -th: FLIP! ("北") | CATCH!!
+  Sub576_PM6_30    (11.2ms) | +th: FLIP! ("北") | -th: FLIP! ("北") | CATCH!!
+  Sub384_PM6_45    (10.9ms) | +th: FLIP! ("北") | -th: FLIP! ("北") | CATCH!!
+  Sub288_PM6_45    (10.8ms) | +th: FLIP! ("北") | -th: FLIP! ("氏") | CATCH!!
+  Sub288_PM6_30    (10.8ms) | +th: FLIP! ("北") | -th: FLIP! ("北") | CATCH!!
+  Sub1152_Trunc0   (12.2ms) | +th: FLIP! ("北") | -th: -     ("-") | CATCH!!
+  Sub576_Trunc0    (11.3ms) | +th: FLIP! ("北") | -th: -     ("-") | CATCH!!
+  Sub288_Trunc0    (10.8ms) | +th: FLIP! ("北") | -th: -     ("-") | CATCH!!
+
+=== TEST 2: REDUCED-MATRIX PROBE ABLATION (144 tok, TrueErr=25, OverConf=11) ===
+  Method           | ms/prb | AUC(1x) | 1x Flip TP/Flag (Prec%, Rec%, OC)  | +- Flip TP/Flag (Prec%, Rec%, OC)
+  Full2304_PM6_60  | 14.23  |  0.872  | 11/22 ( 50.0%,  44.0%,  2/11) | 14/33 ( 42.4%,  56.0%,  5/11)
+  Sub1152_PM6_60   | 12.20  |  0.819  | 12/30 ( 40.0%,  48.0%,  3/11) | 13/40 ( 32.5%,  52.0%,  3/11)
+  Sub1152_PM6_45   | 11.99  |  0.853  | 12/24 ( 50.0%,  48.0%,  2/11) | 12/34 ( 35.3%,  48.0%,  2/11)
+  Sub576_PM6_60    | 10.88  |  0.789  | 14/38 ( 36.8%,  56.0%,  4/11) | 14/44 ( 31.8%,  56.0%,  4/11)
+  Sub576_PM6_45    | 10.79  |  0.800  | 13/33 ( 39.4%,  52.0%,  2/11) | 13/40 ( 32.5%,  52.0%,  2/11)
+  Sub576_PM6_30    | 10.79  |  0.823  | 12/30 ( 40.0%,  48.0%,  1/11) | 14/36 ( 38.9%,  56.0%,  3/11)
+  Sub384_PM6_45    | 10.53  |  0.801  | 13/33 ( 39.4%,  52.0%,  2/11) | 14/42 ( 33.3%,  56.0%,  3/11)
+  Sub288_PM6_45    | 10.36  |  0.779  | 12/35 ( 34.3%,  48.0%,  1/11) | 15/46 ( 32.6%,  60.0%,  3/11)
+  Sub288_PM6_30    | 10.37  |  0.801  | 12/31 ( 38.7%,  48.0%,  2/11) | 15/42 ( 35.7%,  60.0%,  4/11)
+  Sub1152_Trunc0   | 11.82  |  0.889  |  5/11 ( 45.5%,  20.0%,  2/11) |  5/11 ( 45.5%,  20.0%,  2/11)
+  Sub576_Trunc0    | 10.83  |  0.843  | 11/27 ( 40.7%,  44.0%,  2/11) | 11/27 ( 40.7%,  44.0%,  2/11)
+  Sub288_Trunc0    | 10.31  |  0.820  | 11/31 ( 35.5%,  44.0%,  2/11) | 11/31 ( 35.5%,  44.0%,  2/11)

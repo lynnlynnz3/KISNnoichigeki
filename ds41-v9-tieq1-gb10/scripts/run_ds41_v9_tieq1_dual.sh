@@ -13,7 +13,8 @@ TXDR_SECONDARY="${TXDR_SECONDARY:-tcp://192.168.100.11:19895}"
 DSPARK_GGUF="${DSPARK_GGUF:-/path/to/dspark-1214-exps-q2k.gguf}"
 PORT="${PORT:-18445}"
 CACHE_GB="${CACHE_GB:-98.0}"
-PM_ANGLE="${PM_ANGLE:-0.60}"
+PM_ANGLE="${PM_ANGLE:-0.45}"
+PM_SUB_FF="${PM_SUB_FF:-1152}"
 KL_LAYER="${KL_LAYER:-30}"
 
 exec env SD_GPU_IO_URING=0 SD_TXDR_PREFIX=0 SD_GPU_DELTA_SECONDARY="${TXDR_SECONDARY}" \
@@ -28,4 +29,5 @@ exec env SD_GPU_IO_URING=0 SD_TXDR_PREFIX=0 SD_GPU_DELTA_SECONDARY="${TXDR_SECON
   --kl-layer "${KL_LAYER}" \
   --pm-mode 6 \
   --pm-angle "${PM_ANGLE}" \
+  --pm-sub-ff "${PM_SUB_FF}" \
   "$@"

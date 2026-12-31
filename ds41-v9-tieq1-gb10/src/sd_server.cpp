@@ -309,8 +309,9 @@ int main(int argc, char** argv) {
     int   kl_start_layer    = 30;     // 量子化変調の開始層 (既定 L30-39 = 後半10層のみ, 追加RAM 0 GiB)
     bool  corr_automaton    = false;  // パラメータゼロ補正オートマトン (PM6_Sim 位相変調 -> TXDR-TIEQ1)
     int   corr_pm_mode      = 6;      // 既定: mode=6 (FWHT-64 入出力共役位相相似回転 R_{-theta} o MoE o R_{+theta})
-    float corr_pm_angle_rad = 0.60f;  // 既定位相回転角 [rad] (ノルム完全保存, 定家トラップ単発捕獲帯)
-    bool  corr_pm_conjugate = false;  // true で +/-theta 共役位相ペア 2 回照合 (再現率 69% / 過信捕獲 60%)
+    float corr_pm_angle_rad = 0.45f;  // 既定位相回転角 [rad] (Sub1152 縮退行列と併用で適合率 50%・再現率 48%・定家単発捕獲)
+    bool  corr_pm_conjugate = false;  // true で +/-theta 共役位相ペア 2 回照合
+    int   corr_pm_sub_ff    = 1152;   // 縮退行列プローブ有効ニューロン数 (既定: 1152=1/2縮退, 0=全2304, 576=1/4縮退)
     bool use_dspark = true;
     int max_parallel = 2;
     std::string automaton_matrix_path;
@@ -358,6 +359,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--pm-mode") == 0 && i + 1 < argc) corr_pm_mode = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--pm-angle") == 0 && i + 1 < argc) corr_pm_angle_rad = static_cast<float>(std::atof(argv[++i]));
         else if (std::strcmp(argv[i], "--pm-conj") == 0) corr_pm_conjugate = true;
+        else if (std::strcmp(argv[i], "--pm-sub-ff") == 0 && i + 1 < argc) corr_pm_sub_ff = std::max(0, std::min(2304, std::atoi(argv[++i])));
         else if (std::strcmp(argv[i], "--2stage-paired") == 0) opts.two_stage_paired = true;
         else if (std::strcmp(argv[i], "--delta-layers") == 0 && i + 1 < argc) {
             std::string spec(argv[++i]);
@@ -393,6 +395,8 @@ int main(int argc, char** argv) {
             opts.max_parallel = max_parallel;
         }
     }
+
+    if (corr_automaton) opts.tieq_delta_always_on = false;
 
     sd_gpu::Ds41BpeTokenizer tokenizer;
     if (!tokenizer.load_from_gguf(opts.gguf_dir)) {
@@ -471,8 +475,9 @@ int main(int argc, char** argv) {
     }
     if (corr_automaton && model.moe().has_delta()) {
         model.set_tail_capture_layer(kl_start_layer);
-        std::printf("[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v3 ENABLED: L%02d-39 mode=%d angle=%.2frad conj=%s -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)\n",
-                    kl_start_layer, corr_pm_mode, corr_pm_angle_rad, corr_pm_conjugate ? "ON(+-)" : "OFF(1x)");
+        std::printf("[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v4 ENABLED: L%02d-39 mode=%d angle=%.2frad conj=%s sub_ff=%d -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)\n",
+                    kl_start_layer, corr_pm_mode, corr_pm_angle_rad, corr_pm_conjugate ? "ON(+-)" : "OFF(1x)",
+                    corr_pm_sub_ff > 0 ? corr_pm_sub_ff : 2304);
     }
     if (kl_perturb_thresh > 0.0f && model.moe().has_delta()) {
         model.set_tail_capture_layer(kl_start_layer);
@@ -1501,10 +1506,10 @@ int main(int argc, char** argv) {
                 //   - corr_pm_conjugate=true の場合は -theta の共役位相も照合し、偽アトラクタの非対称性を検波する。
                 const auto tp0 = std::chrono::steady_clock::now();
                 model.forward_tail_perturb_kl(
-                    kl_start_layer, corr_pm_mode, corr_pm_angle_rad, dummy_kl, &p1_toks);
+                    kl_start_layer, corr_pm_mode, corr_pm_angle_rad, dummy_kl, &p1_toks, corr_pm_sub_ff);
                 if (corr_pm_conjugate && corr_pm_mode >= 4) {
                     model.forward_tail_perturb_kl(
-                        kl_start_layer, corr_pm_mode, -corr_pm_angle_rad, dummy_kl, &p2_toks);
+                        kl_start_layer, corr_pm_mode, -corr_pm_angle_rad, dummy_kl, &p2_toks, corr_pm_sub_ff);
                 }
                 sl.total_kl_ms += std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - tp0).count();

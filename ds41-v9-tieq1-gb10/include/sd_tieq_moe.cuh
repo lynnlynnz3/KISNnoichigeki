@@ -140,7 +140,7 @@ public:
     bool is_delta_txdr() const { return delta_is_txdr_; }
     int  delta_txdr_prefix_mode() const { return delta_txdr_prefix_mode_; }
     void set_delta_txdr_prefix_mode(int mode) { delta_txdr_prefix_mode_ = mode; }
-    void set_perturb(int mode, int l_start, int l_end, float strength);
+    void set_perturb(int mode, int l_start, int l_end, float strength, int sub_ff = 0);
     // Pass-1 (TIEQ1) のルータ選択結果を Pass-2 (TXDR-TIEQ1) 層間先読みに引き渡す (追加 RAM 0 GiB)。
     void begin_pass1_delta_prefetch(int tok_idx);
     void end_pass1_delta_prefetch();
@@ -424,6 +424,7 @@ private:
     int              perturb_l_start_ = 0;
     int              perturb_l_end_   = 39;
     float            perturb_strength_= 0.0f;
+    int              perturb_sub_ff_  = 0; // 縮退行列プローブの有効ニューロン数 (0=全2304, >0=重要度上位sub_ffのみ)
     size_t           delta_slot_bytes_       = 0;      // 1 スロットあたりのバイト幅 (TXDR 時 ~13 MiB)
     std::vector<TxdrExpIdx> txdr_exp_idx_;             // [n_layers * n_experts] 240 KiB 索引表
     uint64_t         delta_layer_mask_       = ~0ull;

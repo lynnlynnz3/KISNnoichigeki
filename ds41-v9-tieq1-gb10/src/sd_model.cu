@@ -1740,7 +1740,7 @@ bool Ds41GpuModel::forward_tokens_interleaved_nslot(
 
 
 bool Ds41GpuModel::forward_tail_perturb_kl(
-    int start_layer, int perturb_mode, float perturb_strength, std::vector<float>& out_kl, std::vector<int32_t>* out_top1) {
+    int start_layer, int perturb_mode, float perturb_strength, std::vector<float>& out_kl, std::vector<int32_t>* out_top1, int sub_ff) {
     out_kl.clear();
     const ModelConfig& cfg = store_.config();
     const int L = cfg.n_layers;
@@ -1762,7 +1762,7 @@ bool Ds41GpuModel::forward_tail_perturb_kl(
     cudaMemcpyAsync(d_pre_mix_, d_tail_pre_mix_, static_cast<size_t>(M) * kHcStreamCount * sizeof(float), cudaMemcpyDeviceToDevice, stream_);
 
     moe_.set_mid_trim_context(nullptr, 0);
-    moe_.set_perturb(perturb_mode, start_layer, L - 1, perturb_strength);
+    moe_.set_perturb(perturb_mode, start_layer, L - 1, perturb_strength, sub_ff);
 
     for (int il = start_layer; il < L; ++il) {
         const Ds41LayerWeights& lw = layers_[static_cast<size_t>(il)];
@@ -1880,7 +1880,7 @@ bool Ds41GpuModel::forward_tail_perturb_kl(
         cudaMemcpyAsync(out_top1->data(), d_tail_top1_, static_cast<size_t>(M) * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_);
     }
     cudaStreamSynchronize(stream_);
-    moe_.set_perturb(0, 0, L - 1, 0.0f);
+    moe_.set_perturb(0, 0, L - 1, 0.0f, 0);
     return true;
 }
 

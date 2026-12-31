@@ -1,0 +1,53 @@
+{
+  "avg_tps": 8.68,
+  "prompts": {
+    "ja_reason": {
+      "tokens": 128,
+      "sec": 33.353,
+      "tps": 3.84,
+      "text": "空が青く見えるのは、太陽光が大気中の分子で散乱されるためです。波長の短い青い光は散乱されやすく、波長の長い赤い光は散乱されにくいので、青い光が空全体に散乱して青く見えます（レイリー散乱）。\n\n夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が大気を長く通過するためです。途中で青い光が散乱されて失われ、残った赤い光が届くので赤く見"
+    },
+    "ja_history": {
+      "tokens": 128,
+      "sec": 17.428,
+      "tps": 7.34,
+      "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n2. **社会・身分制度の近代化**：四民平等や職業選択の自由、教育・徴兵制度の整備により、身分制社会から近代的な市民社会へ移行した。\n3. **産業・軍事・政治の近代化と対外自立**：殖産興業・富国強兵による"
+    },
+    "ja_jokyu": {
+      "tokens": 39,
+      "sec": 4.297,
+      "tps": 9.08,
+      "text": "承久の乱（1221年）における朝廷側の中心人物は**後鳥羽上皇**、幕府側の中心人物は**北条義時**です。"
+    },
+    "ja_med": {
+      "tokens": 84,
+      "sec": 13.176,
+      "tps": 6.38,
+      "text": "大腿骨頸部骨折の主な症状は、股関節部の痛み、患肢の短縮・外旋変形、起立や歩行困難です。治療法は、転位の程度や患者背景に応じて、保存療法（安静・牽引など）または手術療法（骨接合術、人工股関節置換術など）が選択されます。"
+    },
+    "math_proof": {
+      "tokens": 128,
+      "sec": 7.491,
+      "tps": 17.09,
+      "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then \\(\\sqrt{2}=p/q\\) for integers \\(p,q\\) with \\(q\\neq 0\\), and we may take \\(p,q\\) coprime.\n\nSquaring gives \\(2q^2=p^2\\). Hence \\(2\\mid p^2\\), so \\(2\\mid p\\); write \\(p=2k\\). Then \\(p^2=4k^2\\), so \\(2q^2=4k^2\\), hence \\(q^2=2k^2\\). Thus \\(2\\mid q^2\\), so \\(2\\mid q\\).\n\n"
+    },
+    "code_py": {
+      "tokens": 103,
+      "sec": 3.324,
+      "tps": 30.98,
+      "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+    },
+    "arith_4385": {
+      "tokens": 28,
+      "sec": 4.216,
+      "tps": 6.64,
+      "text": "47 * 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**."
+    },
+    "arith_32278": {
+      "tokens": 128,
+      "sec": 5.01,
+      "tps": 25.55,
+      "text": "Alright, let's compute step-by-step.\n\nFirst, multiply 137 by 249.\n\nWe can break it down:\n137 × 249 = 137 × (250 - 1)  \n= 137 × 250 - 137 × 1  \n137 × 250 = 137 × 25 × 10  \n137 × 25 = 137 × (20 + 5) = 137 × 20 + 137 × 5  \n137 × 20 = 2740  \n137 × 5 = 685  \nSo 137 × 25 = 2740 + 685 = 3425  \n"
+    }
+  }
+}
