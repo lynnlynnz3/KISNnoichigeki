@@ -4,20 +4,26 @@
 
 ## ★ **V9 (Pure `TIEQ1` `1.531 bpw` 100% RAM + `TXDR-TIEQ1` Bit-Exact Residual + Zero-Param `PM6_Sim` Phase-Modulation Automaton)** — 2027-01-01
 
+<p align="center">
+  <img src="ds41-v9-tieq1-gb10/docs/kisn_v9_tieq1_poster_en.jpg" alt="KISNnoichigeki V9 Pure TIEQ1 + TXDR-TIEQ1 + PM6_Sim Technical Poster (English)" width="960" />
+</p>
+
 > **What's New in V9 (`ds41-v9-tieq1-gb10/`)** *(supersedes and retires the deprecated `TIEQ-v2/v3` V9/V9.1 detour)*:
 > One zero-dependency MIT CUDA (`sm_121a`) engine running **`DeepSeek-V4.1-Flash-1214` (552B MoE)** with **100% Pure `TIEQ1`** (no runtime MXFP4, `Swap = 0 B`, `0 B` register spill):
-> 1. **`SynapseDirect-TIEQ1` (`97.03 GiB`, `1.531 bpw`)**: All `15,360 / 15,360` experts 100% RAM-resident (`SSD I/O = 0.0 ms` on the fast path).
+> 1. **`SynapseDirect-TIEQ1` (`97.03 GiB`, `1.531 bpw`)**: All `15,360 / 15,360` experts 100% RAM-resident (`SSD I/O = 0.0 ms` on the fast path; `28.00 tok/s` raw base).
 > 2. **`TXDR-TIEQ1` Bit-Exact Lossless Residual (`184 GiB`, `-32.2%` vs. 271 GiB, `0 / 543.6B` weight errors)**: On-demand lossless reconstruction on local GB10 NVMe SSD, with optional **Dual-Path (`Local NVMe 3/8 + 100GbE sendfile 5/8`) + Pass-1 Cross-Layer Prefetch** (`922 ms → 461–494 ms`, **`1.9×` faster**).
 > 3. **Zero-Param Unitary Similarity Phase-Modulation Automaton (`PM6_Sim`: $R_{-\theta} \circ \mathrm{MoE} \circ R_{+\theta}$ in `FWHT-64` space, `0 GiB` extra RAM, `0` probability thresholds)**:
 >    - Norm-preserving Givens phase rotation on `L30–L39` detects quantization errors purely from discrete `argmax` flips — **crushing amplitude modulation (`AM` Tier-0 drop) by `2.5×–3.3×` recall (`51.7%` 1× / `69.0%` ±θ vs. `20.7%` AM at matched `60%` precision) and `3×–4.5×` overconfident-error capture (`6/15` 1× / `9/15` ±θ vs. `2/15` AM)**, directly catching the `p1 = 0.80` historical-name trap (`藤原定家`) that `AM` missed.
->    - Full details, negative results (`W_down` parity $H$ `AUROC = 0.539` rejected), and transparent Human + AI co-design attribution: [`ds41-v9-tieq1-gb10/README.md`](ds41-v9-tieq1-gb10/README.md).
+>    - **1-Command Prebuilt ARM64 (`sm_121a`) Install (`2.3 MiB`, no weights)**: [`v9.0-tieq1-pm6` Release](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/v9.0-tieq1-pm6) · `./ds41-v9-tieq1-gb10/scripts/install_v9_tieq1_dgx_spark.sh`
+>    - Full details, negative results (`W_down` parity $H$ `AUROC = 0.539` rejected), and transparent Human + AI co-design attribution: [`ds41-v9-tieq1-gb10/README.md`](ds41-v9-tieq1-gb10/README.md) · Raw JSON: [`v9_tieq1_pm6_live_8prompt.json`](ds41-v9-tieq1-gb10/benchmarks/v9_tieq1_pm6_live_8prompt.json).
 
-| V9 Pure `TIEQ1` `DS41-552B` (`1× DGX Spark GB10`, `Swap = 0 B`, `0` prob thresholds) | `TXDR` Latency | 6-Domain Avg E2E | `code_py` / `math_proof` | 8-Prompt Audit (`承久の乱`, `4385`, `32278`) |
+| V9 Clean-Binary `DS41-552B` (`1× DGX Spark GB10`, `T=0.0`, `Swap = 0 B`, `0` prob thresholds) | 6-Domain Avg E2E | `code_py` / `math` | `ja_jokyu` | 8-Prompt Audit (`承久の乱`, `4385`, `32278`) |
 |---|---:|---:|---:|---|
-| **★ V9 `PM6_Sim 0.60 rad (1×)` Dual-Path** *(Default `--corr-automaton`)* | **`~482 ms`** | **`11.70 tok/s`** | **`29.09`** (Dec `32.19`) / **`18.97`** | **`8 / 8` SPOTLESS** (`後鳥羽上皇・北条義時`, `0` hallucinations) |
-| **V9 `PM6_Sim ±0.45 rad (±θ Conj)` Dual-Path** (`--pm-angle 0.45 --pm-conj`) | **`~500 ms`** | **`8.78 tok/s`** | **`25.02`** (Dec `27.22`) / **`14.68`** | **`8 / 8` SPOTLESS** (`後鳥羽上皇・藤原光親・大江親広・北条義時・泰時`) |
-| **V9 Standalone Local SSD** *(0 W peer, `AM` baseline measured)* | `~735 ms` | `12.12 tok/s` | `33.87` / `24.49` | `7 / 8` *(AM phrasing slip; use `PM6_Sim` default)* |
-| **V9 Soft-Accept Full Crossword (`B=12`, `--crossword-full`)** | — | `1.48 tok/s` | — | **`8 / 8` Distribution-Preserving** (`6.4–10.1 / 12` tok/board) |
+| `Base TIEQ1` (No Correction, 100% RAM Baseline) | `28.00 tok/s` | `37.43` / `35.70` | `24.93` | ❌ `藤原定家` hallucination *(shows why correction is needed)* |
+| **★ V9 `PM6_Sim 0.60 rad (1×)` Standalone Local SSD** *(0 W peer)* | **`9.62 tok/s`** | **`26.83`** / **`15.90`** | `7.40` | **`8 / 8` SPOTLESS** (`後鳥羽上皇・北条義時`, `0` hallucinations) |
+| **★ V9 `PM6_Sim 0.60 rad (1×)` Dual-Path** *(Default `--corr-automaton`)* | **`11.44 tok/s`** | **`27.77`** / **`17.04`** | **`11.03`** | **`8 / 8` SPOTLESS** (`後鳥羽上皇・北条義時`, `0` hallucinations) |
+| **V9 `PM6_Sim ±0.45 rad (±θ Conj)` Dual-Path** (`--pm-angle 0.45 --pm-conj`) | **`8.43 tok/s`** | **`24.61`** / **`13.08`** | `6.26` | **`8 / 8` SPOTLESS** (`後鳥羽上皇・藤原光親・大江親広・北条義時・泰時`) |
+| **V9 Soft-Accept Full Crossword (`B=12`, `--crossword-full`)** | `1.48 tok/s` | — | — | **`8 / 8` Distribution-Preserving** (`6.4–10.1 / 12` tok/board) |
 
 ---
 

@@ -1,6 +1,10 @@
 # KISNnoichigeki V9 — Pure `TIEQ1` (`1.531 bpw`) + `TXDR-TIEQ1` Bit-Exact Residual + `PM6_Sim` Phase-Modulation Automaton
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · [⬆️ Repository Root](../README.md)
+[🇯🇵 日本語 (Japanese)](README_JA.md) · [⬆️ Repository Root](../README.md) · 📦 **[Prebuilt ARM64 Release (`v9.0-tieq1-pm6`, 2.3 MiB)](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/v9.0-tieq1-pm6)** · 📊 **[Raw Benchmark JSON](benchmarks/v9_tieq1_pm6_live_8prompt.json)**
+
+<p align="center">
+  <img src="docs/kisn_v9_tieq1_poster_en.jpg" alt="KISNnoichigeki V9 Pure TIEQ1 + TXDR-TIEQ1 + PM6_Sim Technical Poster (English)" width="960" />
+</p>
 
 Zero-dependency MIT CUDA (`sm_121a`) engine, pack builders, and zero-copy `sendfile()` streamer for running **`DeepSeek-V4.1-Flash-1214` (552B MoE, 40 layers × 384 experts)** with a **100% Pure `TIEQ1` stack** (no runtime MXFP4) on **1× NVIDIA DGX Spark (`128 GB` UMA, `Swap = 0 B`, `0 B` register spill)**:
 
@@ -38,17 +42,17 @@ Measured on 6 domains (`144` tokens along exact `TXDR-TIEQ1` teacher trajectory,
 
 ---
 
-## 2. Verified Live 8-Prompt Benchmark on 1× DGX Spark (`T = 0.0`, `Swap = 0 B`, `0 B` Spill)
+## 2. Fresh Clean-Binary 8-Prompt Live Benchmark on 1× DGX Spark (`T = 0.0`, `Swap = 0 B`, `0 B` Spill)
 
-Prompts: 6 domains (`ja_reason`, `ja_history`, `ja_jokyu` [承久の乱], `ja_med`, `math_proof` [$\sqrt{2}$], `code_py` [LIS]) + 2 multi-step arithmetic traps (`47×89+202 = 4385`, `137×249-1835 = 32278`):
+All 4 arms were freshly measured using the **identical clean-built MIT release binary (`build/sd_server`)** across 6 domains (`ja_reason`, `ja_history`, `ja_jokyu` [承久の乱], `ja_med`, `math_proof` [$\sqrt{2}$], `code_py` [LIS]) + 2 multi-step arithmetic traps (`47×89+202 = 4385`, `137×249-1835 = 32278`). Full unedited responses & logs: [`benchmarks/v9_tieq1_pm6_live_8prompt.json`](benchmarks/v9_tieq1_pm6_live_8prompt.json).
 
-| Mode (`Pure TIEQ1 1.531 bpw` + `TXDR-TIEQ1` Bit-Exact Residual) | `TXDR` Latency | 6-Domain Avg E2E | `code_py` | `math_proof` | `ja_jokyu` (承久の乱) | `arith` | Full 8-Prompt Audit |
-|---|---:|---:|---:|---:|---|---|---|
-| **★ `PM6_Sim 0.60 rad (1×)` Dual-Path** *(Default `--corr-automaton`)* | **`~482 ms`** | **`11.70 tok/s`** | **`29.09`** *(Dec `32.19`)* | **`18.97`** *(Dec `19.40`)* | **`9.88 tok/s`** · 後鳥羽上皇・北条義時 *(clean, 0 hallucinations)* | `4385` ✅ / `34250-137` ✅ | **`8 / 8` SPOTLESS** |
-| **`PM6_Sim ±0.45 rad (±θ Conj)` Dual-Path** (`--pm-angle 0.45 --pm-conj`) | **`~500 ms`** | **`8.78 tok/s`** | **`25.02`** *(Dec `27.22`)* | **`14.68`** *(Dec `14.92`)* | `6.50 tok/s` · 後鳥羽上皇・**藤原光親・大江親広**・北条義時・北条泰時 | `4385` ✅ / `34113-1835` ✅ | **`8 / 8` SPOTLESS** |
-| `AM Tier-0 Drop` Standalone Local SSD *(0 W peer)* | `~735 ms` | `12.12 tok/s` | `33.87` | `24.49` | `9.34 tok/s` · 葉室光親 (slip: 藤原信頼 at tail ❌) | `4385` ✅ / `2740+685` ✅ | `7 / 8` *(AM phrasing slip)* |
-| `AM Tier-0 Drop` Dual-Path | `~482 ms` | `14.05 tok/s` | `29.72` | `26.73` | `10.42 tok/s` · 藤原定家 slip ❌ | `4385` ✅ / `2740+685` ✅ | `7 / 8` *(AM phrasing slip)* |
-| Soft-Accept Full Crossword (`B=12`, `--crossword-full`) | — | `1.48 tok/s` | — | — | `mean = 6.43–10.11 / 12` tok/board | `4385` ✅ / `32278` ✅ | **`8 / 8` Distribution-Preserving** |
+| Mode (`Pure TIEQ1 1.531 bpw` + `TXDR-TIEQ1` Bit-Exact Residual) | 6-Domain Avg E2E | `code_py` | `math_proof` | `ja_jokyu` (承久の乱) | `arith_4385` / `arith_32278` | Full 8-Prompt Audit |
+|---|---:|---:|---:|---|---|---|
+| `Base TIEQ1` (No Correction, 100% RAM Baseline) | `28.00 tok/s` | `37.43` | `35.70` | `24.93` · ❌ `藤原定家` hallucination | `4385` ✅ / `40.19` ✅ | `7 / 8` *(proves correction needed)* |
+| **★ `V9 PM6_Sim 0.60 rad (1×)` Standalone Local SSD** *(0 W peer)* | **`9.62 tok/s`** | **`26.83`** | **`15.90`** | **`7.40`** · 後鳥羽上皇・北条義時 *(0 hallucinations)* | `4385` ✅ / `17.79` ✅ | **`8 / 8` SPOTLESS** |
+| **★ `V9 PM6_Sim 0.60 rad (1×)` Dual-Path** *(Default `--corr-automaton`)* | **`11.44 tok/s`** | **`27.77`** | **`17.04`** | **`11.03`** · 後鳥羽上皇・北条義時 *(0 hallucinations)* | `4385` ✅ / `18.54` ✅ | **`8 / 8` SPOTLESS** |
+| **`V9 PM6_Sim ±0.45 rad (±θ Conj)` Dual-Path** (`--pm-angle 0.45 --pm-conj`) | **`8.43 tok/s`** | **`24.61`** | **`13.08`** | `6.26` · 後鳥羽上皇・**藤原光親・大江親広**・北条義時・泰時 | `4385` ✅ / `12.61` ✅ | **`8 / 8` SPOTLESS** |
+| Soft-Accept Full Crossword (`B=12`, `--crossword-full`) | `1.48 tok/s` | — | — | `mean = 6.43–10.11 / 12` tok/board | `4385` ✅ / `32278` ✅ | **`8 / 8` Distribution-Preserving** |
 
 *Pure `TXDR-TIEQ1` (`--delta-layers 0-39`) bit-exactness across all 3 I/O paths (`tcp_only`, `local_only`, `dual_path`): 100% character-for-character identical (`承久の乱（1221年）における中心人物は以下の通りです`).*
 
@@ -62,9 +66,13 @@ Prompts: 6 domains (`ja_reason`, `ja_history`, `ja_jokyu` [承久の乱], `ja_me
 
 ---
 
-## 4. Build & Run (1× DGX Spark GB10 / CUDA 13)
+## 4. 1-Command Prebuilt Install or Build from Source (1× DGX Spark GB10 / CUDA 13)
 
 ```bash
+# Option A: 1-Command Prebuilt ARM64 sm_121a Install (2.3 MiB, SHA256 verified, no weights)
+./scripts/install_v9_tieq1_dgx_spark.sh
+
+# Option B: Build all 8 binaries cleanly from source (0 B spill)
 cd ds41-v9-tieq1-gb10
 make -j8 server tools gate1
 

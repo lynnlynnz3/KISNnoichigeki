@@ -1,0 +1,298 @@
+{
+  "timestamp": "2026-12-31T17:06:48+0000",
+  "binary": "/tmp/build_v9_tieq1_pkg/build/sd_server",
+  "arms": {
+    "v9_tieq1_base": {
+      "prompts": {
+        "ja_reason": {
+          "tokens": 97,
+          "e2e_sec": 3.666,
+          "e2e_tps": 26.46,
+          "text": "空が青く見えるのは、太陽光のうち波長の短い青い光が大気中の分子によって散乱されやすいためです（レイリー散乱）。夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が大気中を長く通過し、散乱されやすい青い光が途中で失われ、波長の長い赤い光が残って届くためです。"
+        },
+        "ja_history": {
+          "tokens": 151,
+          "e2e_sec": 5.761,
+          "e2e_tps": 26.21,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n\n2. **社会・経済の近代化**：身分制度の撤廃、殖産興業政策、近代的税制・金融・交通網の整備により、資本主義経済への移行を促進した。\n\n3. **軍事・外交の近代化と国際的地位の向上**：近代的軍隊の編成と西洋外交・法制の導入により、不平等条約の改正や国際社会への参入を可能にした。"
+        },
+        "ja_jokyu": {
+          "tokens": 192,
+          "e2e_sec": 7.702,
+          "e2e_tps": 24.93,
+          "text": "承久の乱（1221年）における朝廷側と幕府側の中心人物は以下の通りです。\n\n**朝廷側（京都・後鳥羽上皇側）**\n- **後鳥羽上皇**：乱の直接的な発起人・中心人物。上皇自らが朝廷軍の総指揮を執り、幕府の打倒を目指しました。\n- 補佐的な中心人物としては、上皇の近臣である**藤原定家**などが関与しましたが、主要な政治・軍事指導者は後鳥羽上皇本人です。\n\n**幕府側（鎌倉幕府）**\n- **北条義時**：幕府の実質的な最高指導者（執権）。幕府軍の総指揮を執り、朝廷軍を撃破しました。\n- 軍事指揮官としては**北条泰時**（義時の子）や"
+        },
+        "ja_med": {
+          "tokens": 81,
+          "e2e_sec": 3.634,
+          "e2e_tps": 22.29,
+          "text": "大腿骨頸部骨折の主な症状は、股関節付近の強い痛み、患肢の短縮・外旋変形、歩行不能などです。治療法は、転位の程度や患者の状態に応じて、保存的治療（安静・固定）、観血的整復固定術、人工股関節置換術などが行われます。"
+        },
+        "math_proof": {
+          "tokens": 159,
+          "e2e_sec": 4.453,
+          "e2e_tps": 35.7,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then \\(\\sqrt{2}=p/q\\) for integers \\(p,q\\) with \\(q\\neq0\\), in lowest terms.\n\nSquaring gives \\(2q^2=p^2\\). Thus \\(2\\mid p^2\\), so \\(2\\mid p\\); write \\(p=2k\\). Then \\(p^2=4k^2\\), so \\(2q^2=4k^2\\), hence \\(q^2=2k^2\\). Thus \\(2\\mid q^2\\), so \\(2\\mid q\\).\n\nBut then \\(2\\) divides both \\(p\\) and \\(q\\), contradicting that \\(p/q\\) was in lowest terms. Therefore \\(\\sqrt{2}\\) is irrational. \\(\\square\\)"
+        },
+        "code_py": {
+          "tokens": 103,
+          "e2e_sec": 2.752,
+          "e2e_tps": 37.43,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 24,
+          "e2e_sec": 0.962,
+          "e2e_tps": 24.96,
+          "text": "47 × 89 = 4183. Adding 202 gives 4385. Final integer: 4385."
+        },
+        "arith_32278": {
+          "tokens": 192,
+          "e2e_sec": 4.778,
+          "e2e_tps": 40.19,
+          "text": "Alright, let's compute \\(137 \\times 249 - 1835\\) step-by-step.\n\nFirst, compute \\(137 \\times 249\\).\n\nWe can break it down:\n\\[\n137 \\times 249 = 137 \\times (250 - 1) = 137 \\times 250 - 137.\n\\]\n\nNow \\(137 \\times 250\\):\n\\[\n137 \\times 250 = 137 \\times 25 \\times 10.\n\\]\nCompute \\(137 \\times 25\\):\n\\[\n137 \\times 25 = 137 \\times (20 + 5) = 137 \\times 20 + 137 \\times 5.\n\\]\n\\[\n137 \\times 20 = 2740.\n\\]\n\\[\n137 \\times 5 = 685.\n\\]\nSum: \\(2740 + 685 = 3425\\).\n\nThen multiply by 10:\n\\[\n3425 \\times"
+        }
+      },
+      "six_domain_toks": 783,
+      "six_domain_sec": 27.967,
+      "six_domain_e2e_tps": 28.0,
+      "free_h": [
+        "Mem:           117Gi       114Gi       856Mi       108Mi       3.1Gi       2.6Gi",
+        "Swap:             0B          0B          0B"
+      ],
+      "req_logs": [
+        "[sd_model] READY: Dense=5.70 GiB | KV=62.3 MiB | SynapseDirect-TIEQ1=15360/15360 experts | Engram=table",
+        "[sd_dspark] READY: 4.85 GiB GPU | L=3 E=128 top_k=3 block=10 mask=128799 extract=[37,38,39]",
+        "[REQ s0] chat prompt=30 (reused=0, 379.3 ms, 79.1 t/s) gen=97 (3284.9 ms, 29.22 t/s) rounds=42 mean=2.31 acc=56/84 dft=10.1ms vrf=68.0ms io=0.0ms eg=1.1ms hit=20181/20181 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/0(0.0ms) kl=0/0(0.0ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=30 (reused=0, 364.2 ms, 82.4 t/s) gen=151 (5394.5 ms, 27.81 t/s) rounds=73 mean=2.07 acc=79/130 dft=9.6ms vrf=64.2ms io=0.0ms eg=1.0ms hit=33278/33278 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/0(0.0ms) kl=0/0(0.0ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=36 (reused=0, 433.6 ms, 83.0 t/s) gen=192 (7266.2 ms, 26.29 t/s) rounds=97 mean=1.98 acc=94/172 dft=9.7ms vrf=65.1ms io=0.0ms eg=1.0ms hit=43181/43181 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/0(0.0ms) kl=0/0(0.0ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=30 (reused=0, 362.0 ms, 82.9 t/s) gen=81 (3269.7 ms, 24.47 t/s) rounds=46 mean=1.76 acc=36/73 dft=9.6ms vrf=61.4ms io=0.0ms eg=1.0ms hit=20251/20251 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/0(0.0ms) kl=0/0(0.0ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=17 (reused=0, 252.6 ms, 67.3 t/s) gen=159 (4198.9 ms, 37.63 t/s) rounds=40 mean=3.98 acc=120/184 dft=10.8ms vrf=94.1ms io=0.0ms eg=2.4ms hit=33100/33100 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/0(0.0ms) kl=0/0(0.0ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=27 (reused=0, 363.4 ms, 74.3 t/s) gen=103 (2386.6 ms, 42.74 t/s) rounds=22 mean=4.68 acc=82/107 dft=10.8ms vrf=97.5ms io=0.0ms eg=2.8ms hit=22414/22414 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/0(0.0ms) kl=0/0(0.0ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=20 (reused=0, 285.2 ms, 70.1 t/s) gen=24 (675.1 ms, 34.07 t/s) rounds=7 mean=3.43 acc=18/28 dft=10.8ms vrf=85.5ms io=0.0ms eg=2.2ms hit=7045/7045 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/0(0.0ms) kl=0/0(0.0ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=24 (reused=0, 314.8 ms, 76.2 t/s) gen=192 (4461.4 ms, 42.81 t/s) rounds=42 mean=4.57 acc=150/197 dft=10.6ms vrf=95.5ms io=0.0ms eg=2.3ms hit=34258/34258 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/0(0.0ms) kl=0/0(0.0ms) cw=0/0/0b(0.0ms)"
+      ]
+    },
+    "v9_pm6_060_1x_local": {
+      "prompts": {
+        "ja_reason": {
+          "tokens": 94,
+          "e2e_sec": 10.737,
+          "e2e_tps": 8.75,
+          "text": "空が青く見えるのは、大気中の分子によるレイリー散乱で、波長の短い青い光が赤い光より強く散乱されるためです。夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が大気中を長く通過し、散乱されやすい青い光が途中で失われ、残った赤い光が届くためです。"
+        },
+        "ja_history": {
+          "tokens": 144,
+          "e2e_sec": 19.562,
+          "e2e_tps": 7.36,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n2. **社会・身分制度の近代化**：士農工商の身分制を撤廃し、職業選択の自由や平等原則を導入して社会構造を近代化した。\n3. **産業・軍事・教育の近代化による国力向上**：殖産興業、近代軍隊、義務教育制度などを導入し、日本を近代産業社会・近代軍事国家へ転換させた。"
+        },
+        "ja_jokyu": {
+          "tokens": 58,
+          "e2e_sec": 7.838,
+          "e2e_tps": 7.4,
+          "text": "承久の乱（1221年）における朝廷側の中心人物は**後鳥羽上皇**（上皇方の指導者）です。幕府側の中心人物は**北条義時**（鎌倉幕府の執権）です。"
+        },
+        "ja_med": {
+          "tokens": 80,
+          "e2e_sec": 14.684,
+          "e2e_tps": 5.45,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の痛み、患肢の短縮・外旋変形、起立や歩行困難です。治療法は、転位の程度や患者背景に応じて、保存療法（牽引・安静）、観血的整復固定術、人工股関節置換術などが選択されます。"
+        },
+        "math_proof": {
+          "tokens": 168,
+          "e2e_sec": 10.569,
+          "e2e_tps": 15.9,
+          "text": "Here is a concise proof by contradiction:\n\nAssume \\(\\sqrt{2}\\) is rational. Then \\(\\sqrt{2} = p/q\\) for integers \\(p,q\\) with \\(\\gcd(p,q)=1\\) and \\(q>0\\).\n\nSquaring gives \\(2q^2 = p^2\\), so \\(p^2\\) is even. Hence \\(p\\) is even, say \\(p=2k\\). Then \\(p^2=4k^2\\), so \\(2q^2=4k^2\\), giving \\(q^2=2k^2\\). Thus \\(q^2\\) is even, so \\(q\\) is even.\n\nBut then both \\(p\\) and \\(q\\) are even, contradicting \\(\\gcd(p,q)=1\\). Therefore \\(\\sqrt{2}\\) is irrational. \\(\\square\\)"
+        },
+        "code_py": {
+          "tokens": 103,
+          "e2e_sec": 3.839,
+          "e2e_tps": 26.83,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 28,
+          "e2e_sec": 2.855,
+          "e2e_tps": 9.81,
+          "text": "47 × 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**."
+        },
+        "arith_32278": {
+          "tokens": 192,
+          "e2e_sec": 10.795,
+          "e2e_tps": 17.79,
+          "text": "Alright, let's compute \\(137 \\times 249 - 1835\\) step by step.\n\nFirst, multiply \\(137\\) and \\(249\\).\n\nWe can break it down:\n\\[\n137 \\times 249 = 137 \\times (250 - 1)\n\\]\n\\[\n= 137 \\times 250 - 137\n\\]\n\nNow \\(137 \\times 250\\):\n\\[\n137 \\times 250 = 137 \\times (1000 / 4) = (137 \\times 1000) / 4\n\\]\n\\[\n137 \\times 1000 = 137000\n\\]\n\\[\n137000 / 4 = 34250\n\\]\n\nSo:\n\\[\n137 \\times 250 = 34250\n\\]\n\nThen subtract \\(137\\):\n\\[\n34250 - 137 = 34113\n\\]\n\nThus:\n\\[\n137 \\times 249 = 34113\n\\]\n\nNow subtract"
+        }
+      },
+      "six_domain_toks": 647,
+      "six_domain_sec": 67.229,
+      "six_domain_e2e_tps": 9.62,
+      "free_h": [
+        "Mem:           117Gi       115Gi       669Mi       108Mi       2.2Gi       1.7Gi",
+        "Swap:             0B          0B          0B"
+      ],
+      "req_logs": [
+        "[sd_tieq_moe] TXDR-TIEQ1 Bit-Exact Lossless Residual READY: /home/lynn/ds41_txdr_tieq1_pack (local O_DIRECT, scratch=0+96 slots = 1188.0 MiB, prefix_mode=0)",
+        "[sd_model] READY: Dense=5.70 GiB | KV=62.3 MiB | SynapseDirect-TIEQ1=15360/15360 experts | Engram=table",
+        "[sd_dspark] READY: 4.85 GiB GPU | L=3 E=128 top_k=3 block=10 mask=128799 extract=[37,38,39]",
+        "[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v3 ENABLED: L30-39 mode=6 angle=0.60rad conj=OFF(1x) -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)",
+        "[REQ s0] chat prompt=30 (reused=0, 372.2 ms, 80.6 t/s) gen=94 (10363.1 ms, 8.97 t/s) rounds=44 mean=2.14 acc=51/81 dft=9.8ms vrf=64.7ms io=0.0ms eg=1.3ms hit=24530/24530 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=2/9(6272.7ms) kl=9/125(807.7ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=30 (reused=0, 369.4 ms, 81.2 t/s) gen=144 (19190.7 ms, 7.45 t/s) rounds=78 mean=1.85 acc=67/118 dft=9.6ms vrf=62.8ms io=0.0ms eg=1.2ms hit=40373/40373 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=6/18(12161.0ms) kl=18/196(1369.4ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=36 (reused=0, 434.0 ms, 83.0 t/s) gen=58 (7402.2 ms, 7.70 t/s) rounds=26 mean=2.23 acc=32/57 dft=9.7ms vrf=68.4ms io=0.0ms eg=1.3ms hit=17057/17057 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=3/7(4870.2ms) kl=7/83(499.5ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=30 (reused=0, 360.5 ms, 83.2 t/s) gen=80 (14322.4 ms, 5.52 t/s) rounds=49 mean=1.63 acc=32/69 dft=9.6ms vrf=60.1ms io=0.0ms eg=1.1ms hit=24926/24926 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=6/15(10068.7ms) kl=15/118(833.7ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=17 (reused=0, 251.7 ms, 67.5 t/s) gen=168 (10315.5 ms, 16.19 t/s) rounds=41 mean=4.10 acc=128/179 dft=10.7ms vrf=92.4ms io=0.0ms eg=2.5ms hit=41160/41160 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=3/7(5027.2ms) kl=7/220(1054.3ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=27 (reused=0, 364.1 ms, 74.2 t/s) gen=103 (3472.8 ms, 29.37 t/s) rounds=20 mean=5.15 acc=84/97 dft=10.7ms vrf=98.4ms io=0.0ms eg=3.2ms hit=25380/25380 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/1(759.5ms) kl=1/117(530.0ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=20 (reused=0, 284.8 ms, 70.2 t/s) gen=28 (2568.0 ms, 10.51 t/s) rounds=9 mean=3.11 acc=20/34 dft=10.3ms vrf=85.6ms io=0.0ms eg=2.7ms hit=9940/9940 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/2(1492.3ms) kl=2/43(211.2ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=24 (reused=0, 322.1 ms, 74.5 t/s) gen=192 (10471.3 ms, 18.24 t/s) rounds=47 mean=4.09 acc=145/207 dft=10.7ms vrf=92.9ms io=0.0ms eg=2.3ms hit=46163/46163 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=3/6(4381.8ms) kl=6/254(1215.4ms) cw=0/0/0b(0.0ms)"
+      ]
+    },
+    "v9_pm6_060_1x_dual": {
+      "prompts": {
+        "ja_reason": {
+          "tokens": 94,
+          "e2e_sec": 8.921,
+          "e2e_tps": 10.54,
+          "text": "空が青く見えるのは、大気中の分子によるレイリー散乱で、波長の短い青い光が赤い光より強く散乱されるためです。夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が大気中を長く通過し、散乱されやすい青い光が途中で失われ、残った赤い光が届くためです。"
+        },
+        "ja_history": {
+          "tokens": 144,
+          "e2e_sec": 16.175,
+          "e2e_tps": 8.9,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n2. **社会・身分制度の近代化**：士農工商の身分制を撤廃し、職業選択の自由や平等原則を導入して社会構造を近代化した。\n3. **産業・軍事・教育の近代化による国力向上**：殖産興業、近代軍隊、義務教育制度などを導入し、日本を近代産業社会・近代軍事国家へ転換させた。"
+        },
+        "ja_jokyu": {
+          "tokens": 55,
+          "e2e_sec": 4.984,
+          "e2e_tps": 11.03,
+          "text": "承久の乱（1221年）における朝廷側の中心人物は**後鳥羽上皇**（朝廷側の指導者）です。幕府側の中心人物は**北条義時**（幕府側の指導者）です。"
+        },
+        "ja_med": {
+          "tokens": 87,
+          "e2e_sec": 13.303,
+          "e2e_tps": 6.54,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の痛み、患肢の短縮・外旋変形、起立や歩行困難です。治療法は、転位の程度や患者背景に応じて、保存療法（牽引・安静）、観血的整復固定術（骨釘・骨板）、人工股関節置換術などが選択されます。"
+        },
+        "math_proof": {
+          "tokens": 170,
+          "e2e_sec": 9.979,
+          "e2e_tps": 17.04,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then write\n\\[\n\\sqrt{2}=\\frac{p}{q}\n\\]\nin lowest terms, with integers \\(p,q\\) and \\(q\\neq 0\\). Squaring gives\n\\[\n2q^2=p^2.\n\\]\nThus \\(p^2\\) is even, so \\(p\\) is even; say \\(p=2k\\). Then\n\\[\n2q^2=4k^2 \\implies q^2=2k^2,\n\\]\nso \\(q^2\\) is even, hence \\(q\\) is even. But then both \\(p\\) and \\(q\\) are divisible by \\(2\\), contradicting that \\(\\frac{p}{q}\\) was in lowest terms. Therefore \\(\\sqrt{2}\\) is irrational. \\(\\square\\)"
+        },
+        "code_py": {
+          "tokens": 103,
+          "e2e_sec": 3.708,
+          "e2e_tps": 27.77,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 28,
+          "e2e_sec": 2.437,
+          "e2e_tps": 11.49,
+          "text": "47 × 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**."
+        },
+        "arith_32278": {
+          "tokens": 192,
+          "e2e_sec": 10.359,
+          "e2e_tps": 18.54,
+          "text": "Alright, let's compute \\(137 \\times 249 - 1835\\) step by step.\n\nFirst, multiply \\(137\\) and \\(249\\).\n\nWe can break it down:\n\\[\n137 \\times 249 = 137 \\times (250 - 1)\n\\]\n\\[\n= 137 \\times 250 - 137\n\\]\n\nNow \\(137 \\times 250\\):\n\\[\n137 \\times 250 = 137 \\times (1000 / 4) = (137 \\times 1000) / 4\n\\]\n\\[\n137 \\times 1000 = 137000\n\\]\n\\[\n137000 / 4 = 34250\n\\]\n\nSo:\n\\[\n137 \\times 250 = 34250\n\\]\n\nThen subtract \\(137\\):\n\\[\n34250 - 137 = 34113\n\\]\n\nThus:\n\\[\n137 \\times 249 = 34113\n\\]\n\nNow subtract"
+        }
+      },
+      "six_domain_toks": 653,
+      "six_domain_sec": 57.072,
+      "six_domain_e2e_tps": 11.44,
+      "free_h": [
+        "Mem:           117Gi       116Gi       956Mi       108Mi       1.9Gi       1.2Gi",
+        "Swap:             0B          0B          0B"
+      ],
+      "req_logs": [
+        "[sd_tieq_moe] DUAL-PATH TXDR-TIEQ1 ENABLED: Local O_DIRECT (3/8) + Secondary tcp://192.168.100.11:19895 (5/8, 8 TCP workers, 100% Bit-Exact!)",
+        "[sd_tieq_moe] TXDR-TIEQ1 Bit-Exact Lossless Residual READY: /home/lynn/ds41_txdr_tieq1_pack (local O_DIRECT+100GbE Dual-Path, scratch=0+96 slots = 1188.0 MiB, prefix_mode=0)",
+        "[sd_model] READY: Dense=5.70 GiB | KV=62.3 MiB | SynapseDirect-TIEQ1=15360/15360 experts | Engram=table",
+        "[sd_dspark] READY: 4.85 GiB GPU | L=3 E=128 top_k=3 block=10 mask=128799 extract=[37,38,39]",
+        "[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v3 ENABLED: L30-39 mode=6 angle=0.60rad conj=OFF(1x) -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)",
+        "[REQ s0] chat prompt=30 (reused=0, 372.4 ms, 80.6 t/s) gen=94 (8547.3 ms, 10.88 t/s) rounds=44 mean=2.14 acc=51/82 dft=9.8ms vrf=65.0ms io=0.0ms eg=1.5ms hit=24552/24552 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=2/9(4450.6ms) kl=9/126(804.3ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=30 (reused=0, 369.9 ms, 81.1 t/s) gen=144 (15803.6 ms, 9.05 t/s) rounds=78 mean=1.85 acc=67/118 dft=9.6ms vrf=62.4ms io=0.0ms eg=1.1ms hit=40363/40363 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=6/18(8800.1ms) kl=18/196(1381.2ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=36 (reused=0, 437.3 ms, 82.3 t/s) gen=55 (4545.5 ms, 11.88 t/s) rounds=23 mean=2.39 acc=32/51 dft=9.8ms vrf=68.3ms io=0.0ms eg=1.2ms hit=15451/15451 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=1/5(2306.9ms) kl=5/74(440.2ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=30 (reused=0, 365.4 ms, 82.1 t/s) gen=87 (12935.7 ms, 6.65 t/s) rounds=55 mean=1.58 acc=33/77 dft=9.6ms vrf=60.5ms io=0.0ms eg=1.0ms hit=27741/27741 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=7/17(8149.6ms) kl=17/132(925.8ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=17 (reused=0, 252.4 ms, 67.4 t/s) gen=170 (9724.9 ms, 17.38 t/s) rounds=46 mean=3.70 acc=125/187 dft=10.7ms vrf=89.4ms io=0.0ms eg=2.4ms hit=43888/43888 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=3/7(3978.9ms) kl=7/233(1137.2ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=27 (reused=0, 369.9 ms, 73.0 t/s) gen=103 (3336.9 ms, 30.57 t/s) rounds=20 mean=5.15 acc=84/94 dft=11.0ms vrf=96.5ms io=0.0ms eg=3.0ms hit=24982/24982 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/1(659.9ms) kl=1/114(524.2ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=20 (reused=0, 285.2 ms, 70.1 t/s) gen=28 (2150.2 ms, 12.56 t/s) rounds=9 mean=3.11 acc=20/34 dft=10.6ms vrf=85.0ms io=0.0ms eg=2.5ms hit=9935/9935 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/2(1076.3ms) kl=2/43(213.1ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=24 (reused=0, 319.2 ms, 75.2 t/s) gen=192 (10037.5 ms, 19.03 t/s) rounds=48 mean=4.00 acc=144/209 dft=10.6ms vrf=92.9ms io=0.0ms eg=2.3ms hit=46597/46597 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=3/7(3829.4ms) kl=7/257(1235.1ms) cw=0/0/0b(0.0ms)"
+      ]
+    },
+    "v9_pm6_045_conj_dual": {
+      "prompts": {
+        "ja_reason": {
+          "tokens": 153,
+          "e2e_sec": 19.835,
+          "e2e_tps": 7.71,
+          "text": "空が青く見えるのは、太陽光のうち青い光が大気中の分子によって散乱されやすいためです（レイリー散乱）。短い波長の光ほど散乱されやすく、青い光が広い範囲に散乱されて空全体から届くので、空は青く見えます。\n\n夕焼けが赤く見えるのは、夕方には太陽が地平線近くにあり、光が大気中を長く通るためです。長い距離を通ると、散乱されやすい青い光は途中で散乱されて減り、散乱されにくい赤い光が残って届くので、夕焼けは赤く見えます。"
+        },
+        "ja_history": {
+          "tokens": 122,
+          "e2e_sec": 16.664,
+          "e2e_tps": 7.32,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建制から近代国家への転換**：幕藩体制を解体し、中央集権的な近代国家体制を確立した。\n2. **近代化の起点**：西洋の制度・技術・思想を導入し、産業・軍事・教育・法制度の近代化を推進した。\n3. **社会構造の変革**：身分制を緩和し、四民平等・職業選択の自由・移動の自由など社会の流動性を高めた。"
+        },
+        "ja_jokyu": {
+          "tokens": 192,
+          "e2e_sec": 30.656,
+          "e2e_tps": 6.26,
+          "text": "承久の乱（1221年）における朝廷側と幕府側の中心人物は以下の通りです。\n\n**朝廷側（後鳥羽上皇側）**\n- **後鳥羽上皇**：乱の首謀者・中心人物。鎌倉幕府の権力集中を嫌い、上皇自身が政治権力を握ろうとして幕府打倒を企図した。\n- 補佐的な人物として、**藤原光親**（上皇の近臣）や**大江親広**らが朝廷方の指揮に関与しました。\n\n**幕府側（北条氏側）**\n- **北条義時**：幕府の執権であり、乱における幕府側の中心人物。朝廷軍の京都方面への進撃に対して幕府軍を指揮し、最終的に朝廷方を撃破しました。\n- 補佐的な人物として、**北"
+        },
+        "ja_med": {
+          "tokens": 82,
+          "e2e_sec": 13.239,
+          "e2e_tps": 6.19,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の痛み、歩行困難、患肢の短縮や外旋変形などです。治療法は、骨折の程度や患者の状態に応じて、保存療法（安静・牽引など）または手術療法（骨接合術、人工股関節置換術など）が選択されます。"
+        },
+        "math_proof": {
+          "tokens": 171,
+          "e2e_sec": 13.072,
+          "e2e_tps": 13.08,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then write\n\\[\n\\sqrt{2}=\\frac{p}{q}\n\\]\nin lowest terms, with integers \\(p,q\\), \\(q\\neq 0\\), and \\(\\gcd(p,q)=1\\).\n\nSquaring gives\n\\[\n2q^2=p^2.\n\\]\nThus \\(2\\mid p^2\\), so \\(2\\mid p\\). Write \\(p=2k\\). Then\n\\[\n2q^2=(2k)^2=4k^2,\n\\]\nso \\(q^2=2k^2\\). Hence \\(2\\mid q^2\\), so \\(2\\mid q\\).\n\nTherefore \\(2\\mid p\\) and \\(2\\mid q\\), contradicting \\(\\gcd(p,q)=1\\). Hence \\(\\sqrt{2}\\) is irrational. \\(\\square\\)"
+        },
+        "code_py": {
+          "tokens": 103,
+          "e2e_sec": 4.185,
+          "e2e_tps": 24.61,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 28,
+          "e2e_sec": 4.13,
+          "e2e_tps": 6.78,
+          "text": "47 * 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**"
+        },
+        "arith_32278": {
+          "tokens": 192,
+          "e2e_sec": 15.229,
+          "e2e_tps": 12.61,
+          "text": "Alright, let's compute \\(137 \\times 249 - 1835\\) step by step.\n\nFirst, multiply \\(137 \\times 249\\).\n\nWe can break it down:\n\\[\n137 \\times 249 = 137 \\times (250 - 1)\n\\]\n\\[\n= 137 \\times 250 - 137\n\\]\n\nNow \\(137 \\times 250\\):\n\\[\n137 \\times 250 = 137 \\times (1000 / 4) = (137 \\times 1000) / 4\n\\]\n\\[\n137 \\times 1000 = 137000\n\\]\n\\[\n137000 / 4 = 34250\n\\]\n\nSo:\n\\[\n137 \\times 250 = 34250\n\\]\nThen subtract 137:\n\\[\n34250 - 137 = 34113\n\\]\n\nThus:\n\\[\n137 \\times 249 = 34113\n\\]\n\nNow subtract"
+        }
+      },
+      "six_domain_toks": 823,
+      "six_domain_sec": 97.652,
+      "six_domain_e2e_tps": 8.43,
+      "free_h": [
+        "Mem:           117Gi       115Gi       699Mi       108Mi       2.1Gi       1.6Gi",
+        "Swap:             0B          0B          0B"
+      ],
+      "req_logs": [
+        "[sd_tieq_moe] DUAL-PATH TXDR-TIEQ1 ENABLED: Local O_DIRECT (3/8) + Secondary tcp://192.168.100.11:19895 (5/8, 8 TCP workers, 100% Bit-Exact!)",
+        "[sd_tieq_moe] TXDR-TIEQ1 Bit-Exact Lossless Residual READY: /home/lynn/ds41_txdr_tieq1_pack (local O_DIRECT+100GbE Dual-Path, scratch=0+96 slots = 1188.0 MiB, prefix_mode=0)",
+        "[sd_model] READY: Dense=5.70 GiB | KV=62.3 MiB | SynapseDirect-TIEQ1=15360/15360 experts | Engram=table",
+        "[sd_dspark] READY: 4.85 GiB GPU | L=3 E=128 top_k=3 block=10 mask=128799 extract=[37,38,39]",
+        "[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v3 ENABLED: L30-39 mode=6 angle=0.45rad conj=ON(+-) -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)",
+        "[REQ s0] chat prompt=30 (reused=0, 373.2 ms, 80.4 t/s) gen=153 (19458.0 ms, 7.81 t/s) rounds=77 mean=1.99 acc=77/136 dft=9.8ms vrf=65.5ms io=0.0ms eg=1.9ms hit=48081/48081 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=10/22(10852.8ms) kl=22/213(2795.9ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=30 (reused=0, 374.5 ms, 80.1 t/s) gen=122 (16287.8 ms, 7.43 t/s) rounds=59 mean=2.07 acc=64/110 dft=9.7ms vrf=67.0ms io=0.0ms eg=1.9ms hit=39396/39396 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=10/19(9582.6ms) kl=19/169(2175.3ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=36 (reused=0, 433.2 ms, 83.1 t/s) gen=192 (30220.6 ms, 6.32 t/s) rounds=110 mean=1.75 acc=81/170 dft=9.8ms vrf=64.9ms io=0.0ms eg=1.8ms hit=66319/66319 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=12/34(18049.5ms) kl=34/280(3944.6ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=30 (reused=0, 368.2 ms, 81.5 t/s) gen=82 (12868.5 ms, 6.29 t/s) rounds=43 mean=1.91 acc=40/76 dft=9.7ms vrf=64.9ms io=0.0ms eg=1.9ms hit=27749/27749 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=5/15(8120.0ms) kl=15/119(1534.9ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=17 (reused=0, 249.5 ms, 68.1 t/s) gen=171 (12821.2 ms, 13.26 t/s) rounds=44 mean=3.89 acc=128/182 dft=10.6ms vrf=91.0ms io=0.0ms eg=2.5ms hit=50795/50795 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=5/10(6146.8ms) kl=10/226(2196.9ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=27 (reused=0, 370.8 ms, 72.8 t/s) gen=103 (3812.9 ms, 26.75 t/s) rounds=19 mean=5.42 acc=84/91 dft=10.7ms vrf=98.3ms io=0.0ms eg=3.3ms hit=28761/28761 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=0/1(731.0ms) kl=1/110(1006.5ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=20 (reused=0, 286.7 ms, 69.8 t/s) gen=28 (3841.2 ms, 7.03 t/s) rounds=10 mean=2.80 acc=19/38 dft=10.5ms vrf=84.8ms io=0.0ms eg=1.8ms hit=12768/12768 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=1/4(2414.2ms) kl=4/48(473.6ms) cw=0/0/0b(0.0ms)",
+        "[REQ s0] chat prompt=24 (reused=0, 322.8 ms, 74.3 t/s) gen=192 (14904.8 ms, 12.81 t/s) rounds=49 mean=3.92 acc=143/221 dft=10.9ms vrf=94.7ms io=0.0ms eg=2.1ms hit=58888/58888 la=0/0 ela=0/0 trim=0(save=0) ooo_sw=0 harq=5/12(7151.5ms) kl=12/270(2572.3ms) cw=0/0/0b(0.0ms)"
+      ]
+    }
+  }
+}

@@ -1,6 +1,10 @@
 # KISNnoichigeki V9 — 純 `TIEQ1` (`1.531 bpw`) ＋ `TXDR-TIEQ1` 完全ロスレス差分 ＋ `PM6_Sim` 位相変調オートマトン
 
-[🇺🇸 English](README.md) · [⬆️ リポジトリトップ](../README_JA.md)
+[🇺🇸 English](README.md) · [⬆️ リポジトリトップ](../README_JA.md) · 📦 **[ビルド済み ARM64 パッケージ (`v9.0-tieq1-pm6`, 2.3 MiB)](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/v9.0-tieq1-pm6)** · 📊 **[生ベンチマーク JSON](benchmarks/v9_tieq1_pm6_live_8prompt.json)**
+
+<p align="center">
+  <img src="docs/kisn_v9_tieq1_poster_ja.jpg" alt="KISNnoichigeki V9 純 TIEQ1 + TXDR-TIEQ1 + PM6_Sim 技術ポスター (日本語)" width="960" />
+</p>
 
 NVIDIA DGX Spark（GB10, `128 GB` Unified Memory）**1 台**で **`DeepSeek-V4.1-Flash-1214`（552B MoE, 40 層 × 384 エキスパート）** を、**推論時 MXFP4 ゼロの純 `TIEQ1` スタック**（`Swap = 0 B`・全 CUDA カーネル `0 B` スピル）で動作させる外部依存ゼロの MIT オープンソース実装です。
 
@@ -38,17 +42,17 @@ NVIDIA DGX Spark（GB10, `128 GB` Unified Memory）**1 台**で **`DeepSeek-V4.1
 
 ---
 
-## 2. 1× DGX Spark 8 問ライブ実測（`T = 0.0`, `Swap = 0 B`, `0 B` スピル）
+## 2. クリーンビルド実機 8 問ライブベンチマーク（1× DGX Spark, `T = 0.0`, `Swap = 0 B`, `0 B` スピル）
 
-対象：6 ドメイン（`ja_reason`・`ja_history`・`ja_jokyu` [承久の乱]・`ja_med`・`math_proof` [$\sqrt{2}$]・`code_py` [LIS]）＋ 難算術 2 問（`47×89+202 = 4385`・`137×249-1835 = 32278`）：
+全 4 条件とも **公開リポジトリからクリーンビルドした同一本番バイナリ（`build/sd_server`）** で実測。6 ドメイン（`ja_reason`・`ja_history`・`ja_jokyu` [承久の乱]・`ja_med`・`math_proof` [$\sqrt{2}$]・`code_py` [LIS]）＋ 難算術 2 問（`47×89+202 = 4385`・`137×249-1835 = 32278`）。未編集全文ログ：[`benchmarks/v9_tieq1_pm6_live_8prompt.json`](benchmarks/v9_tieq1_pm6_live_8prompt.json)。
 
-| 構成（純 `TIEQ1 1.531 bpw` ＋ `TXDR-TIEQ1` 完全ロスレス差分） | `TXDR` 1 回時間 | 6 ドメイン平均 E2E | `code_py` | `math_proof` | `ja_jokyu`（承久の乱） | 算術 2 問 | 全 8 問監査 |
-|---|---:|---:|---:|---:|---|---|---|
-| **★ `PM6_Sim 0.60 rad (1×)` デュアルパス** *(既定 `--corr-automaton`)* | **`~482 ms`** | **`11.70 tok/s`** | **`29.09`** *(Dec `32.19`)* | **`18.97`** *(Dec `19.40`)* | **`9.88 tok/s`**・後鳥羽上皇・北条義時 *(誤人名ゼロ)* | `4385` ✅ / `34250-137` ✅ | **`8 / 8` 完全正解** |
-| **`PM6_Sim ±0.45 rad (±θ 共役)` デュアルパス** (`--pm-angle 0.45 --pm-conj`) | **`~500 ms`** | **`8.78 tok/s`** | **`25.02`** *(Dec `27.22`)* | **`14.68`** *(Dec `14.92`)* | `6.50 tok/s`・後鳥羽上皇・**藤原光親・大江親広**・北条義時・北条泰時 | `4385` ✅ / `34113-1835` ✅ | **`8 / 8` 完全正解** |
-| `AM Tier-0` ローカル SSD 単体 *(単機完結・外部 0 W)* | `~735 ms` | `12.12 tok/s` | `33.87` | `24.49` | `9.34 tok/s`・葉室光親（末尾に藤原信頼混入 ❌） | `4385` ✅ / `2740+685` ✅ | `7 / 8` *(AM の文脈依存ミス)* |
-| `AM Tier-0` デュアルパス | `~482 ms` | `14.05 tok/s` | `29.72` | `26.73` | `10.42 tok/s`・藤原定家再発 ❌ | `4385` ✅ / `2740+685` ✅ | `7 / 8` *(AM の文脈依存ミス)* |
-| 確率許容型フル Crossword (`B=12`, `--crossword-full`) | — | `1.48 tok/s` | — | — | `mean = 6.43–10.11 / 12` tok/盤面 | `4385` ✅ / `32278` ✅ | **`8 / 8` 分布保存ロスレス** |
+| 構成（純 `TIEQ1 1.531 bpw` ＋ `TXDR-TIEQ1` 完全ロスレス差分） | 6 ドメイン平均 E2E | `code_py` | `math_proof` | `ja_jokyu`（承久の乱） | 算術 2 問 | 全 8 問監査 |
+|---|---:|---:|---:|---|---|---|
+| `Base TIEQ1`（補正なし・100% RAM 基準） | `28.00 tok/s` | `37.43` | `35.70` | `24.93`・❌ `藤原定家` 誤人名 | `4385` ✅ / `40.19` ✅ | `7 / 8` *(補正が必要な実証)* |
+| **★ `V9 PM6_Sim 0.60 rad (1×)` ローカル SSD 単体** *(外部 0 W・単機完結)* | **`9.62 tok/s`** | **`26.83`** | **`15.90`** | **`7.40`**・後鳥羽上皇・北条義時 *(誤人名ゼロ)* | `4385` ✅ / `17.79` ✅ | **`8 / 8` 完全正解** |
+| **★ `V9 PM6_Sim 0.60 rad (1×)` デュアルパス** *(既定 `--corr-automaton`)* | **`11.44 tok/s`** | **`27.77`** | **`17.04`** | **`11.03`**・後鳥羽上皇・北条義時 *(誤人名ゼロ)* | `4385` ✅ / `18.54` ✅ | **`8 / 8` 完全正解** |
+| **`V9 PM6_Sim ±0.45 rad (±θ 共役)` デュアルパス** (`--pm-angle 0.45 --pm-conj`) | **`8.43 tok/s`** | **`24.61`** | **`13.08`** | `6.26`・後鳥羽上皇・**藤原光親・大江親広**・北条義時・泰時 | `4385` ✅ / `12.61` ✅ | **`8 / 8` 完全正解** |
+| 確率許容型フル Crossword (`B=12`, `--crossword-full`) | `1.48 tok/s` | — | — | `mean = 6.43–10.11 / 12` tok/盤面 | `4385` ✅ / `32278` ✅ | **`8 / 8` 分布保存ロスレス** |
 
 *※純 `TXDR-TIEQ1`（`--delta-layers 0-39`）において `tcp_only` / `local_only` / `dual_path` の 3 経路が 100% 文字単位で完全一致することも検証済みです。*
 
@@ -62,9 +66,13 @@ NVIDIA DGX Spark（GB10, `128 GB` Unified Memory）**1 台**で **`DeepSeek-V4.1
 
 ---
 
-## 4. ビルド・起動方法（1× DGX Spark GB10 / CUDA 13）
+## 4. 1 コマンド導入またはソースビルド（1× DGX Spark GB10 / CUDA 13）
 
 ```bash
+# 方法 A: 1 コマンド導入（2.3 MiB ビルド済み ARM64 sm_121a・SHA256 検証付・重み非同梱）
+./scripts/install_v9_tieq1_dgx_spark.sh
+
+# 方法 B: ソースから全 8 バイナリをクリーンビルド（0 B スピル）
 cd ds41-v9-tieq1-gb10
 make -j8 server tools gate1
 

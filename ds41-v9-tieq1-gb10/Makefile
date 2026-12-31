@@ -65,7 +65,7 @@ $(BUILD_DIR)/convert_mxfp4_to_tieq1x3: src/convert_mxfp4_to_tieq1x3.cu include/s
 	$(NVCC) $(NVCCFLAGS) src/convert_mxfp4_to_tieq1x3.cu -o $@ $(LDFLAGS)
 
 $(BUILD_DIR)/convert_tieq1x3_ldlq: src/convert_tieq1x3_ldlq.cu include/sd_tieq_v3_lut.cuh | $(BUILD_DIR)
-	$(NVCC) $(NVCCFLAGS) src/convert_tieq1x3_ldlq.cu -o $@ $(LDFLAGS)
+	$(NVCC) $(NVCCFLAGS) src/convert_tieq1x3_ldlq.cu -o $@ $(LDFLAGS) -lcusolver
 
 $(BUILD_DIR)/convert_txdr_tieq1: src/convert_txdr_tieq1.cu include/sd_txdr_tieq1_lut.cuh | $(BUILD_DIR)
 	$(NVCC) $(NVCCFLAGS) src/convert_txdr_tieq1.cu -o $@ $(LDFLAGS)
