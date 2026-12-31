@@ -17,7 +17,13 @@
 #include "sd_early_la.cuh"
 
 #include <fcntl.h>
+// liburing は任意依存。未導入環境 (SD_HAS_LIBURING=0) では POSIX pread 並列ワーカーへ自動フォールバックする。
+#if !defined(SD_HAS_LIBURING)
+#define SD_HAS_LIBURING 1
+#endif
+#if SD_HAS_LIBURING
 #include <liburing.h>
+#endif
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/stat.h>
@@ -3296,7 +3302,15 @@ TieqSvq8MoeEngine::~TieqSvq8MoeEngine() {
     for (int i = 0; i < kIoWorkerCount; ++i) {
         if (delta_tcp_fds_[i] >= 0) { ::close(delta_tcp_fds_[i]); delta_tcp_fds_[i] = -1; }
     }
-    if (d_delta_scratch_ != nullptr) { ::munmap(d_delta_scratch_, delta_pool_bytes_); d_delta_scratch_ = nullptr; }
+    if (d_delta_scratch_ != nullptr) {
+        // 非 ATS 環境で cudaHostRegister 済みなら、munmap 前に登録解除して DMA ページピンを解放する。
+        if (delta_host_registered_) {
+            (void)cudaHostUnregister(d_delta_scratch_);
+            delta_host_registered_ = false;
+        }
+        ::munmap(d_delta_scratch_, delta_pool_bytes_);
+        d_delta_scratch_ = nullptr;
+    }
     if (m_delta_jobs_    != nullptr) { cudaFreeHost(m_delta_jobs_);    m_delta_jobs_ = nullptr; }
     if (d_delta_jobs_    != nullptr) { cudaFree(d_delta_jobs_);        d_delta_jobs_ = nullptr; }
     if (m_delta_top_ids_ != nullptr) { cudaFreeHost(m_delta_top_ids_); m_delta_top_ids_ = nullptr; }
@@ -3309,7 +3323,15 @@ TieqSvq8MoeEngine::~TieqSvq8MoeEngine() {
     for (int i = 0; i < kStagingBufCount; ++i) {
         if (staging_bufs_[i] != nullptr) { std::free(staging_bufs_[i]); staging_bufs_[i] = nullptr; }
     }
-    if (d_pool_base_    != nullptr && pool_bytes_ > 0) ::munmap(d_pool_base_, pool_bytes_);
+    if (d_pool_base_ != nullptr && pool_bytes_ > 0) {
+        // 非 ATS 環境で cudaHostRegister 済みなら、munmap 前に登録解除して DMA ページピンを解放する。
+        if (pool_host_registered_) {
+            (void)cudaHostUnregister(d_pool_base_);
+            pool_host_registered_ = false;
+        }
+        ::munmap(d_pool_base_, pool_bytes_);
+        d_pool_base_ = nullptr;
+    }
     if (m_slot_table_   != nullptr) cudaFreeHost(m_slot_table_);
     if (m_slot_m_       != nullptr) { cudaFreeHost(m_slot_m_); m_slot_m_ = nullptr; d_slot_m_ = nullptr; }
     if (m_slot_ref_bit_ != nullptr) cudaFreeHost(m_slot_ref_bit_);
@@ -3339,6 +3361,67 @@ TieqSvq8MoeEngine::~TieqSvq8MoeEngine() {
         if (d_ooo_x_rot_h2_[s]    != nullptr) cudaFree(d_ooo_x_rot_h2_[s]);
         if (d_ooo_out_rot_[s]     != nullptr) cudaFree(d_ooo_out_rot_[s]);
     }
+}
+
+// mmap() 済みホスト領域を GPU カーネルから直接読み取れるようにする補助関数。
+// - ATS 対応 UMA GPU (DGX Spark GB10 / Grace Hopper 等, cudaDevAttrPageableMemoryAccess == 1):
+//   登録不要でそのまま高速参照できるため何も行わない。
+// - 非 ATS の PCIe GPU (RTX 3090 / 4090 / 5090 / H100 PCIe 等, cudaDevAttrPageableMemoryAccess == 0):
+//   cudaHostRegisterMapped でゼロコピーマップし、UVA によりホスト・デバイス仮想アドレスが一致することを検証する。
+//   失敗時は要求容量とエラー内容を出力し false を返す（呼び出し元で munmap して終了する）。
+static bool register_mmap_pool_for_gpu_if_needed(
+    void* host_ptr,
+    size_t pool_bytes,
+    bool& out_registered,
+    const char* pool_label) {
+    out_registered = false;
+    if (host_ptr == nullptr || pool_bytes == 0u) return true;
+
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess) {
+        std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaGetDevice failed while preparing %s\n", pool_label);
+        return false;
+    }
+    int pageable_access = 0;
+    if (cudaDeviceGetAttribute(&pageable_access, cudaDevAttrPageableMemoryAccess, dev) != cudaSuccess) {
+        pageable_access = 0;
+    }
+    if (pageable_access != 0) {
+        return true;
+    }
+
+    int can_map_host = 0;
+    if (cudaDeviceGetAttribute(&can_map_host, cudaDevAttrCanMapHostMemory, dev) != cudaSuccess || can_map_host == 0) {
+        std::fprintf(stderr, "[sd_tieq_moe] ERROR: GPU %d lacks pageable access and cannot map host memory for %s\n",
+                     dev, pool_label);
+        return false;
+    }
+
+    const cudaError_t reg_err = cudaHostRegister(host_ptr, pool_bytes, cudaHostRegisterMapped);
+    if (reg_err != cudaSuccess) {
+        const double gib = static_cast<double>(pool_bytes) / (1024.0 * 1024.0 * 1024.0);
+        std::fprintf(stderr,
+                     "[sd_tieq_moe] ERROR: cudaHostRegister(%.2f GiB, %s) failed on discrete GPU %d: %s "
+                     "(reduce --cache-gb or raise memlock limit)\n",
+                     gib, pool_label, dev, cudaGetErrorString(reg_err));
+        return false;
+    }
+
+    void* dev_ptr = nullptr;
+    const cudaError_t ptr_err = cudaHostGetDevicePointer(&dev_ptr, host_ptr, 0);
+    if (ptr_err != cudaSuccess || dev_ptr != host_ptr) {
+        (void)cudaHostUnregister(host_ptr);
+        std::fprintf(stderr,
+                     "[sd_tieq_moe] ERROR: mapped device pointer mismatch for %s on GPU %d (UVA required)\n",
+                     pool_label, dev);
+        return false;
+    }
+
+    out_registered = true;
+    const double gib = static_cast<double>(pool_bytes) / (1024.0 * 1024.0 * 1024.0);
+    std::printf("[sd_tieq_moe] Registered %.2f GiB %s via cudaHostRegisterMapped for discrete PCIe GPU %d\n",
+                gib, pool_label, dev);
+    return true;
 }
 
 bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
@@ -3578,6 +3661,12 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
         }
         for (auto& th : ths) th.join();
     }
+    if (!register_mmap_pool_for_gpu_if_needed(d_pool_base_, pool_bytes_, pool_host_registered_, "base_pool")) {
+        ::munmap(d_pool_base_, pool_bytes_);
+        d_pool_base_ = nullptr;
+        pool_bytes_ = 0;
+        return false;
+    }
 
     for (int i = 0; i < kStagingBufCount; ++i) {
         void* p = nullptr;
@@ -3707,7 +3796,12 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
     }
 
     const bool env_no_uring = (std::getenv("SD_GPU_IO_URING") != nullptr && std::getenv("SD_GPU_IO_URING")[0] == '0');
+#if SD_HAS_LIBURING
     use_io_uring_ = (!use_tcp_pack_ && !hybrid_mode_ && pack_format_ != MoePackFormat::kTieqV3TwoStage && !env_no_uring);
+#else
+    (void)env_no_uring;
+    use_io_uring_ = false;
+#endif
 
     const auto t0 = std::chrono::steady_clock::now();
     bool load_ok = true;
@@ -3716,6 +3810,7 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
             m_slot_m_[it.slot] = h_exp_m_[static_cast<size_t>(it.il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(it.eid)];
         }
     }
+#if SD_HAS_LIBURING
     if (use_io_uring_ && !items.empty() && ((slot_bytes_ & 4095u) == 0u)) {
         struct io_uring ring{};
         if (io_uring_queue_init(128, &ring, 0) == 0) {
@@ -3758,6 +3853,7 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
             use_io_uring_ = false;
         }
     }
+#endif
     if (!use_io_uring_ || ((slot_bytes_ & 4095u) != 0u)) {
         std::vector<std::thread> workers;
         const int n_thr = std::min<int>(kPreloadThreads, std::max<int>(1, static_cast<int>(items.size())));
@@ -4316,6 +4412,10 @@ void TieqSvq8MoeEngine::complete_io_job(const IoJob& job, bool ok) {
 }
 
 void TieqSvq8MoeEngine::io_uring_worker_loop() {
+#if !SD_HAS_LIBURING
+    io_worker_loop(0);
+    return;
+#else
     struct io_uring ring{};
     if (io_uring_queue_init(256, &ring, 0) != 0) {
         std::fprintf(stderr, "[sd_tieq_moe] WARN: io_uring_queue_init failed, falling back to pread\n");
@@ -4578,6 +4678,7 @@ void TieqSvq8MoeEngine::io_uring_worker_loop() {
     }
 
     io_uring_queue_exit(&ring);
+#endif
 }
 
 void TieqSvq8MoeEngine::io_worker_loop(int worker_idx) {
@@ -4839,6 +4940,12 @@ bool TieqSvq8MoeEngine::init_delta(const std::string& delta_dir, const std::stri
     (void)::madvise(p, delta_pool_bytes_, MADV_NOHUGEPAGE);
     std::memset(p, 0, delta_pool_bytes_);
     d_delta_scratch_ = static_cast<uint8_t*>(p);
+    if (!register_mmap_pool_for_gpu_if_needed(d_delta_scratch_, delta_pool_bytes_, delta_host_registered_, "delta_pool")) {
+        ::munmap(d_delta_scratch_, delta_pool_bytes_);
+        d_delta_scratch_ = nullptr;
+        delta_pool_bytes_ = 0;
+        return false;
+    }
     delta_slot_table_.assign(static_cast<size_t>(max_exps), -1);
     delta_owner_flat_.assign(static_cast<size_t>(std::max(1, n_delta_res_slots_)), -1);
     delta_ref_bit_.assign(static_cast<size_t>(std::max(1, n_delta_res_slots_)), 0);

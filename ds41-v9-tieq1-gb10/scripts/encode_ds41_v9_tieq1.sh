@@ -200,21 +200,30 @@ if [[ "${SKIP_TIEQ1}" -eq 0 ]]; then
     run_cmd mv -f "${OUT_M}.tmp" "${OUT_M}"
   done
 
-  # Merge per-layer m-{00..39}.bin (384 B each) -> tieq1x3_m.bin (15,360 B)
-  if [[ "${START_LAYER}" -eq 0 && "${END_LAYER}" -eq 40 ]]; then
-    echo "  [Stage 3/4] Merging m-00.bin..m-39.bin -> ${TIEQ1_DIR}/tieq1x3_m.bin"
-    if [[ "${DRY_RUN}" -eq 0 ]]; then
-      rm -f "${TIEQ1_DIR}/tieq1x3_m.bin.tmp"
-      for (( il = 0; il < 40; ++il )); do
-        LSTR=$(printf "%02d" "${il}")
-        cat "${TIEQ1_DIR}/m-${LSTR}.bin" >> "${TIEQ1_DIR}/tieq1x3_m.bin.tmp"
-      done
-      mv -f "${TIEQ1_DIR}/tieq1x3_m.bin.tmp" "${TIEQ1_DIR}/tieq1x3_m.bin"
-      BYTES=$(wc -c < "${TIEQ1_DIR}/tieq1x3_m.bin")
-      if [[ "${BYTES}" -ne 15360 ]]; then
-        echo "[ERROR] Expected 15360 bytes in tieq1x3_m.bin, got ${BYTES}" >&2
+  # Merge/update per-layer m-{START..END-1}.bin (384 B each) into tieq1x3_m.bin (15,360 B)
+  # 部分レイヤ実行 (--start-layer / --end-layer) でも Stage 4 がすぐ実行できるよう該当スライスを書き込む。
+  echo "  [Stage 3/4] Updating ${TIEQ1_DIR}/tieq1x3_m.bin for layers [${START_LAYER}..${END_LAYER})"
+  if [[ "${DRY_RUN}" -eq 0 ]]; then
+    if [[ ! -f "${TIEQ1_DIR}/tieq1x3_m.bin" || "$(wc -c < "${TIEQ1_DIR}/tieq1x3_m.bin")" -ne 15360 ]]; then
+      dd if=/dev/zero of="${TIEQ1_DIR}/tieq1x3_m.bin.tmp" bs=384 count=40 status=none
+    else
+      cp "${TIEQ1_DIR}/tieq1x3_m.bin" "${TIEQ1_DIR}/tieq1x3_m.bin.tmp"
+    fi
+    for (( il = START_LAYER; il < END_LAYER; ++il )); do
+      LSTR=$(printf "%02d" "${il}")
+      M_BYTES=$(wc -c < "${TIEQ1_DIR}/m-${LSTR}.bin")
+      if [[ "${M_BYTES}" -ne 384 ]]; then
+        echo "[ERROR] Expected 384 bytes in m-${LSTR}.bin, got ${M_BYTES}" >&2
+        rm -f "${TIEQ1_DIR}/tieq1x3_m.bin.tmp"
         exit 1
       fi
+      dd if="${TIEQ1_DIR}/m-${LSTR}.bin" of="${TIEQ1_DIR}/tieq1x3_m.bin.tmp" bs=384 seek="${il}" conv=notrunc status=none
+    done
+    mv -f "${TIEQ1_DIR}/tieq1x3_m.bin.tmp" "${TIEQ1_DIR}/tieq1x3_m.bin"
+    BYTES=$(wc -c < "${TIEQ1_DIR}/tieq1x3_m.bin")
+    if [[ "${BYTES}" -ne 15360 ]]; then
+      echo "[ERROR] Expected 15360 bytes in tieq1x3_m.bin, got ${BYTES}" >&2
+      exit 1
     fi
   fi
 else

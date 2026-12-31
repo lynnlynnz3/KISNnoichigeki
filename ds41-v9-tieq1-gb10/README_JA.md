@@ -105,15 +105,24 @@ Open WebUI での対話（`temperature > 0` およびマルチターン）時に
 
 ---
 
-## 4. 1 コマンド導入またはソースビルド（1× DGX Spark GB10 / CUDA 13）
+## 4. 1 コマンド導入またはソースビルド（DGX Spark GB10 および各種 CUDA GPU 対応）
+
+エンジンと全 4 段量子化ツールは **ARM64 / x86_64 Linux・CUDA 12.8 / 13.0** でポータブルにビルド・実行できます（`liburing-dev` は自動検出し未導入時は POSIX `pread` へ自動フォールバック、非 ATS のディスクリート PCIe GPU では `mmap` プールを `cudaHostRegisterMapped` で自動登録します）：
+
+- **対応 `SM_ARCH`**：`sm_121a`（DGX Spark GB10 既定）、`sm_120`（RTX 5090）、`sm_90`（H100）、`sm_89`（RTX 4090）、`sm_86`（RTX 3090 — x86_64 CUDA 12.8.93 で全 10 バイナリのビルドおよび Stage 1〜4・Gate-1 実機検証済み）、`sm_70`（コンパイル確認済み、推論 BF16 は `sm_80+` 推奨）。
+- **メモリ要件の目安**：オフライン量子化・TXDR 検証ツール群（`convert_mxfp4_to_tieq1x3` / `convert_tieq1x3_ldlq` / `convert_txdr_tieq1` / `bench_txdr_tieq1_gate1`）は **1 GiB 未満の VRAM** で動作するため RTX 3090 等の単体 GPU でも実行可能です。552B 全層サービング（`sd_server`）には密層＋KV 用の GPU VRAM（約 22 GiB）と `--cache-gb` に応じたホスト RAM（DGX Spark GB10 の 128 GB UMA なら `97.03 GiB` 全エキスパート 100% 常駐）が必要です。
 
 ```bash
 # 方法 A: 1 コマンド導入（3.9 MiB ビルド済み ARM64 sm_121a・全10バイナリ・SHA256 検証付・重み非同梱）
 ./scripts/install_v9_tieq1_dgx_spark.sh
 
-# 方法 B: ソースから全 10 バイナリをクリーンビルド（0 B スピル）
+# 方法 B: ソースから全 10 バイナリをクリーンビルド
 cd ds41-v9-tieq1-gb10
-make -j8 server tools gate1
+make -j8 all                         # DGX Spark GB10 (sm_121a 既定)
+# make -j8 SM_ARCH=sm_86 all         # RTX 3090 / x86_64 (CUDA 12.8+, liburing 不要)
+# make -j8 SM_ARCH=sm_89 all         # RTX 4090
+# make -j8 SM_ARCH=sm_90 all         # H100 / H200
+# make -j8 SM_ARCH=sm_120 all        # RTX 5090
 
 # 1) DGX Spark ローカル SSD 単体（外部サーバ不要・単機完結）
 GGUF_DIR=/path/to/ds41_gguf \

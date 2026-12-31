@@ -278,6 +278,7 @@ bool convert_layer(
     }
 
     std::atomic<bool> ok{true};
+    std::atomic<int> nonzero_experts{0};
     double sum_rel_err = 0.0;
 
 #pragma omp parallel reduction(+:sum_rel_err)
@@ -365,6 +366,9 @@ bool convert_layer(
                     }
                 }
             }
+            if (ref_sq > 0.0) {
+                nonzero_experts.fetch_add(1, std::memory_order_relaxed);
+            }
             const double rel_err = std::sqrt(err_sq) / std::sqrt(std::max(ref_sq, 1e-24));
             sum_rel_err += rel_err;
             if (rel_err > kMaxRelL2Err) {
@@ -383,6 +387,14 @@ bool convert_layer(
     ::close(fd_d);
     ::close(fd_o);
     if (!ok.load()) {
+        ::unlink(tmp_path);
+        return false;
+    }
+    // 全エキスパートがゼロの場合、MoE テンソルを間引いた疎 GGUF (dense-only / hole-punched) を誤指定した可能性が高いため失敗扱いとする。
+    if (nonzero_experts.load() == 0) {
+        std::fprintf(stderr,
+                     "[L%02d] ERROR: all %d experts have zero down weights — input GGUF appears to be dense-only or hole-punched.\n",
+                     il, kNumExperts);
         ::unlink(tmp_path);
         return false;
     }

@@ -105,15 +105,24 @@ Verified on live Open WebUI (`384`-token Japanese prompt `"2027年に予定さ�
 
 ---
 
-## 4. 1-Command Prebuilt Install or Build from Source (1× DGX Spark GB10 / CUDA 13)
+## 4. 1-Command Prebuilt Install or Build from Source (DGX Spark GB10 & Any CUDA GPU)
+
+The engine and all 4 quantization stages are portable across **ARM64 & x86_64 Linux** and **CUDA 12.8 / 13.0** (`liburing-dev` is auto-detected and falls back cleanly to POSIX `pread`; discrete PCIe GPUs without hardware ATS automatically register the `mmap` expert pool via `cudaHostRegisterMapped`):
+
+- **Supported `SM_ARCH` targets**: `sm_121a` (DGX Spark GB10, default), `sm_120` (RTX 5090), `sm_90` (H100), `sm_89` (RTX 4090), `sm_86` (RTX 3090 — verified E2E on x86_64 CUDA 12.8.93), `sm_70` (compiles cleanly; `sm_80+` recommended for runtime BF16).
+- **Memory note**: Offline quantization (`convert_mxfp4_to_tieq1x3`, `convert_tieq1x3_ldlq`, `convert_txdr_tieq1`, `bench_txdr_tieq1_gate1`) needs **< 1 GiB VRAM** per GPU (runs on any RTX 3090/4090/5090). Full 552B serving (`sd_server`) requires ~22 GiB GPU VRAM (dense + KV + scratch) plus host RAM matching `--cache-gb` (or 128 GB UMA on DGX Spark GB10 for 100% resident `97.03 GiB` TIEQ1).
 
 ```bash
 # Option A: 1-Command Prebuilt ARM64 sm_121a Install (3.9 MiB / 10 binaries, SHA256 verified, no weights)
 ./scripts/install_v9_tieq1_dgx_spark.sh
 
-# Option B: Build all 10 binaries cleanly from source (0 B spill)
+# Option B: Build all 10 binaries cleanly from source
 cd ds41-v9-tieq1-gb10
-make -j8 server tools gate1
+make -j8 all                         # DGX Spark GB10 (sm_121a, default)
+# make -j8 SM_ARCH=sm_86 all         # RTX 3090 / A100-class x86_64 (CUDA 12.8+, no liburing required)
+# make -j8 SM_ARCH=sm_89 all         # RTX 4090
+# make -j8 SM_ARCH=sm_90 all         # H100 / H200
+# make -j8 SM_ARCH=sm_120 all        # RTX 5090
 
 # 1) Standalone GB10 Local SSD (Zero peer / 0 W external node)
 GGUF_DIR=/path/to/ds41_gguf \

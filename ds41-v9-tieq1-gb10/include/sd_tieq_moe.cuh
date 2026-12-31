@@ -447,8 +447,10 @@ private:
     int                  pass1_top_ids_m_ = 0;
     std::vector<int32_t> pass1_delta_hints_;
     bool                 pass1_delta_hints_valid_ = false;
-    uint8_t*         d_delta_scratch_  = nullptr;
-    size_t           delta_pool_bytes_ = 0;
+    uint8_t*         d_delta_scratch_      = nullptr;
+    size_t           delta_pool_bytes_     = 0;
+    // true の場合、非 ATS 環境 (PCIe GPU) 向けに cudaHostRegister 済みのため解放前に cudaHostUnregister が必要
+    bool             delta_host_registered_ = false;
     DeltaExpertJob*  m_delta_jobs_     = nullptr;
     DeltaExpertJob*  d_delta_jobs_     = nullptr;
     int32_t*         m_delta_top_ids_  = nullptr;
@@ -485,9 +487,11 @@ private:
     int         sec_tcp_fds_[kSecTcpWorkers] = {-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
 
     // GPU/UMA 常駐プール（0..n_resident_slots-1 が常駐、その後ろ kTieqScratchMissSlots 個が miss 用）
-    // GB10 Grace Blackwell ATS により mmap(MAP_ANONYMOUS) + MADV_HUGEPAGE を CPU/GPU ゼロコピー共有
-    uint8_t* d_pool_base_ = nullptr;
-    size_t   pool_bytes_  = 0;
+    // GB10 等 ATS 対応 GPU では mmap(MAP_ANONYMOUS) を直接参照し、
+    // 非 ATS の PCIe GPU (RTX 3090/4090/5090/H100 等) では cudaHostRegisterMapped でゼロコピー共有する。
+    uint8_t* d_pool_base_          = nullptr;
+    size_t   pool_bytes_           = 0;
+    bool     pool_host_registered_ = false;
     int n_resident_slots_ = 0;
     int n_total_slots_    = 0;
 

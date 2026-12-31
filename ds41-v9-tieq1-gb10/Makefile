@@ -3,11 +3,13 @@
 # Target: DeepSeek-V4.1-Flash-1214 (552B MoE) on 1x DGX Spark (GB10 sm_121a)
 # ==============================================================================
 # Beginner notes / 初心者向けメモ:
-#   - SM_ARCH controls target GPU architecture:
-#       DGX Spark GB10 = sm_121a (default), RTX 5090 = sm_120, H100 = sm_90, RTX 4090 = sm_89
-#   - Example: make -j8 SM_ARCH=sm_90 all
-#   - --ptxas-options=-v verifies 0 B stack frame / 0 B register spill on all kernels
-#   - Always run build/bench_txdr_tieq1_gate1 to verify 0-error TXDR bit-exactness
+#   - SM_ARCH controls target GPU architecture (works on both x86_64 and ARM64 Linux):
+#       DGX Spark GB10 = sm_121a (default), RTX 5090 = sm_120, H100 = sm_90,
+#       RTX 4090 = sm_89, RTX 3090 = sm_86, V100 = sm_70 (compiles; sm_80+ recommended for runtime BF16)
+#   - Example (RTX 3090 / x86_64): make -j8 SM_ARCH=sm_86 all
+#   - liburing-dev is auto-detected (HAS_LIBURING=1 when installed, else portable POSIX pread fallback)
+#   - --ptxas-options=-v verifies 0 B stack frame / 0 B register spill on TIEQ1/TXDR/PM6_Sim kernels
+#   - Always run build/bench_txdr_tieq1_gate1 to verify TXDR residual stats & 0-error TXDR bit-exactness
 # ==============================================================================
 
 NVCC         ?= $(shell command -v nvcc 2>/dev/null || echo /usr/local/cuda/bin/nvcc)
@@ -15,12 +17,23 @@ CXX          ?= g++
 SM_ARCH      ?= sm_121a
 COMPUTE_ARCH ?= $(patsubst sm_%,compute_%,$(SM_ARCH))
 
+# Auto-detect optional liburing-dev (falls back cleanly to portable POSIX pread when absent)
+HAS_LIBURING ?= $(shell printf '#include <liburing.h>\nint main(){return 0;}\n' | $(CXX) -x c++ - -luring -o /dev/null 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_LIBURING),1)
+  URING_CFLAGS := -DSD_HAS_LIBURING=1
+  URING_LD     := -luring
+else
+  URING_CFLAGS := -DSD_HAS_LIBURING=0
+  URING_LD     :=
+endif
+
 INCLUDES  := -Iinclude
 NVCCFLAGS := -O3 -std=c++17 -gencode arch=$(COMPUTE_ARCH),code=$(SM_ARCH) -use_fast_math \
+             $(URING_CFLAGS) \
              --ptxas-options=-v \
              -Xcompiler '-Wall -Wextra -Wno-unused-function -pthread' \
              $(INCLUDES)
-LDFLAGS   := -lcudart -lcublas -luring -lpthread
+LDFLAGS   := -lcudart -lcublas $(URING_LD) -lpthread
 
 BUILD_DIR := build
 
