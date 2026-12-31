@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <numeric>
+#include <string>
 #include <vector>
 
 namespace {
@@ -227,17 +228,38 @@ __global__ void kernel_tieq1_residual_stats(
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    std::string mxfp4_dir = "/home/lynn/ds41_1214_exact_pack";
+    std::string tieq1_dir = "/home/lynn/ds41_tieq1_153b_pack";
+    std::string calib_path = "/tmp/ds41_tieq1_calib40.bin";
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "-h") == 0 || std::strcmp(argv[i], "--help") == 0) {
+            std::printf("Usage: %s [--mxfp4-dir DIR] [--tieq1-dir DIR] [--calib FILE]\n", argv[0]);
+            return 0;
+        } else if (std::strcmp(argv[i], "--mxfp4-dir") == 0 && i + 1 < argc) mxfp4_dir = argv[++i];
+        else if (std::strcmp(argv[i], "--tieq1-dir") == 0 && i + 1 < argc) tieq1_dir = argv[++i];
+        else if (std::strcmp(argv[i], "--calib") == 0 && i + 1 < argc) calib_path = argv[++i];
+    }
+
     cudaMemcpyToSymbol(c_v3_lut, kHostTieqV3LutL10, sizeof(kHostTieqV3LutL10));
     cublasHandle_t cb; cublasCreate(&cb);
 
     std::vector<uint8_t> m_all(40 * 384);
-    FILE* fm = std::fopen("/home/lynn/ds41_tieq_v3_153b_pack/tieq1x3_m.bin", "rb");
-    if (!fm || std::fread(m_all.data(), 1, m_all.size(), fm) != m_all.size()) return 1;
+    const std::string m_path = tieq1_dir + "/tieq1x3_m.bin";
+    FILE* fm = std::fopen(m_path.c_str(), "rb");
+    if (!fm || std::fread(m_all.data(), 1, m_all.size(), fm) != m_all.size()) {
+        std::fprintf(stderr, "[bench_txdr_tieq1_gate1] ERROR: failed to read %s\n", m_path.c_str());
+        if (fm) std::fclose(fm);
+        return 1;
+    }
     std::fclose(fm);
 
     for (int il : {0, 20, 39}) {
-        FILE* fc = std::fopen("/tmp/ds41_tieq1_calib40.bin", "rb");
+        FILE* fc = std::fopen(calib_path.c_str(), "rb");
+        if (!fc) {
+            std::fprintf(stderr, "[bench_txdr_tieq1_gate1] ERROR: failed to open %s\n", calib_path.c_str());
+            return 1;
+        }
         int32_t hdr[4]; std::fread(hdr, 4, 4, fc); int N = hdr[1], H = hdr[2], K = hdr[3];
         std::vector<uint8_t> splits(N); std::fread(splits.data(), 1, N, fc);
         std::fseek(fc, static_cast<long>((static_cast<size_t>(N)*H*2 + static_cast<size_t>(N)*K*2)*il), SEEK_CUR);
@@ -270,10 +292,16 @@ int main() {
         cudaMalloc(&d_hist, 3*15*15*8); cudaMalloc(&d_se, 6*8);
         cudaMemset(d_hist, 0, 3*15*15*8); cudaMemset(d_se, 0, 6*8);
 
-        char mfn[256], tfn[256];
-        std::snprintf(mfn, sizeof(mfn), "/home/lynn/ds41_1214_exact_pack/hot-%02d.bin", il);
-        std::snprintf(tfn, sizeof(tfn), "/home/lynn/ds41_tieq_v3_153b_pack/hot-%02d.bin", il);
+        char mfn[512], tfn[512];
+        std::snprintf(mfn, sizeof(mfn), "%s/hot-%02d.bin", mxfp4_dir.c_str(), il);
+        std::snprintf(tfn, sizeof(tfn), "%s/hot-%02d.bin", tieq1_dir.c_str(), il);
         FILE* fmx = std::fopen(mfn, "rb"); FILE* ft1 = std::fopen(tfn, "rb");
+        if (!fmx || !ft1) {
+            std::fprintf(stderr, "[bench_txdr_tieq1_gate1] ERROR: failed to open %s or %s\n", mfn, tfn);
+            if (fmx) std::fclose(fmx);
+            if (ft1) std::fclose(ft1);
+            return 1;
+        }
         std::vector<uint8_t> hmx(mx_b), ht1(kTieq1ExpBytes);
         std::vector<float> hig(kFfnNeurons), hir(kFfnNeurons);
         std::vector<double> imp(kFfnNeurons); std::vector<int32_t> perm(kFfnNeurons);

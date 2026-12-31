@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <numeric>
+#include <string>
 #include <vector>
 
 namespace {
@@ -140,15 +141,35 @@ __global__ void kernel_collect_9ctx(
     }
 }
 }
-int main() {
+int main(int argc, char** argv) {
+    std::string mxfp4_dir = "/home/lynn/ds41_1214_exact_pack";
+    std::string tieq1_dir = "/home/lynn/ds41_tieq1_153b_pack";
+    std::string calib_path = "/tmp/ds41_tieq1_calib40.bin";
+    std::string out_path = "/tmp/txdr_tieq1_9ctx.bin";
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "-h") == 0 || std::strcmp(argv[i], "--help") == 0) {
+            std::printf("Usage: %s [--mxfp4-dir DIR] [--tieq1-dir DIR] [--calib FILE] [--out FILE]\n", argv[0]);
+            return 0;
+        } else if (std::strcmp(argv[i], "--mxfp4-dir") == 0 && i + 1 < argc) mxfp4_dir = argv[++i];
+        else if (std::strcmp(argv[i], "--tieq1-dir") == 0 && i + 1 < argc) tieq1_dir = argv[++i];
+        else if (std::strcmp(argv[i], "--calib") == 0 && i + 1 < argc) calib_path = argv[++i];
+        else if (std::strcmp(argv[i], "--out") == 0 && i + 1 < argc) out_path = argv[++i];
+    }
     cudaMemcpyToSymbol(c_v3_lut, kHostTieqV3LutL10, sizeof(kHostTieqV3LutL10));
     cublasHandle_t cb; cublasCreate(&cb);
     std::vector<uint8_t> m_all(40*384);
-    FILE* fm = std::fopen("/home/lynn/ds41_tieq_v3_153b_pack/tieq1x3_m.bin", "rb");
-    if (!fm || std::fread(m_all.data(), 1, m_all.size(), fm) != m_all.size()) return 1; std::fclose(fm);
+    const std::string m_path = tieq1_dir + "/tieq1x3_m.bin";
+    FILE* fm = std::fopen(m_path.c_str(), "rb");
+    if (!fm || std::fread(m_all.data(), 1, m_all.size(), fm) != m_all.size()) {
+        std::fprintf(stderr, "[gen_txdr_tieq1_lut] ERROR: failed to read %s\n", m_path.c_str());
+        if (fm) std::fclose(fm);
+        return 1;
+    }
+    std::fclose(fm);
     unsigned long long* d_cnt9; cudaMalloc(&d_cnt9, 9*15*8); cudaMemset(d_cnt9, 0, 9*15*8);
     for (int il : {0, 20, 39}) {
-        FILE* fc = std::fopen("/tmp/ds41_tieq1_calib40.bin", "rb");
+        FILE* fc = std::fopen(calib_path.c_str(), "rb");
+        if (!fc) { std::fprintf(stderr, "[gen_txdr_tieq1_lut] ERROR: failed to open %s\n", calib_path.c_str()); return 1; }
         int32_t hdr[4]; std::fread(hdr,4,4,fc); int N=hdr[1], H=hdr[2], K=hdr[3];
         std::vector<uint8_t> splits(N); std::fread(splits.data(),1,N,fc);
         std::fseek(fc, long((size_t(N)*H*2 + size_t(N)*K*2)*il), SEEK_CUR);
@@ -165,8 +186,11 @@ int main() {
         cudaMalloc(&d_mx,mx_b); cudaMalloc(&d_t1,kTieq1ExpBytes); cudaMalloc(&d_rmsk,n_tr);
         cudaMalloc(&d_rot,size_t(kFfnNeurons)*3*H*4); cudaMalloc(&d_G,size_t(kFfnNeurons)*n_tr*4); cudaMalloc(&d_U,size_t(kFfnNeurons)*n_tr*4);
         cudaMalloc(&d_dn2,kFfnNeurons*4); cudaMalloc(&d_tt,n_tr*4); cudaMalloc(&d_ig,kFfnNeurons*4); cudaMalloc(&d_ir,kFfnNeurons*4); cudaMalloc(&d_perm,kFfnNeurons*4);
-        char mfn[256], tfn[256]; std::snprintf(mfn,256,"/home/lynn/ds41_1214_exact_pack/hot-%02d.bin",il); std::snprintf(tfn,256,"/home/lynn/ds41_tieq_v3_153b_pack/hot-%02d.bin",il);
+        char mfn[512], tfn[512];
+        std::snprintf(mfn, sizeof(mfn), "%s/hot-%02d.bin", mxfp4_dir.c_str(), il);
+        std::snprintf(tfn, sizeof(tfn), "%s/hot-%02d.bin", tieq1_dir.c_str(), il);
         FILE* fmx=std::fopen(mfn,"rb"), *ft1=std::fopen(tfn,"rb");
+        if (!fmx || !ft1) { std::fprintf(stderr, "[gen_txdr_tieq1_lut] ERROR: failed to open %s or %s\n", mfn, tfn); return 1; }
         std::vector<uint8_t> hmx(mx_b), ht1(kTieq1ExpBytes); std::vector<float> hig(kFfnNeurons), hir(kFfnNeurons);
         std::vector<double> imp(kFfnNeurons); std::vector<int32_t> perm(kFfnNeurons); const float one=1, zero=0;
         for (int e=0; e<8; ++e) {
@@ -192,7 +216,7 @@ int main() {
         cudaFree(d_G); cudaFree(d_U); cudaFree(d_dn2); cudaFree(d_tt); cudaFree(d_ig); cudaFree(d_ir); cudaFree(d_perm);
     }
     std::vector<unsigned long long> h9(9*15); cudaMemcpy(h9.data(), d_cnt9, 9*15*8, cudaMemcpyDeviceToHost);
-    FILE* fo = std::fopen("/tmp/txdr_tieq1_9ctx.bin", "wb"); std::fwrite(h9.data(), 8, 9*15, fo); std::fclose(fo);
+    FILE* fo = std::fopen(out_path.c_str(), "wb"); std::fwrite(h9.data(), 8, 9*15, fo); std::fclose(fo);
     std::printf("COLLECTED_9CTX_OK\n");
     return 0;
 }

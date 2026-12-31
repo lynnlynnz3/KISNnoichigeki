@@ -349,10 +349,61 @@ __global__ void kernel_verify_txdr_tieq1_exact(
 } // namespace
 
 int main(int argc, char** argv) {
-    int il = (argc > 1) ? std::atoi(argv[1]) : 0;
-    int max_exps = (argc > 2) ? std::atoi(argv[2]) : 8;
-    std::string out_path = (argc > 3) ? argv[3] : "";
-    bool do_verify = (argc > 4) ? (std::atoi(argv[4]) != 0) : true;
+    // Support both legacy positional arguments:
+    //   convert_txdr_tieq1 <layer_idx> <max_exps> <out_path> [verify_0_or_1]
+    // and named CLI flags:
+    //   --layer N --max-exps N --out PATH --verify 0|1
+    //   --mxfp4-dir DIR --tieq1-dir DIR --calib FILE
+    int il = 0;
+    int max_exps = 384;
+    std::string out_path;
+    bool do_verify = true;
+    std::string mxfp4_dir = "/home/lynn/ds41_1214_exact_pack";
+    std::string tieq1_dir = "/home/lynn/ds41_tieq1_153b_pack";
+    std::string calib_path = "/tmp/ds41_tieq1_calib40.bin";
+
+    int pos_idx = 0;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "-h") == 0 || std::strcmp(argv[i], "--help") == 0) {
+            std::printf(
+                "Usage: %s [layer_idx] [max_exps] [out_path] [verify] [options]\n"
+                "Options:\n"
+                "  --layer N          Layer index 0..39 (default: 0)\n"
+                "  --max-exps N       Number of experts 1..384 (default: 384)\n"
+                "  --out PATH         Output TXDR layer file (e.g. txdr_pack/hot-00.bin)\n"
+                "  --verify 0|1       Inline GPU bit-exactness verification (default: 1)\n"
+                "  --mxfp4-dir DIR    Input MXFP4 exact pack directory\n"
+                "  --tieq1-dir DIR    Input TIEQ1 1.531 bpw pack directory (contains tieq1x3_m.bin)\n"
+                "  --calib FILE       Input 40-layer calibration binary (calib40.bin)\n",
+                argv[0]);
+            return 0;
+        } else if (std::strcmp(argv[i], "--layer") == 0 && i + 1 < argc) {
+            il = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--max-exps") == 0 && i + 1 < argc) {
+            max_exps = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
+            out_path = argv[++i];
+        } else if (std::strcmp(argv[i], "--verify") == 0 && i + 1 < argc) {
+            do_verify = (std::atoi(argv[++i]) != 0);
+        } else if (std::strcmp(argv[i], "--mxfp4-dir") == 0 && i + 1 < argc) {
+            mxfp4_dir = argv[++i];
+        } else if (std::strcmp(argv[i], "--tieq1-dir") == 0 && i + 1 < argc) {
+            tieq1_dir = argv[++i];
+        } else if (std::strcmp(argv[i], "--calib") == 0 && i + 1 < argc) {
+            calib_path = argv[++i];
+        } else if (argv[i][0] != '-') {
+            if (pos_idx == 0) il = std::atoi(argv[i]);
+            else if (pos_idx == 1) max_exps = std::atoi(argv[i]);
+            else if (pos_idx == 2) out_path = argv[i];
+            else if (pos_idx == 3) do_verify = (std::atoi(argv[i]) != 0);
+            ++pos_idx;
+        }
+    }
+
+    if (il < 0 || il >= 40 || max_exps <= 0 || max_exps > 384) {
+        std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: invalid layer=%d or max_exps=%d\n", il, max_exps);
+        return 1;
+    }
 
     cudaMemcpyToSymbol(c_v3_lut, kHostTieqV3LutL10, sizeof(kHostTieqV3LutL10));
     cudaMemcpyToSymbol(c_huff_len, sd_txdr_t1::kHuffLen, sizeof(sd_txdr_t1::kHuffLen));
@@ -361,11 +412,20 @@ int main(int argc, char** argv) {
     cublasHandle_t cb; cublasCreate(&cb);
 
     std::vector<uint8_t> m_all(40 * 384);
-    FILE* fm = std::fopen("/home/lynn/ds41_tieq_v3_153b_pack/tieq1x3_m.bin", "rb");
-    if (!fm || std::fread(m_all.data(), 1, m_all.size(), fm) != m_all.size()) return 1;
+    const std::string m_path = tieq1_dir + "/tieq1x3_m.bin";
+    FILE* fm = std::fopen(m_path.c_str(), "rb");
+    if (!fm || std::fread(m_all.data(), 1, m_all.size(), fm) != m_all.size()) {
+        std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: failed to read %s\n", m_path.c_str());
+        if (fm) std::fclose(fm);
+        return 1;
+    }
     std::fclose(fm);
 
-    FILE* fc = std::fopen("/tmp/ds41_tieq1_calib40.bin", "rb");
+    FILE* fc = std::fopen(calib_path.c_str(), "rb");
+    if (!fc) {
+        std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: failed to open calib %s\n", calib_path.c_str());
+        return 1;
+    }
     int32_t hdr[4]; std::fread(hdr, 4, 4, fc); int N = hdr[1], H = hdr[2], K = hdr[3];
     std::vector<uint8_t> splits(N); std::fread(splits.data(), 1, N, fc);
     std::fseek(fc, long((size_t(N) * H * 2 + size_t(N) * K * 2) * il), SEEK_CUR);
@@ -391,11 +451,22 @@ int main(int argc, char** argv) {
     cudaMalloc(&d_txdr, 16u*1024u*1024u); cudaMalloc(&d_bad, 4); cudaMalloc(&d_maxe, 4);
     cudaMemset(d_bad, 0, 4); cudaMemset(d_maxe, 0, 4);
 
-    char mfn[256], tfn[256];
-    std::snprintf(mfn, 256, "/home/lynn/ds41_1214_exact_pack/hot-%02d.bin", il);
-    std::snprintf(tfn, 256, "/home/lynn/ds41_tieq_v3_153b_pack/hot-%02d.bin", il);
+    char mfn[512], tfn[512];
+    std::snprintf(mfn, sizeof(mfn), "%s/hot-%02d.bin", mxfp4_dir.c_str(), il);
+    std::snprintf(tfn, sizeof(tfn), "%s/hot-%02d.bin", tieq1_dir.c_str(), il);
     FILE* fmx = std::fopen(mfn, "rb"), *ft1 = std::fopen(tfn, "rb");
+    if (!fmx || !ft1) {
+        std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: failed to open %s or %s\n", mfn, tfn);
+        if (fmx) std::fclose(fmx);
+        if (ft1) std::fclose(ft1);
+        return 1;
+    }
     FILE* fout = out_path.empty() ? nullptr : std::fopen(out_path.c_str(), "wb");
+    if (!out_path.empty() && !fout) {
+        std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: failed to open output %s\n", out_path.c_str());
+        std::fclose(fmx); std::fclose(ft1);
+        return 1;
+    }
     // Reserve 4096-byte aligned expert index table at start of layer file: [384 * {uint64_t off, uint32_t sz, uint32_t t2_end_off}]
     struct ExpIdx { uint64_t off; uint32_t sz; uint32_t t2_end; };
     std::vector<ExpIdx> exp_idx(384, {0, 0, 0});

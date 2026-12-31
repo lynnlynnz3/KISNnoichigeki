@@ -95,3 +95,23 @@ TXDR_SECONDARY=tcp://<対向IP>:19895 ./scripts/run_ds41_v9_tieq1_dual.sh
 # 4) 疎通・Swap=0 確認:
 ./scripts/test_smoke.sh 18445
 ```
+
+---
+
+## 元 DS41-552B MXFP4 GGUF からの一括 TIEQ1 / TXDR エンコード (`encode_ds41_v9_tieq1.sh`)
+
+元 GGUF からの全 4 段変換バイナリ（`gguf_to_ds41_exact_pack` / `bench_collect_tieq1_calib` / `convert_mxfp4_to_tieq1x3`・`convert_tieq1x3_ldlq` / `convert_txdr_tieq1` インライン 0 誤差 GPU 検証付き）をすべて同梱しており、再開可能な 1 本のスクリプトで一括生成できます：
+
+```bash
+# ゼロから全40層を一括生成（GGUF -> MXFP4 -> calib40 -> TIEQ1 97.03 GiB -> Bit-Exact TXDR 183.05 GiB）
+./scripts/encode_ds41_v9_tieq1.sh \
+  --gguf-dir  /path/to/ds41_1214_gguf \
+  --mxfp4-dir /path/to/staging_mxfp4_exact_pack \
+  --tieq1-dir /path/to/ds41_tieq1_153b_pack \
+  --txdr-dir  /path/to/ds41_txdr_tieq1_pack
+
+# オプション: LDL-Q 最適化版 (--ldlq) や途中再開 (--skip-mxfp4 / --start-layer / --dry-run)
+./scripts/encode_ds41_v9_tieq1.sh --help
+```
+
+Stage 4 が全 40 層 `Errs=0 PASS!` で完了したら、中間フォルダの `--mxfp4-dir`（`271 GiB`）は削除して構いません（推論実行時は **MXFP4 重みゼロ** で動作します）。

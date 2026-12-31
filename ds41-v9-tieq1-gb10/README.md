@@ -95,3 +95,23 @@ TXDR_SECONDARY=tcp://<PEER-IP>:19895 ./scripts/run_ds41_v9_tieq1_dual.sh
 # 4) Smoke test & Swap=0 verification:
 ./scripts/test_smoke.sh 18445
 ```
+
+---
+
+## Re-Encoding from Original DS41-552B MXFP4 GGUF (`encode_ds41_v9_tieq1.sh`)
+
+All 4 offline conversion stages are bundled (`gguf_to_ds41_exact_pack`, `bench_collect_tieq1_calib`, `convert_mxfp4_to_tieq1x3` / `convert_tieq1x3_ldlq`, and `convert_txdr_tieq1` with inline 0-error GPU verification) and orchestrated by a single resumable script:
+
+```bash
+# Full from-scratch conversion (GGUF -> MXFP4 -> calib40 -> TIEQ1 97.03 GiB -> Bit-Exact TXDR 183.05 GiB)
+./scripts/encode_ds41_v9_tieq1.sh \
+  --gguf-dir  /path/to/ds41_1214_gguf \
+  --mxfp4-dir /path/to/staging_mxfp4_exact_pack \
+  --tieq1-dir /path/to/ds41_tieq1_153b_pack \
+  --txdr-dir  /path/to/ds41_txdr_tieq1_pack
+
+# Optional: use LDL-Q base encoder (--ldlq) or resume from existing MXFP4 pack (--skip-mxfp4)
+./scripts/encode_ds41_v9_tieq1.sh --help
+```
+
+Once Stage 4 finishes with `Errs=0/543640453120 PASS!`, you can delete the staging `--mxfp4-dir` (`271 GiB`) — runtime uses **0 MXFP4 weights**.
