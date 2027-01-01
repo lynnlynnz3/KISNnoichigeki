@@ -36,10 +36,17 @@
 | **Local Gen5 NVMe *(Conservative `10.0 GiB/s` Est.\*)*** | **`~16.06 tok/s`** | **`~15.72 tok/s`** | **`~13.59 tok/s`** | **`~32.5 tok/s`** | — | [`automaton_schedule_gen5_10g.asch`](asch/synapse_direct_v81/automaton_schedule_gen5_10g.asch) |
 
 ### One-Command Install on 1× NVIDIA DGX Spark (Prebuilt ARM64 `sm_121a` V8.1 Package)
-Download [`ds41-mxfp4-lossless-gb10-v8.1-synapse-direct-arm64.tar.gz`](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/ds41-mxfp4-lossless-gb10-v8.1) (`164 MiB`, prebuilt `libggml-cuda.so`, pinned DS41 `libllama.so`, `ds41_synapse_direct_routers.bin`, `ds41_hot_manifest.bin`, and Gen4/Gen5 `.asch` schedules) automatically via:
+Download [`ds41-mxfp4-lossless-gb10-v8.1-synapse-direct-arm64.tar.gz`](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/ds41-mxfp4-lossless-gb10-v8.1) (prebuilt `libggml-cuda.so`, pinned DS41 `libllama.so`, `gguf_to_ds41_exact_pack`, `ds41_synapse_direct_routers.bin`, `ds41_hot_manifest.bin`, `ds41_1214_meta_h64_stub`, and Gen4/Gen5 `.asch` schedules) automatically via:
 ```bash
 ./scripts/install_mxfp4_v81_dgx_spark.sh
 ```
+
+### Required Model Assets (`MODEL_GGUF` / `EXACT_PACK` / `H64_STUB`)
+| Variable | What it is | Where to obtain / generate |
+|---|---|---|
+| `MODEL_GGUF` | First shard (`*-00001-of-00044.gguf`) of official `DeepSeek-V4.1-Flash-1214` MXFP4 GGUF (used for Attention / Router / Shared Expert / Engram / Embeddings) | Download official weights from Hugging Face [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) and convert/download as `llama.cpp`-compatible MXFP4 GGUF shards. |
+| `EXACT_PACK` | `hot-00.bin..hot-39.bin` (`271 GiB`, 8 KiB-aligned unmodified 4-bit MXFP4 routed experts, `KL = 0.000`) | Generate directly from the MXFP4 GGUF directory using bundled [`scripts/build_ds41_exact_pack.sh`](scripts/build_ds41_exact_pack.sh) (wraps [`src/gguf_to_ds41_exact_pack.cpp`](src/gguf_to_ds41_exact_pack.cpp)):<br>`/opt/ds41-mxfp4-lossless/scripts/build_ds41_exact_pack.sh /path/to/ds41_mxfp4_gguf_dir /path/to/ds41_1214_exact_pack 16` |
+| `H64_STUB` | `ds41_h64vq_L00.bin..L39.bin` (`532 KiB` total, weight-free `KISNH64V` shape-metadata header for V8/V8.1 Pure MXFP4 mode) | **Bundled & auto-installed** at `/opt/ds41-mxfp4-lossless/models/ds41_1214_meta_h64_stub` (and auto-generated on demand by [`scripts/gen_h64_meta_stub.py`](scripts/gen_h64_meta_stub.py)). Launchers default to this path automatically. |
 
 ---
 

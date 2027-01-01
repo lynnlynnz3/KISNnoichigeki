@@ -7,7 +7,10 @@ set -euo pipefail
 INSTALL_ROOT="${INSTALL_ROOT:-/opt/ds41-mxfp4-lossless}"
 MODEL_GGUF="${MODEL_GGUF:?Set MODEL_GGUF to DeepSeek-V4.1-Flash-1214-MXFP4-experts-r844-00001-of-00044.gguf}"
 EXACT_PACK="${EXACT_PACK:?Set EXACT_PACK to ds41_1214_exact_pack directory}"
-H64_STUB="${H64_STUB:?Set H64_STUB to ds41_1214_meta_h64_stub directory}"
+H64_STUB="${H64_STUB:-${INSTALL_ROOT}/models/ds41_1214_meta_h64_stub}"
+if [[ ! -f "${H64_STUB}/ds41_h64vq_L00.bin" ]]; then
+  python3 "${INSTALL_ROOT}/scripts/gen_h64_meta_stub.py" --out-dir "${H64_STUB}"
+fi
 DSPARK_GGUF="${DSPARK_GGUF:-${INSTALL_ROOT}/models/dspark-1214-exps-q2k.gguf}"
 ZR_ROUTERS="${ZR_ROUTERS:-${INSTALL_ROOT}/models/ds41_synapse_direct_routers.bin}"
 HOT_MANIFEST="${HOT_MANIFEST:-${INSTALL_ROOT}/models/ds41_hot_manifest.bin}"

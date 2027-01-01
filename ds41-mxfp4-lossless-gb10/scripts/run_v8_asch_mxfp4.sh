@@ -9,7 +9,10 @@ BIN_DIR="${BIN_DIR:-/opt/ds41-mxfp4-lossless/bin}"
 ASCH_DIR="${ASCH_DIR:-$(cd "$(dirname "$0")/../asch" && pwd)}"
 MODEL_GGUF="${MODEL_GGUF:?Set MODEL_GGUF to DeepSeek-V4.1-Flash-1214 MXFP4 GGUF}"
 EXACT_PACK="${EXACT_PACK:?Set EXACT_PACK to 271 GiB exact MXFP4 pack dir (local NVMe or RoCE NVMe-oF mount)}"
-H64_STUB="${H64_STUB:?Set H64_STUB to meta_h64_stub dir}"
+H64_STUB="${H64_STUB:-/opt/ds41-mxfp4-lossless/models/ds41_1214_meta_h64_stub}"
+if [[ ! -f "${H64_STUB}/ds41_h64vq_L00.bin" && -f "$(dirname "$0")/gen_h64_meta_stub.py" ]]; then
+  python3 "$(dirname "$0")/gen_h64_meta_stub.py" --out-dir "${H64_STUB}"
+fi
 DSPARK_GGUF="${DSPARK_GGUF:?Set DSPARK_GGUF to compact Q2_K DSpark GGUF}"
 CHAT_TEMPLATE="${CHAT_TEMPLATE:-$(dirname "$0")/ds41_chat_template.jinja}"
 HOT_MANIFEST="${HOT_MANIFEST:-/tmp/ds41_hot_manifest.bin}"

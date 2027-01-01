@@ -127,6 +127,16 @@
 
 ---
 
+## 必要なモデルファイルと入手・生成方法（`MODEL_GGUF` / `EXACT_PACK` / `H64_STUB`）
+
+| 環境変数 | 内容 | 入手・生成方法 |
+|---|---|---|
+| `MODEL_GGUF` | `DeepSeek-V4.1-Flash-1214` MXFP4 GGUF の先頭シャード（`*-00001-of-00044.gguf` 等。Attention / Router / Shared Expert / Engram 読込用） | Hugging Face 公式 [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) から公式モデルを取得し、`llama.cpp` 互換の MXFP4 GGUF シャード群を用意します。 |
+| `EXACT_PACK` | `hot-00.bin..hot-39.bin`（`271 GiB`、無改変 4-bit MXFP4 Expert の 8 KiB 整列パック、`KL = 0.000`） | 同梱の [`scripts/build_ds41_exact_pack.sh`](scripts/build_ds41_exact_pack.sh)（[`src/gguf_to_ds41_exact_pack.cpp`](src/gguf_to_ds41_exact_pack.cpp)）で上記 GGUF ディレクトリから生成します:<br>`/opt/ds41-mxfp4-lossless/scripts/build_ds41_exact_pack.sh /path/to/ds41_mxfp4_gguf_dir /path/to/ds41_1214_exact_pack 16` |
+| `H64_STUB` | `ds41_h64vq_L00.bin..L39.bin`（合計 `532 KiB`、V8/V8.1 Pure MXFP4 用の重みなし形状メタデータヘッダ） | **パッケージ標準同梱＆自動生成対応**（既定パス `/opt/ds41-mxfp4-lossless/models/ds41_1214_meta_h64_stub`、[`scripts/gen_h64_meta_stub.py`](scripts/gen_h64_meta_stub.py)）。未指定でもランチャーが自動で参照・生成します。 |
+
+---
+
 ## 謝辞・先行研究・クリーンルーム監査（Credits & Clean-Room Audit）
 
 本パッケージのコード（`src/unit_gpu_v8_asch_mxfp4.cu`, `asch/automaton_scheduler_compiler.py`, スクリプト群）はすべて **100% クリーンルーム独自実装（MIT ライセンス・他プロジェクトからのコード流用ゼロ）** です。`knapcio/ds41-fast` の全 809 ソースファイルとの自動照合により、**共通関数名 0 件・独自ロジックの連続 3 行一致 0 件**（一致は標準 ARM64 `dmb osh` バリア慣用句のみ）を確認済みです。
