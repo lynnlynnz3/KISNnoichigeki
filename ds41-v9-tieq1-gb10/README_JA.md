@@ -82,6 +82,22 @@ NVIDIA DGX Spark（GB10, `128 GB` Unified Memory）**1 台**で **`DeepSeek-V4.1
 | **★ `L0–L39 SD_TXDR_PREFIX=1`** *(Tier-2 残差のみ・ローカル SSD 単体 0 W)* | **`15.06 tok/s`** | **`30.00`** | **`24.21`** | **`12.35`**・後鳥羽上皇・北条義時 | **`8 / 8` 完全正解** (`216.9 ms/trig`・ローカル `3.4×`) |
 | `L0–L39 SD_TXDR_PREFIX=2` *(Tier-2+1・ローカル SSD 単体)* | `11.31 tok/s` | `27.50` | `17.07` | `10.92`・後鳥羽上皇・北条義時 | **`8 / 8` 完全正解** |
 
+### 2C. 同一マシン・単機完結比較（`ds41-fast v0.22.1` vs KISN V9 — Stock Gen4 NVMe `4.85 GiB/s`, RDMA なし・外部 0 W）
+
+**同一の Stock PCIe Gen4 NVMe DGX Spark GB10 単体**（CUDA 13.0・RDMA なし・外部サーバ 0 W・`Swap = 0 B`）での直接実測比較です：[`ds41-fast` 8問 JSON](benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41-fast` `speedbench balanced` JSON](benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json)。
+
+| 単機 Gen4 / RDMA なし比較 | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 常駐 125/384体)* | **KISN V9 `PM6_Sim 0.60`** *(単体ローカル 40層 Full TXDR)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(単体ローカル Tier-2 残差)* |
+|---|---:|---:|---:|
+| **6 ドメイン平均 E2E** *(同一 8 問)* | `9.34` (Cold) / **`10.53 tok/s`** (Warm) | `9.62 tok/s` | **`15.06 tok/s`** *(Warm 比 **+43%**)* |
+| **コード (`code_py`) E2E** | `6.69` / **`8.57 tok/s`** (Dec `11.20`) | **`26.83 tok/s`** *(**3.1×**)* | **`30.00 tok/s`** *(**3.5×**)* |
+| **数学 (`math_proof`) E2E** | `8.31` / **`10.67 tok/s`** | **`15.90 tok/s`** *(**1.5×**)* | **`24.21 tok/s`** *(**2.3×**)* |
+| **承久の乱 (`ja_jokyu`) E2E** | `12.40` / **`13.99 tok/s`** | `7.40 tok/s` | `12.35 tok/s` |
+| **短文 TTFT（初回待ち）** | `2.08–4.62 秒` *(speedbench 中央値 `4.76 秒`)* | **`~0.15–0.4 秒`** | **`~0.15–0.4 秒`** |
+| **通常推論の Expert SSD 読込** | あり（`259/384` 体非常駐） | **なし**（`384/384` 全常駐） | **なし**（`384/384` 全常駐） |
+| **8 問品質** | **8 / 8** *(原モデル完全一致・1M ctx・Vision)* | **8 / 8 完全正解** *(0 bit差復元)* | **8 / 8 完全正解** *(高速 Tier-2 残差)* |
+
+*（同一 Stock Gen4 GB10 + CUDA 13.0 での `ds41-fast v0.22.1` 公式 `speedbench --mode balanced` 実測は C1 geomean `11.2 tok/s` Decode / `7.18 tok/s` E2E、C4 `11.83`、C8 `11.89 tok/s`。公式公表値 `21.8 tok/s` は PCIe Gen5 `10 GB/s` NVMe ＋ CUDA 13.5.79 環境での数値です。）*
+
 ---
 
 ## 3. うまくいかなかった実験の正直な記録（陰性結果）

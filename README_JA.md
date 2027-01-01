@@ -37,6 +37,22 @@
 | **V9 `PM6_Sim ±0.45 rad (±θ 共役)` デュアルパス** (`--pm-angle 0.45 --pm-conj`) | **`8.43 tok/s`** | **`24.61`** / **`13.08`** | `6.26` | **`8 / 8` 完全正解**（`後鳥羽上皇・藤原光親・大江親広・北条義時・泰時`） |
 | **V9 確率許容型フル Crossword (`B=12`, `--crossword-full`)** | `1.48 tok/s` | — | — | **`8 / 8` 分布保存ロスレス**（`6.4〜10.1 / 12` tok/盤面） |
 
+### 同一マシン・単機完結比較 — Stock Gen4 NVMe DGX Spark (`4.85 GiB/s`, RDMA なし・外部 0 W, `Swap = 0 B`)
+
+**同一の Stock PCIe Gen4 NVMe DGX Spark GB10 単体**（CUDA 13.0・RDMA/100GbE なし・外部サーバ 0 W・`T = 0.0`）での直接実測比較です：[`ds41-fast` 8問 JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41-fast` `speedbench balanced` JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 JSON](ds41-v9-tieq1-gb10/benchmarks/v9_layer_prefix_ab.json)。
+
+| 単機 Gen4 NVMe・RDMA なし比較 | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 常駐 125/384体)* | **KISN V9 `PM6_Sim 0.60`** *(単体ローカル 40層 Full TXDR)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(単体ローカル Tier-2 残差)* |
+|---|---:|---:|---:|
+| **6 ドメイン平均 E2E** *(同一 8 問)* | `9.34` (Cold) / **`10.53 tok/s`** (Warm) | `9.62 tok/s` | **`15.06 tok/s`** *(Warm 比 **+43%**)* |
+| **コード生成 (`code_py`) E2E** | `6.69` (Cold) / **`8.57 tok/s`** (Warm; Dec `11.20`) | **`26.83 tok/s`** *(**3.1×**)* | **`30.00 tok/s`** *(**3.5×**)* |
+| **数学証明 (`math_proof`) E2E** | `8.31` (Cold) / **`10.67 tok/s`** (Warm) | **`15.90 tok/s`** *(**1.5×**)* | **`24.21 tok/s`** *(**2.3×**)* |
+| **承久の乱 (`ja_jokyu`) E2E** | `12.40` (Cold) / **`13.99 tok/s`** (Warm) | `7.40 tok/s` | `12.35 tok/s` |
+| **短文 TTFT（初回応答待ち）** | `2.08–4.62 秒` *(speedbench 中央値 `4.76 秒`)* | **`~0.15–0.4 秒`** | **`~0.15–0.4 秒`** |
+| **通常推論の Expert SSD 読込** | あり（`259/384` 体が非常駐） | **なし**（`384/384` 100% RAM 常駐） | **なし**（`384/384` 100% RAM 常駐） |
+| **8 問品質 & 仕様** | **8 / 8** *(原モデル完全一致・1M ctx・Vision)* | **8 / 8 完全正解** *(発火部 0 bit差復元)* | **8 / 8 完全正解** *(高速 Tier-2 残差)* |
+
+*※同一 Stock Gen4 GB10 (CUDA 13.0) での `ds41-fast v0.22.1` 公式 `speedbench --mode balanced` 実測は C1 geomean **`11.2 tok/s`** Decode / **`7.18 tok/s`** E2E（C4 `11.83` / C8 `11.89 tok/s`, `18/18` valid, `Swap = 0 B`）。公式公表値 `21.8 tok/s` は PCIe Gen5 (`10 GB/s`) NVMe ＋ CUDA 13.5.79 環境での数値です。*
+
 ---
 
 > **100% 無改変公式 4-bit MXFP4 (`KL = 0.000`) · 汎用 `llama.cpp` ドロップイン CUDA エンジン · 汎用 `'ASCH'` v1.1 オートマトン・コンパイラ · Zero-Sudo 100GbE/200GbE RoCEv2 ＋ Tier-2 RAM キャッシュ · 全 4 モデル対応 (`DeepSeek-V4.1-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · `Swap = 0 B`**

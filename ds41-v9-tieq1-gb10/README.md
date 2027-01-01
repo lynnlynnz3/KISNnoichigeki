@@ -82,6 +82,22 @@ Measured across the same 8 prompts (`T = 0.0`, `Swap = 0 B`, `Sub1152_PM6_45` / 
 | **★ `L0–L39 SD_TXDR_PREFIX=1`** *(Tier-2 outlier only, Local SSD 0 W peer)* | **`15.06 tok/s`** | **`30.00`** | **`24.21`** | **`12.35`** · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** (`216.9 ms/trig`, `3.4×` faster local) |
 | `L0–L39 SD_TXDR_PREFIX=2` *(Tier-2 + Tier-1, Local SSD)* | `11.31 tok/s` | `27.50` | `17.07` | `10.92` · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** |
 
+### 2C. Same-Machine Standalone Comparison (`ds41-fast v0.22.1` vs. KISN V9 — Stock Gen4 NVMe `4.85 GiB/s`, No RDMA / 0 W Peer)
+
+Measured back-to-back on the **exact same stock PCIe Gen4 NVMe DGX Spark GB10** (CUDA 13.0, zero RDMA, zero external server, `Swap = 0 B`): [`ds41_fast` 8-prompt JSON](benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41_fast` `speedbench balanced` JSON](benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json).
+
+| Standalone Gen4 / No-RDMA Metric | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 125/384 exp RAM)* | **KISN V9 `PM6_Sim 0.60`** *(Local 40L Full TXDR, 0 W)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(Local Tier-2 Residual, 0 W)* |
+|---|---:|---:|---:|
+| **6-Domain Avg E2E** *(same 8 prompts)* | `9.34` (Cold) / **`10.53 tok/s`** (Warm) | `9.62 tok/s` | **`15.06 tok/s`** *(**+43%** vs Warm)* |
+| **Code (`code_py`) E2E** | `6.69` / **`8.57 tok/s`** (`11.20` dec) | **`26.83 tok/s`** *(**3.1×**)* | **`30.00 tok/s`** *(**3.5×**)* |
+| **Math (`math_proof`) E2E** | `8.31` / **`10.67 tok/s`** | **`15.90 tok/s`** *(**1.5×**)* | **`24.21 tok/s`** *(**2.3×**)* |
+| **`ja_jokyu` (承久の乱) E2E** | `12.40` / **`13.99 tok/s`** | `7.40 tok/s` | `12.35 tok/s` |
+| **Short-Prompt TTFT** | `2.08–4.62 s` *(speedbench med `4.76 s`)* | **`~0.15–0.4 s`** | **`~0.15–0.4 s`** |
+| **Normal-Path Expert SSD I/O** | Yes (`259/384` cold experts/layer) | **Zero** (`384/384` RAM) | **Zero** (`384/384` RAM) |
+| **8-Prompt Audit** | **8 / 8** *(Full unmodified weights, 1M ctx, Vision)* | **8 / 8 SPOTLESS** *(0-bit-diff TXDR)* | **8 / 8 SPOTLESS** *(Tier-2 fast residual)* |
+
+*(On official `speedbench --mode balanced` on this same stock Gen4 Spark + CUDA 13.0, `ds41-fast v0.22.1` measured `11.2 tok/s` C1 geomean Decode / `7.18 tok/s` E2E, `11.83` C4, `11.89` C8; its published `21.8 tok/s` uses Gen5 `10 GB/s` NVMe + CUDA 13.5.79.)*
+
 ---
 
 ## 3. Honest Negative Results (What Did NOT Work)

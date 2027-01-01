@@ -37,6 +37,22 @@
 | **V9 `PM6_Sim ±0.45 rad (±θ Conj)` Dual-Path** (`--pm-angle 0.45 --pm-conj`) | **`8.43 tok/s`** | **`24.61`** / **`13.08`** | `6.26` | **`8 / 8` SPOTLESS** (`後鳥羽上皇・藤原光親・大江親広・北条義時・泰時`) |
 | **V9 Soft-Accept Full Crossword (`B=12`, `--crossword-full`)** | `1.48 tok/s` | — | — | **`8 / 8` Distribution-Preserving** (`6.4–10.1 / 12` tok/board) |
 
+### Same-Machine Standalone Comparison — 1× Stock Gen4 NVMe DGX Spark (`4.85 GiB/s`, Zero RDMA / 0 W Peer, `Swap = 0 B`)
+
+Direct head-to-head on the **exact same stock PCIe Gen4 NVMe DGX Spark GB10** (CUDA 13.0, zero RDMA, zero external server, `T = 0.0`): [`ds41_fast` 8-prompt JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41_fast` `speedbench balanced` JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 JSON](ds41-v9-tieq1-gb10/benchmarks/v9_layer_prefix_ab.json).
+
+| Standalone Gen4 NVMe / No-RDMA Metric | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 125/384 exp RAM)* | **KISN V9 `PM6_Sim 0.60`** *(Local 40L Full TXDR, 0 W peer)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(Local Tier-2 Residual, 0 W peer)* |
+|---|---:|---:|---:|
+| **6-Domain Avg E2E** *(same 8 prompts)* | `9.34` (Cold) / **`10.53 tok/s`** (Warm) | `9.62 tok/s` | **`15.06 tok/s`** *(**+43%** vs Warm)* |
+| **Code Gen (`code_py`) E2E** | `6.69` (Cold) / **`8.57 tok/s`** (Warm; `11.20` dec) | **`26.83 tok/s`** *(**3.1×**)* | **`30.00 tok/s`** *(**3.5×**)* |
+| **Math Proof (`math_proof`) E2E** | `8.31` (Cold) / **`10.67 tok/s`** (Warm) | **`15.90 tok/s`** *(**1.5×**)* | **`24.21 tok/s`** *(**2.3×**)* |
+| **`ja_jokyu` (承久の乱) E2E** | `12.40` (Cold) / **`13.99 tok/s`** (Warm) | `7.40 tok/s` | `12.35 tok/s` |
+| **Short-Prompt TTFT** | `2.08–4.62 s` *(speedbench med `4.76 s`)* | **`~0.15–0.4 s`** | **`~0.15–0.4 s`** |
+| **Normal-Path Expert SSD I/O** | Yes (`259/384` cold experts/layer) | **Zero** (`384/384` 100% RAM) | **Zero** (`384/384` 100% RAM) |
+| **8-Prompt Audit & Precision** | **8 / 8** *(Full unmodified original weights, 1M ctx, Vision)* | **8 / 8 SPOTLESS** *(0-bit-diff TXDR on triggers)* | **8 / 8 SPOTLESS** *(Tier-2 fast residual)* |
+
+*\*Note: On the same stock Gen4 Spark (CUDA 13.0), `ds41-fast v0.22.1` measured `11.2 tok/s` C1 geomean Decode / `7.18 tok/s` E2E (`11.83` C4, `11.89` C8) on official `speedbench --mode balanced` (`18/18` valid, `Swap = 0 B`). Its published `21.8 tok/s` requires PCIe Gen5 (`10 GB/s`) NVMe + CUDA 13.5.79.*
+
 ---
 
 > **100% Unmodified Official 4-bit MXFP4 (`KL = 0.000`) · Generic `llama.cpp` Drop-In CUDA Engine · Universal `'ASCH'` v1.1 Automaton Compiler · Zero-Sudo 100GbE/200GbE RoCEv2 + Tier-2 RAM Cache · Multi-Model (`DeepSeek-V4.1-552B` / `LingSante-560B` / `NemoChonk-422B` / `Kimi-2.78T`) · `Swap = 0 B`**

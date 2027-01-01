@@ -1,0 +1,171 @@
+{
+  "engine": "ds41-fast v0.22.1 TP1 (CUDA 13.0, stock Gen4 NVMe GB10)",
+  "passes": {
+    "pass1_cold": {
+      "summary": {
+        "total_tokens": 939,
+        "total_e2e_sec": 96.578,
+        "agg_e2e_tps": 9.72,
+        "dom6_mean_e2e_tps": 9.34,
+        "dom6_mean_dec_tps": 12.68
+      },
+      "prompts": {
+        "ja_reason": {
+          "prompt_tokens": 30,
+          "tokens": 85,
+          "e2e_sec": 10.091,
+          "ttft_sec": 2.902,
+          "e2e_tps": 8.42,
+          "decode_tps": 11.68,
+          "text": "空が青いのは、大気中の分子が太陽光の短い波長（青）を強く散乱するからです（レイリー散乱）。夕焼けが赤いのは、太陽が低い位置にあると光が大気を長く通過し、短波長が散乱で失われ、長い波長（赤）が残るためです。"
+        },
+        "ja_history": {
+          "prompt_tokens": 30,
+          "tokens": 79,
+          "e2e_sec": 8.735,
+          "ttft_sec": 2.337,
+          "e2e_tps": 9.04,
+          "decode_tps": 12.19,
+          "text": "1. 封建制を廃止し、中央集権的な近代国家の基礎を築いた。\n2. 殖産興業・富国強兵により、資本主義化と軍事力強化を進めた。\n3. 身分制を解体し、四民平等や教育・徴兵制度など近代社会の枠組みを整えた。"
+        },
+        "ja_jokyu": {
+          "prompt_tokens": 36,
+          "tokens": 171,
+          "e2e_sec": 13.795,
+          "ttft_sec": 3.16,
+          "e2e_tps": 12.4,
+          "decode_tps": 15.99,
+          "text": "承久の乱（1221年）における中心人物は以下の通りです。\n\n**朝廷側（後鳥羽上皇方）**\n- **後鳥羽上皇**：乱を起こした中心人物。鎌倉幕府の打倒を企図して挙兵しました。\n\n**幕府側（鎌倉幕府方）**\n- **北条政子**：御家人をまとめ上げ、幕府の団結を訴えた中心人物。\n- **北条泰時**：幕府軍の総大将として京へ進軍し、朝廷方を鎮圧しました。\n\nなお、幕府側の実質的な指導者は北条政子・北条義時（政子の弟で執権）であり、軍事指揮官として北条泰時が活躍しました。"
+        },
+        "ja_med": {
+          "prompt_tokens": 30,
+          "tokens": 105,
+          "e2e_sec": 9.409,
+          "ttft_sec": 3.019,
+          "e2e_tps": 11.16,
+          "decode_tps": 16.28,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の強い痛み、歩行不能、患肢の短縮・外旋変形です。治療法は、骨折の程度や年齢に応じて、保存療法（安静・牽引）または手術療法（骨接合術、人工骨頭置換術、人工股関節全置換術）が選択されます。高齢者では早期離床のため手術が優先されることが多いです。"
+        },
+        "math_proof": {
+          "prompt_tokens": 17,
+          "tokens": 115,
+          "e2e_sec": 13.84,
+          "ttft_sec": 3.904,
+          "e2e_tps": 8.31,
+          "decode_tps": 11.47,
+          "text": "Assume \\(\\sqrt{2}=p/q\\) in lowest terms. Then \\(p^2=2q^2\\), so \\(p^2\\) is even, hence \\(p\\) is even. Write \\(p=2k\\). Then \\(4k^2=2q^2\\), so \\(q^2=2k^2\\), making \\(q\\) even as well. Thus \\(p\\) and \\(q\\) share a factor of \\(2\\), contradicting that \\(p/q\\) was in lowest terms. Therefore \\(\\sqrt{2}\\) is irrational."
+        },
+        "code_py": {
+          "prompt_tokens": 26,
+          "tokens": 145,
+          "e2e_sec": 21.665,
+          "ttft_sec": 4.623,
+          "e2e_tps": 6.69,
+          "decode_tps": 8.45,
+          "text": "```python\nfrom bisect import bisect_left\n\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        i = bisect_left(tails, x)\n        if i == len(tails):\n            tails.append(x)\n        else:\n            tails[i] = x\n    return len(tails)\n```\n\n**How it works:** `tails[k]` holds the smallest possible tail of an increasing subsequence of length `k+1`. For each number, binary search finds where it belongs — either extending the longest subsequence or replacing a tail to keep it minimal. This maintains the invariant that `tails` is sorted, giving O(n log n) time and O(n) space."
+        },
+        "arith_4385": {
+          "prompt_tokens": 20,
+          "tokens": 75,
+          "e2e_sec": 9.785,
+          "ttft_sec": 3.552,
+          "e2e_tps": 7.66,
+          "decode_tps": 11.87,
+          "text": "Let's compute step by step:\n\nFirst, multiply 47 by 89:  \n47 × 89 = 47 × (90 − 1) = 4230 − 47 = 4183.\n\nNow add 202:  \n4183 + 202 = 4385.\n\nThe final integer is:\n\n\\[\n\\boxed{4385}\n\\]"
+        },
+        "arith_32278": {
+          "prompt_tokens": 24,
+          "tokens": 164,
+          "e2e_sec": 9.258,
+          "ttft_sec": 2.375,
+          "e2e_tps": 17.71,
+          "decode_tps": 23.68,
+          "text": "Let's compute step by step.\n\nFirst, multiply 137 by 249:\n\n\\[\n137 \\times 249 = 137 \\times (250 - 1)\n\\]\n\\[\n= 137 \\times 250 - 137\n\\]\n\\[\n137 \\times 250 = 137 \\times 1000 / 4 = 137000 / 4 = 34250\n\\]\nSo:\n\\[\n137 \\times 249 = 34250 - 137 = 34113\n\\]\n\nNow subtract 1835:\n\n\\[\n34113 - 1835\n\\]\n\\[\n34113 - 1800 = 32313\n\\]\n\\[\n32313 - 35 = 32278\n\\]\n\nFinal result:\n\n\\[\n\\boxed{32278}\n\\]"
+        }
+      }
+    },
+    "pass2_warm": {
+      "summary": {
+        "total_tokens": 939,
+        "total_e2e_sec": 82.92,
+        "agg_e2e_tps": 11.32,
+        "dom6_mean_e2e_tps": 10.53,
+        "dom6_mean_dec_tps": 15.16
+      },
+      "prompts": {
+        "ja_reason": {
+          "prompt_tokens": 30,
+          "tokens": 85,
+          "e2e_sec": 9.84,
+          "ttft_sec": 3.797,
+          "e2e_tps": 8.64,
+          "decode_tps": 13.9,
+          "text": "空が青いのは、大気中の分子が太陽光の短い波長（青）を強く散乱するからです（レイリー散乱）。夕焼けが赤いのは、太陽が低い位置にあると光が大気を長く通過し、短波長が散乱で失われ、長い波長（赤）が残るためです。"
+        },
+        "ja_history": {
+          "prompt_tokens": 30,
+          "tokens": 79,
+          "e2e_sec": 8.594,
+          "ttft_sec": 3.105,
+          "e2e_tps": 9.19,
+          "decode_tps": 14.21,
+          "text": "1. 封建制を廃止し、中央集権的な近代国家の基礎を築いた。\n2. 殖産興業・富国強兵により、資本主義化と軍事力強化を進めた。\n3. 身分制を解体し、四民平等や教育・徴兵制度など近代社会の枠組みを整えた。"
+        },
+        "ja_jokyu": {
+          "prompt_tokens": 36,
+          "tokens": 171,
+          "e2e_sec": 12.227,
+          "ttft_sec": 2.932,
+          "e2e_tps": 13.99,
+          "decode_tps": 18.29,
+          "text": "承久の乱（1221年）における中心人物は以下の通りです。\n\n**朝廷側（後鳥羽上皇方）**\n- **後鳥羽上皇**：乱を起こした中心人物。鎌倉幕府の打倒を企図して挙兵しました。\n\n**幕府側（鎌倉幕府方）**\n- **北条政子**：御家人をまとめ上げ、幕府の団結を訴えた中心人物。\n- **北条泰時**：幕府軍の総大将として京へ進軍し、朝廷方を鎮圧しました。\n\nなお、幕府側の実質的な指導者は北条政子・北条義時（政子の弟で執権）であり、軍事指揮官として北条泰時が活躍しました。"
+        },
+        "ja_med": {
+          "prompt_tokens": 30,
+          "tokens": 105,
+          "e2e_sec": 8.675,
+          "ttft_sec": 2.878,
+          "e2e_tps": 12.1,
+          "decode_tps": 17.94,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の強い痛み、歩行不能、患肢の短縮・外旋変形です。治療法は、骨折の程度や年齢に応じて、保存療法（安静・牽引）または手術療法（骨接合術、人工骨頭置換術、人工股関節全置換術）が選択されます。高齢者では早期離床のため手術が優先されることが多いです。"
+        },
+        "math_proof": {
+          "prompt_tokens": 17,
+          "tokens": 115,
+          "e2e_sec": 10.774,
+          "ttft_sec": 3.39,
+          "e2e_tps": 10.67,
+          "decode_tps": 15.44,
+          "text": "Assume \\(\\sqrt{2}=p/q\\) in lowest terms. Then \\(p^2=2q^2\\), so \\(p^2\\) is even, hence \\(p\\) is even. Write \\(p=2k\\). Then \\(4k^2=2q^2\\), so \\(q^2=2k^2\\), making \\(q\\) even as well. Thus \\(p\\) and \\(q\\) share a factor of \\(2\\), contradicting that \\(p/q\\) was in lowest terms. Therefore \\(\\sqrt{2}\\) is irrational."
+        },
+        "code_py": {
+          "prompt_tokens": 26,
+          "tokens": 145,
+          "e2e_sec": 16.919,
+          "ttft_sec": 4.066,
+          "e2e_tps": 8.57,
+          "decode_tps": 11.2,
+          "text": "```python\nfrom bisect import bisect_left\n\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        i = bisect_left(tails, x)\n        if i == len(tails):\n            tails.append(x)\n        else:\n            tails[i] = x\n    return len(tails)\n```\n\n**How it works:** `tails[k]` holds the smallest possible tail of an increasing subsequence of length `k+1`. For each number, binary search finds where it belongs — either extending the longest subsequence or replacing a tail to keep it minimal. This maintains the invariant that `tails` is sorted, giving O(n log n) time and O(n) space."
+        },
+        "arith_4385": {
+          "prompt_tokens": 20,
+          "tokens": 75,
+          "e2e_sec": 7.965,
+          "ttft_sec": 3.261,
+          "e2e_tps": 9.42,
+          "decode_tps": 15.73,
+          "text": "Let's compute step by step:\n\nFirst, multiply 47 by 89:  \n47 × 89 = 47 × (90 − 1) = 4230 − 47 = 4183.\n\nNow add 202:  \n4183 + 202 = 4385.\n\nThe final integer is:\n\n\\[\n\\boxed{4385}\n\\]"
+        },
+        "arith_32278": {
+          "prompt_tokens": 24,
+          "tokens": 164,
+          "e2e_sec": 7.925,
+          "ttft_sec": 2.079,
+          "e2e_tps": 20.69,
+          "decode_tps": 27.88,
+          "text": "Let's compute step by step.\n\nFirst, multiply 137 by 249:\n\n\\[\n137 \\times 249 = 137 \\times (250 - 1)\n\\]\n\\[\n= 137 \\times 250 - 137\n\\]\n\\[\n137 \\times 250 = 137 \\times 1000 / 4 = 137000 / 4 = 34250\n\\]\nSo:\n\\[\n137 \\times 249 = 34250 - 137 = 34113\n\\]\n\nNow subtract 1835:\n\n\\[\n34113 - 1835\n\\]\n\\[\n34113 - 1800 = 32313\n\\]\n\\[\n32313 - 35 = 32278\n\\]\n\nFinal result:\n\n\\[\n\\boxed{32278}\n\\]"
+        }
+      }
+    }
+  }
+}
