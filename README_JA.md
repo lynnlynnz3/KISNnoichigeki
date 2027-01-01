@@ -2,6 +2,8 @@
 
 [🇬🇧 English](README.md) · 🚀 **[V9 純 TIEQ1 (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README_JA.md)** · 📦 **[V8.1 Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 🧠 **[Kimi 2.78T (`kimi-k31-pro-gb10`)](kimi-k31-pro-gb10/README_JA.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
 
+> **🚀 DS41-TIEQ 独立リポジトリ**: V8.1 や旧アーカイブを含まないクリーンな `git clone` → `make -j8 all` パッケージは **[`https://github.com/lynnlynnz3/ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)** をご利用ください。
+
 ### リポジトリ構成マップ（最短案内）
 | ディレクトリ | 役割 | おすすめ用途 |
 |---|---|---|

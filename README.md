@@ -2,6 +2,8 @@
 
 [🇯🇵 日本語 (Japanese)](README_JA.md) · 🚀 **[V9 Pure TIEQ1 (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README.md)** · 📦 **[V8.1 Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 🧠 **[Kimi 2.78T (`kimi-k31-pro-gb10`)](kimi-k31-pro-gb10/README.md)** · 📄 **[Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
 
+> **🚀 Standalone DS41-TIEQ Repository**: For clean `git clone` / `make -j8 all` without V8.1 or legacy archives, use **[`https://github.com/lynnlynnz3/ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)**.
+
 ### Quick Repository Map
 | Directory | Role | Recommended For |
 |---|---|---|
