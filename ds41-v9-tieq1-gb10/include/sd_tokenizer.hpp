@@ -40,9 +40,14 @@ public:
     std::string decode(const std::vector<int32_t>& ids, bool skip_special = true) const;
 
     // DeepSeek-V4.1 (ds41_chat_template.jinja 準拠) チャットテンプレート整形
-    std::string format_chat(const std::vector<ChatMessage>& messages, bool add_generation_prompt = true) const;
+    // enable_thinking=true 時は <｜Assistant｜><think>、false 時は <｜Assistant｜></think> で開始する。
+    std::string format_chat(const std::vector<ChatMessage>& messages,
+                            bool add_generation_prompt = true,
+                            bool enable_thinking = false) const;
 
     bool is_eog(int32_t id) const;
+    // チャット応答中に別ターン (<｜User｜>/<｜Assistant｜>) へ逸脱するのも停止境界として扱う
+    bool is_chat_stop(int32_t id) const;
     int32_t bos_id() const { return bos_id_; }
     int32_t eos_id() const { return eos_id_; }
     int vocab_size() const { return static_cast<int>(tokens_.size()); }
@@ -62,6 +67,7 @@ private:
     int32_t bos_id_ = 0;
     int32_t eos_id_ = 1;
     std::vector<int32_t> eog_ids_;
+    std::vector<int32_t> chat_stop_ids_;
 
     // GPT-2 byte <-> unicode (UTF-8) テーブル
     std::string byte_to_u8_[256];

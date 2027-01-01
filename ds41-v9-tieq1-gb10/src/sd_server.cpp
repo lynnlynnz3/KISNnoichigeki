@@ -239,11 +239,11 @@ size_t valid_utf8_prefix_len(const std::string& s) {
     return n;
 }
 
-int32_t sample_token_from_logits(const std::vector<float>& logits, float temperature, std::mt19937& rng) {
+int32_t sample_token_from_logits(const std::vector<float>& logits, float temperature, float top_p, std::mt19937& rng) {
     if (temperature <= 1e-4f) {
         return static_cast<int32_t>(std::max_element(logits.begin(), logits.end()) - logits.begin());
     }
-    // Top-40 temperature sampling
+    // Top-40 + top_p nucleus temperature sampling
     const int kTopK = 40;
     std::vector<std::pair<float, int32_t>> top;
     top.reserve(kTopK + 1);
@@ -261,6 +261,9 @@ int32_t sample_token_from_logits(const std::vector<float>& logits, float tempera
             }
         }
     }
+    if (static_cast<int>(top.size()) < kTopK) {
+        std::sort(top.begin(), top.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    }
     const float mx = top[0].first;
     std::vector<double> probs(top.size());
     double sum = 0.0;
@@ -268,9 +271,22 @@ int32_t sample_token_from_logits(const std::vector<float>& logits, float tempera
         probs[i] = std::exp((static_cast<double>(top[i].first) - static_cast<double>(mx)) / static_cast<double>(temperature));
         sum += probs[i];
     }
-    std::uniform_real_distribution<double> dist(0.0, sum);
+    size_t keep = top.size();
+    double keep_sum = sum;
+    if (top_p > 0.0f && top_p < 1.0f && sum > 0.0) {
+        const double cutoff = static_cast<double>(top_p) * sum;
+        double cum = 0.0;
+        keep = 0;
+        for (size_t i = 0; i < top.size(); ++i) {
+            cum += probs[i];
+            ++keep;
+            if (cum >= cutoff) break;
+        }
+        keep_sum = cum;
+    }
+    std::uniform_real_distribution<double> dist(0.0, keep_sum);
     double r = dist(rng);
-    for (size_t i = 0; i < top.size(); ++i) {
+    for (size_t i = 0; i < keep; ++i) {
         r -= probs[i];
         if (r <= 0.0) return top[i].second;
     }
@@ -534,6 +550,8 @@ int main(int argc, char** argv) {
         std::vector<int32_t> draft_ids;
         int max_tokens = 4096;
         float temperature = 0.0f;
+        float top_p = 1.0f;
+        bool enable_thinking = false;
         int seed = 42;
         std::vector<int32_t> prompt_ids;
     };
@@ -549,6 +567,7 @@ int main(int argc, char** argv) {
         int pf_off = 0;
         int dspark_inj_start = 0;
         bool snap_saved = false;
+        bool thinking_tag_emitted = false;
 
         int32_t id_last = 0;
         int pos0 = 0;
@@ -743,8 +762,25 @@ int main(int argc, char** argv) {
         if (pr.max_tokens <= 0) extract_json_int(body, "max_completion_tokens", pr.max_tokens);
         if (pr.max_tokens <= 0) pr.max_tokens = 4096;
         extract_json_float(body, "temperature", pr.temperature);
+        extract_json_float(body, "top_p", pr.top_p);
         extract_json_bool(body, "stream", pr.do_stream);
         extract_json_int(body, "seed", pr.seed);
+        // DeepSeek-V4.1 思考モード制御: reasoning_effort ("low"/"medium"/"high"/"max"等),
+        // enable_thinking / thinking / thinking_mode に対応（未指定時は高速な非思考モード維持）
+        {
+            std::string re_str;
+            if (extract_json_str(body, "reasoning_effort", re_str) && !re_str.empty()) {
+                pr.enable_thinking = (re_str != "none");
+            }
+            std::string tm_str;
+            if (extract_json_str(body, "thinking_mode", tm_str)) {
+                if (tm_str == "thinking") pr.enable_thinking = true;
+                else if (tm_str == "chat") pr.enable_thinking = false;
+            }
+            bool tb = false;
+            if (extract_json_bool(body, "thinking", tb)) pr.enable_thinking = tb;
+            if (extract_json_bool(body, "enable_thinking", tb)) pr.enable_thinking = tb;
+        }
         bool req_no_dspark = false;
         extract_json_bool(body, "no_dspark", req_no_dspark);
         extract_json_bool(body, "sync_miss", pr.req_sync_miss);
@@ -754,7 +790,7 @@ int main(int argc, char** argv) {
         std::string prompt_text;
         if (is_chat) {
             const auto msgs = extract_chat_messages(body);
-            prompt_text = tokenizer.format_chat(msgs, true);
+            prompt_text = tokenizer.format_chat(msgs, true, pr.enable_thinking);
         } else {
             extract_json_str(body, "prompt", prompt_text);
             if (prompt_text.find("<｜begin▁of▁sentence｜>") == std::string::npos) {
@@ -783,8 +819,11 @@ int main(int argc, char** argv) {
 
 
 
-    auto emit_piece = [&](ActiveSlot& sl, int32_t tok_id) {
-        const std::string piece = tokenizer.decode_token(tok_id, true);
+    auto is_stop_tok = [&](const ActiveSlot& sl, int32_t tok_id) -> bool {
+        return sl.req.is_chat ? tokenizer.is_chat_stop(tok_id) : tokenizer.is_eog(tok_id);
+    };
+
+    auto emit_raw_str = [&](ActiveSlot& sl, const std::string& piece) {
         if (piece.empty()) return;
         sl.full_text += piece;
         if (!sl.req.do_stream) return;
@@ -807,6 +846,14 @@ int main(int argc, char** argv) {
             sl.client_gone = true;
             sl.finish_reason = "stop";
         }
+    };
+
+    auto emit_piece = [&](ActiveSlot& sl, int32_t tok_id) {
+        if (sl.req.is_chat && sl.req.enable_thinking && !sl.thinking_tag_emitted) {
+            sl.thinking_tag_emitted = true;
+            emit_raw_str(sl, "<think>");
+        }
+        emit_raw_str(sl, tokenizer.decode_token(tok_id, true));
     };
 
     auto finalize_slot = [&](std::unique_ptr<ActiveSlot>& sl_ptr) {
@@ -914,7 +961,7 @@ int main(int argc, char** argv) {
         if (sl.req.temperature <= 1e-4f) return model.argmax_logit(logit_idx);
         std::vector<float> lg;
         model.copy_logits_to_host(logit_idx, lg);
-        return sample_token_from_logits(lg, sl.req.temperature, sl.rng);
+        return sample_token_from_logits(lg, sl.req.temperature, sl.req.top_p, sl.rng);
     };
 
     auto eval_b1_top1_prob = [&](int logit_idx, int32_t& out_tok, float& out_p1) {
@@ -979,7 +1026,7 @@ int main(int argc, char** argv) {
         if (sl.req.temperature <= 1e-4f) return model.argmax_logit_slot(sl.slot_id, logit_idx);
         std::vector<float> lg;
         model.copy_logits_to_host_slot(sl.slot_id, logit_idx, lg);
-        return sample_token_from_logits(lg, sl.req.temperature, sl.rng);
+        return sample_token_from_logits(lg, sl.req.temperature, sl.req.top_p, sl.rng);
     };
 
     std::unique_ptr<ActiveSlot> slots[sd_gpu::kTieqMaxOooSlots];
@@ -1168,7 +1215,7 @@ int main(int argc, char** argv) {
                     if (sl.id_last != orig_tok) ++sl.n_cw_flipped;
                     if (sl.req.active_dspark) drafter.inject_target_hidden(model, sl.n_prompt - 1, 1);
                 }
-                if (tokenizer.is_eog(sl.id_last)) {
+                if (is_stop_tok(sl, sl.id_last)) {
                     sl.finish_reason = "stop";
                 } else {
                     emit_piece(sl, sl.id_last);
@@ -1259,7 +1306,7 @@ int main(int argc, char** argv) {
                     if (tgt_tok == slot_draft_toks[s][di]) {
                         ++accepted;
                         ++sl.n_draft_accepted;
-                        if (tokenizer.is_eog(tgt_tok)) {
+                        if (is_stop_tok(sl, tgt_tok)) {
                             sl.finish_reason = "stop";
                             break;
                         }
@@ -1282,7 +1329,7 @@ int main(int argc, char** argv) {
 
                 if (sl.finish_reason != "stop" && sl.n_gen < sl.req.max_tokens && sl.pos0 < opts.max_ctx - 16) {
                     if (bonus_tok < 0) bonus_tok = pick_next_ooo(sl, accepted);
-                    if (tokenizer.is_eog(bonus_tok)) {
+                    if (is_stop_tok(sl, bonus_tok)) {
                         sl.finish_reason = "stop";
                     } else {
                         emit_piece(sl, bonus_tok);
@@ -1401,7 +1448,7 @@ int main(int argc, char** argv) {
                         sl.n_ooo_spec_saved_toks += std::max(0, n_confirm - 1);
                         for (int ci = 0; ci < n_confirm; ++ci) {
                             const int32_t ct = sl.ooo_buf[static_cast<size_t>(ci)];
-                            if (tokenizer.is_eog(ct)) {
+                            if (is_stop_tok(sl, ct)) {
                                 sl.finish_reason = "stop";
                                 break;
                             }
@@ -1441,7 +1488,7 @@ int main(int argc, char** argv) {
                         if (sl.req.active_dspark) {
                             drafter.inject_target_hidden(model, trig.pos, 1);
                         }
-                        if (tokenizer.is_eog(txdr_tok)) {
+                        if (is_stop_tok(sl, txdr_tok)) {
                             sl.finish_reason = "stop";
                         } else {
                             emit_piece(sl, txdr_tok);
@@ -1606,7 +1653,7 @@ int main(int argc, char** argv) {
                         ++sl.n_cw_tokens;
                         if (!pass) ++sl.n_cw_flipped;
                         committed = bi + 1;
-                        if (tokenizer.is_eog(emit_tok)) {
+                        if (is_stop_tok(sl, emit_tok)) {
                             sl.finish_reason = "stop";
                             break;
                         }
@@ -1644,7 +1691,6 @@ int main(int argc, char** argv) {
                 int accepted = 0;
                 int32_t bonus_tok = -1;
                 bool did_correct = false;
-                int corr_pos = -1;
                 std::vector<int32_t> p1_toks, p2_toks;
                 std::vector<float> dummy_kl;
 
@@ -1691,7 +1737,7 @@ int main(int argc, char** argv) {
                             sl.corr_hyst = 0;
                             ++n_step_added;
                             if (draft_ok) ++sl.n_draft_accepted;
-                            if (tokenizer.is_eog(t_q)) {
+                            if (is_stop_tok(sl, t_q)) {
                                 sl.finish_reason = "stop";
                                 break;
                             }
@@ -1720,7 +1766,7 @@ int main(int argc, char** argv) {
                                 sl.ooo_triggers.push_back(std::move(ent));
                             }
                             last_step_tok = t_q;
-                            if (tokenizer.is_eog(t_q)) {
+                            if (is_stop_tok(sl, t_q)) {
                                 sl.ooo_buf_hit_eog = true;
                                 break;
                             }
@@ -1770,7 +1816,7 @@ int main(int argc, char** argv) {
                         if (sl.req.active_dspark) drafter.inject_target_hidden(model, b_pos0, 1);
                         sl.pos0 = b_pos0 + 1;
                         model.truncate_history_slot(s, sl.pos0);
-                        if (tokenizer.is_eog(rep)) {
+                        if (is_stop_tok(sl, rep)) {
                             sl.finish_reason = "stop";
                         } else {
                             emit_piece(sl, rep);
@@ -1837,7 +1883,7 @@ int main(int argc, char** argv) {
                             any_flip = true;
                         }
                         committed = bi + 1;
-                        if (tokenizer.is_eog(txdr_tok)) {
+                        if (is_stop_tok(sl, txdr_tok)) {
                             sl.finish_reason = "stop";
                             break;
                         }
@@ -1863,7 +1909,6 @@ int main(int argc, char** argv) {
                     if (probe_disagrees(i, argmax_q)) {
                         // STATE 2 (CORRECT): 変調結果が割れた -> Batch-Union TXDR-TIEQ1 完全ロスレス一括補正。
                         ++sl.n_kl_triggered;
-                        corr_pos = sl.pos0 + static_cast<int>(i);
                         run_corr_batch_txdr(static_cast<int>(i), t_q);
                         did_correct = true;
                         break;
@@ -1873,7 +1918,7 @@ int main(int argc, char** argv) {
                     if (dspark_agree) {
                         ++accepted;
                         ++sl.n_draft_accepted;
-                        if (tokenizer.is_eog(t_q)) {
+                        if (is_stop_tok(sl, t_q)) {
                             sl.finish_reason = "stop";
                             break;
                         }
@@ -1892,7 +1937,6 @@ int main(int argc, char** argv) {
                     // ボーナストークンも同じバッチ済み p1_toks で追加工数ゼロ照合する。
                     if (probe_disagrees(static_cast<size_t>(accepted), argmax_q)) {
                         ++sl.n_kl_triggered;
-                        corr_pos = sl.pos0 + accepted;
                         run_corr_batch_txdr(accepted, t_q);
                         did_correct = true;
                     } else {
@@ -1908,7 +1952,7 @@ int main(int argc, char** argv) {
                     sl.pos0 += (1 + accepted);
                     model.truncate_history_slot(s, sl.pos0);
                     if (sl.finish_reason != "stop" && bonus_tok >= 0) {
-                        if (tokenizer.is_eog(bonus_tok)) {
+                        if (is_stop_tok(sl, bonus_tok)) {
                             sl.finish_reason = "stop";
                         } else {
                             emit_piece(sl, bonus_tok);
@@ -1957,7 +2001,7 @@ int main(int argc, char** argv) {
                 if (tgt_tok == draft_toks[i]) {
                     ++accepted;
                     ++sl.n_draft_accepted;
-                    if (tokenizer.is_eog(tgt_tok)) {
+                    if (is_stop_tok(sl, tgt_tok)) {
                         sl.finish_reason = "stop";
                         break;
                     }
@@ -2015,7 +2059,7 @@ int main(int argc, char** argv) {
             }
 
             if (sl.finish_reason != "stop" && sl.n_gen < sl.req.max_tokens && sl.pos0 < opts.max_ctx - 16) {
-                if (tokenizer.is_eog(bonus_tok)) {
+                if (is_stop_tok(sl, bonus_tok)) {
                     sl.finish_reason = "stop";
                 } else {
                     emit_piece(sl, bonus_tok);

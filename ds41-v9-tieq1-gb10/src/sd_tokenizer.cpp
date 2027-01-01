@@ -284,6 +284,7 @@ bool Ds41BpeTokenizer::load_from_gguf(const std::string& gguf_file_or_dir) {
     merge_ranks_.clear();
     special_tokens_.clear();
     eog_ids_.clear();
+    chat_stop_ids_.clear();
 
     for (uint64_t i = 0; i < n_kv; ++i) {
         std::string key;
@@ -346,6 +347,17 @@ bool Ds41BpeTokenizer::load_from_gguf(const std::string& gguf_file_or_dir) {
     };
     add_eog_if_found("<｜end▁of▁sentence｜>");
     add_eog_if_found("<|eot_id|>");
+
+    chat_stop_ids_ = eog_ids_;
+    auto add_chat_stop_if_found = [&](const std::string& s) {
+        auto it = token_to_id_.find(s);
+        if (it != token_to_id_.end() &&
+            std::find(chat_stop_ids_.begin(), chat_stop_ids_.end(), it->second) == chat_stop_ids_.end()) {
+            chat_stop_ids_.push_back(it->second);
+        }
+    };
+    add_chat_stop_if_found("<｜User｜>");
+    add_chat_stop_if_found("<｜Assistant｜>");
 
     std::printf("[sd_tokenizer] Loaded vocab=%zu merges=%zu special=%zu bos=%d eos=%d\n",
                 tokens_.size(), merge_ranks_.size(), special_tokens_.size(), bos_id_, eos_id_);
@@ -478,7 +490,9 @@ std::string Ds41BpeTokenizer::decode(const std::vector<int32_t>& ids, bool skip_
     return out;
 }
 
-std::string Ds41BpeTokenizer::format_chat(const std::vector<ChatMessage>& messages, bool add_generation_prompt) const {
+std::string Ds41BpeTokenizer::format_chat(const std::vector<ChatMessage>& messages,
+                                          bool add_generation_prompt,
+                                          bool enable_thinking) const {
     std::string s = "<｜begin▁of▁sentence｜>";
     for (const auto& m : messages) {
         if (m.role == "system") {
@@ -490,13 +504,17 @@ std::string Ds41BpeTokenizer::format_chat(const std::vector<ChatMessage>& messag
         }
     }
     if (add_generation_prompt) {
-        s += "<｜Assistant｜></think>";
+        s += enable_thinking ? "<｜Assistant｜><think>" : "<｜Assistant｜></think>";
     }
     return s;
 }
 
 bool Ds41BpeTokenizer::is_eog(int32_t id) const {
     return std::find(eog_ids_.begin(), eog_ids_.end(), id) != eog_ids_.end();
+}
+
+bool Ds41BpeTokenizer::is_chat_stop(int32_t id) const {
+    return std::find(chat_stop_ids_.begin(), chat_stop_ids_.end(), id) != chat_stop_ids_.end();
 }
 
 }  // namespace sd_gpu
