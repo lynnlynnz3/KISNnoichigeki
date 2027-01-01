@@ -13,6 +13,7 @@ Exact CLOCK-LRU cache can expand to 95.0-96.5 GiB with Swap = 0 B.
 from __future__ import annotations
 
 import argparse
+import os
 import struct
 import subprocess
 from pathlib import Path
@@ -78,7 +79,22 @@ def main() -> None:
         "Q2_K",
         str(args.threads),
     ]
-    subprocess.run(cmd, check=True)
+    # Ensure bundled shared libraries (e.g. libllama-quantize-impl.so in ../lib)
+    # are always discoverable even when the caller did not export LD_LIBRARY_PATH.
+    env = os.environ.copy()
+    quantize_bin_resolved = args.quantize_bin.resolve()
+    candidate_lib_dirs = [
+        str(quantize_bin_resolved.parent.parent / "lib"),
+        str(quantize_bin_resolved.parent),
+    ]
+    existing_ld = env.get("LD_LIBRARY_PATH", "")
+    lib_search_entries = [d for d in candidate_lib_dirs if os.path.isdir(d)]
+    if existing_ld:
+        lib_search_entries.append(existing_ld)
+    if lib_search_entries:
+        env["LD_LIBRARY_PATH"] = ":".join(lib_search_entries)
+
+    subprocess.run(cmd, check=True, env=env)
     print(f"Done -> {args.dst} ({args.dst.stat().st_size / (1024**3):.2f} GiB)", flush=True)
 
 
