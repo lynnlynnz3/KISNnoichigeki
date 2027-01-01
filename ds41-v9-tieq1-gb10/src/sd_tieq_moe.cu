@@ -5178,16 +5178,41 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
                     static_cast<double>(slot_bytes_) / (1024.0 * 1024.0));
     }
 
+    // 2B. Pre-detect optional Rank-64 Gate/Up INT4 Eigen-Residual Bypass (+2.40 GiB) BEFORE sizing
+    //     the main expert pool so total (pool + EB64) NEVER exceeds cache_gib (strict Swap=0 B safety!).
+    std::string eb_dir;
+    if (pack_format_ == MoePackFormat::kTieq1x3Adaptive) {
+        const char* eb_env = std::getenv("SD_EIGEN_BYPASS_DIR");
+        if (eb_env != nullptr && eb_env[0] != '\0') {
+            if (std::strcmp(eb_env, "0") != 0 && std::strcmp(eb_env, "off") != 0 && std::strcmp(eb_env, "OFF") != 0) {
+                eb_dir = eb_env;
+            }
+        } else if (!use_tcp_pack_) {
+            const std::string probe = pack_dir + "/eb64_u.bin";
+            if (FILE* fp_probe = std::fopen(probe.c_str(), "rb")) {
+                std::fclose(fp_probe);
+                eb_dir = pack_dir;
+            }
+        }
+    }
+    const size_t eb_reserve_bytes = eb_dir.empty() ? 0u : (
+        static_cast<size_t>(cfg_.n_layers) * static_cast<size_t>(cfg_.n_experts) * static_cast<size_t>(kTieqEb64ExpBytes) +
+        static_cast<size_t>(cfg_.n_layers) * static_cast<size_t>(kTieqEb64Rank) * static_cast<size_t>(cfg_.n_embd) * sizeof(uint16_t));
+
     // 3. GPU/UMA キャッシュプール確保（全エキスパート 100% 常駐時はスクラッチ枠 0 で省メモリ化！）
     //    MXFP4 (18 MiB/slot) 時はスクラッチ枠 128 個 (2.25 GiB) を予算内に収めて Swap = 0 B を厳守する。
+    //    EB64 有効時は EB64 分 (2.40 GiB) を budget_bytes から自動控除し、UMA 上限超過によるフリーズを防止する。
     const int max_possible_exps = cfg_.n_layers * cfg_.n_experts;
-    const size_t budget_bytes = static_cast<size_t>(cache_gib * 1024.0 * 1024.0 * 1024.0);
+    const size_t raw_budget_bytes = static_cast<size_t>(cache_gib * 1024.0 * 1024.0 * 1024.0);
+    const size_t budget_bytes = (raw_budget_bytes > eb_reserve_bytes + slot_bytes_ * 256u)
+                              ? (raw_budget_bytes - eb_reserve_bytes)
+                              : raw_budget_bytes;
     const size_t raw_slots = budget_bytes / slot_bytes_;
     all_resident_ = (raw_slots >= static_cast<size_t>(max_possible_exps));
     if (all_resident_) {
         n_resident_slots_ = max_possible_exps;
         n_total_slots_    = max_possible_exps;
-    } else if ((pack_format_ == MoePackFormat::kMxfp4Lossless || pack_format_ == MoePackFormat::kTieqV3TwoStage || pack_format_ == MoePackFormat::kTieq2StageSingle) && raw_slots > static_cast<size_t>(kTieqScratchMissSlots + 64)) {
+    } else if ((pack_format_ == MoePackFormat::kMxfp4Lossless || pack_format_ == MoePackFormat::kTieqV3TwoStage || pack_format_ == MoePackFormat::kTieq2StageSingle || !eb_dir.empty()) && raw_slots > static_cast<size_t>(kTieqScratchMissSlots + 64)) {
         n_resident_slots_ = static_cast<int>(raw_slots - static_cast<size_t>(kTieqScratchMissSlots));
         n_total_slots_    = n_resident_slots_ + kTieqScratchMissSlots;
     } else {
@@ -5226,86 +5251,71 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
         for (int s = 0; s < n_total_slots_; ++s) m_slot_exp_id_[s] = -1;
     }
 
-    // Optional Rank-64 Gate/Up INT4 Eigen-Residual Bypass (SD_EIGEN_BYPASS_DIR or <pack_dir>/eb64_u.bin)
-    // Opt-in toggle: set SD_EIGEN_BYPASS_DIR=0 or off to explicitly disable even if file exists in pack_dir.
-    if (pack_format_ == MoePackFormat::kTieq1x3Adaptive) {
-        std::string eb_dir;
-        const char* eb_env = std::getenv("SD_EIGEN_BYPASS_DIR");
-        if (eb_env != nullptr && eb_env[0] != '\0') {
-            if (std::strcmp(eb_env, "0") != 0 && std::strcmp(eb_env, "off") != 0 && std::strcmp(eb_env, "OFF") != 0) {
-                eb_dir = eb_env;
-            }
-        } else if (!use_tcp_pack_) {
-            const std::string probe = pack_dir + "/eb64_u.bin";
-            if (FILE* fp_probe = std::fopen(probe.c_str(), "rb")) {
-                std::fclose(fp_probe);
-                eb_dir = pack_dir;
-            }
+    // Load optional Rank-64 Gate/Up INT4 Eigen-Residual Bypass (pre-detected into eb_dir above)
+    if (!eb_dir.empty()) {
+        const std::string u_path = eb_dir + "/eb64_u.bin";
+        FILE* fu = std::fopen(u_path.c_str(), "rb");
+        if (fu == nullptr) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: SD_EIGEN_BYPASS_DIR set but cannot open %s\n", u_path.c_str());
+            return false;
         }
-        if (!eb_dir.empty()) {
-            const std::string u_path = eb_dir + "/eb64_u.bin";
-            FILE* fu = std::fopen(u_path.c_str(), "rb");
-            if (fu == nullptr) {
-                std::fprintf(stderr, "[sd_tieq_moe] ERROR: SD_EIGEN_BYPASS_DIR set but cannot open %s\n", u_path.c_str());
-                return false;
-            }
-            struct EbHdr {
-                uint32_t magic, ver;
-                int32_t  n_layers, n_embd, rank, n_experts, n_ff;
-                uint32_t reserved;
-            } hdr{};
-            if (std::fread(&hdr, sizeof(hdr), 1, fu) != 1 ||
-                hdr.magic != kTieqEb64FileMagic ||
-                hdr.n_layers != cfg_.n_layers || hdr.n_embd != cfg_.n_embd ||
-                hdr.rank != kTieqEb64Rank || hdr.n_experts != cfg_.n_experts || hdr.n_ff != cfg_.n_ff_exp) {
-                std::fprintf(stderr, "[sd_tieq_moe] ERROR: invalid eb64_u.bin header in %s\n", u_path.c_str());
-                std::fclose(fu);
-                return false;
-            }
-            const size_t u_elems = static_cast<size_t>(cfg_.n_layers) * static_cast<size_t>(kTieqEb64Rank) * static_cast<size_t>(cfg_.n_embd);
-            std::vector<uint16_t> h_u(u_elems);
-            if (std::fread(h_u.data(), sizeof(uint16_t), u_elems, fu) != u_elems) {
-                std::fprintf(stderr, "[sd_tieq_moe] ERROR: short read in %s\n", u_path.c_str());
-                std::fclose(fu);
-                return false;
-            }
+        struct EbHdr {
+            uint32_t magic, ver;
+            int32_t  n_layers, n_embd, rank, n_experts, n_ff;
+            uint32_t reserved;
+        } hdr{};
+        if (std::fread(&hdr, sizeof(hdr), 1, fu) != 1 ||
+            hdr.magic != kTieqEb64FileMagic ||
+            hdr.n_layers != cfg_.n_layers || hdr.n_embd != cfg_.n_embd ||
+            hdr.rank != kTieqEb64Rank || hdr.n_experts != cfg_.n_experts || hdr.n_ff != cfg_.n_ff_exp) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: invalid eb64_u.bin header in %s\n", u_path.c_str());
             std::fclose(fu);
+            return false;
+        }
+        const size_t u_elems = static_cast<size_t>(cfg_.n_layers) * static_cast<size_t>(kTieqEb64Rank) * static_cast<size_t>(cfg_.n_embd);
+        std::vector<uint16_t> h_u(u_elems);
+        if (std::fread(h_u.data(), sizeof(uint16_t), u_elems, fu) != u_elems) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: short read in %s\n", u_path.c_str());
+            std::fclose(fu);
+            return false;
+        }
+        std::fclose(fu);
 
-            const size_t eb_layer_bytes = static_cast<size_t>(cfg_.n_experts) * static_cast<size_t>(kTieqEb64ExpBytes);
-            const size_t eb_total_bytes = static_cast<size_t>(cfg_.n_layers) * eb_layer_bytes;
-            if (cudaMalloc(&d_eb64_u_f16_, u_elems * sizeof(uint16_t)) != cudaSuccess ||
-                cudaMemcpy(d_eb64_u_f16_, h_u.data(), u_elems * sizeof(uint16_t), cudaMemcpyHostToDevice) != cudaSuccess ||
-                cudaMalloc(&d_eb64_pool_, eb_total_bytes) != cudaSuccess) {
-                std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaMalloc failed for Rank-64 Eigen-Bypass (%.2f GiB)\n",
-                             static_cast<double>(eb_total_bytes) / (1024.0 * 1024.0 * 1024.0));
+        const size_t eb_layer_bytes = static_cast<size_t>(cfg_.n_experts) * static_cast<size_t>(kTieqEb64ExpBytes);
+        const size_t eb_total_bytes = static_cast<size_t>(cfg_.n_layers) * eb_layer_bytes;
+        if (cudaMalloc(&d_eb64_u_f16_, u_elems * sizeof(uint16_t)) != cudaSuccess ||
+            cudaMemcpy(d_eb64_u_f16_, h_u.data(), u_elems * sizeof(uint16_t), cudaMemcpyHostToDevice) != cudaSuccess ||
+            cudaMalloc(&d_eb64_pool_, eb_total_bytes) != cudaSuccess) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaMalloc failed for Rank-64 Eigen-Bypass (%.2f GiB)\n",
+                         static_cast<double>(eb_total_bytes) / (1024.0 * 1024.0 * 1024.0));
+            return false;
+        }
+        std::vector<uint8_t> h_layer_buf(eb_layer_bytes);
+        const auto teb0 = std::chrono::steady_clock::now();
+        for (int il = 0; il < cfg_.n_layers; ++il) {
+            char eb_path[1024];
+            std::snprintf(eb_path, sizeof(eb_path), "%s/eb64-%02d.bin", eb_dir.c_str(), il);
+            FILE* fe = std::fopen(eb_path, "rb");
+            if (fe == nullptr || std::fread(h_layer_buf.data(), 1, eb_layer_bytes, fe) != eb_layer_bytes) {
+                std::fprintf(stderr, "[sd_tieq_moe] ERROR: failed reading %s\n", eb_path);
+                if (fe != nullptr) std::fclose(fe);
                 return false;
             }
-            std::vector<uint8_t> h_layer_buf(eb_layer_bytes);
-            const auto teb0 = std::chrono::steady_clock::now();
-            for (int il = 0; il < cfg_.n_layers; ++il) {
-                char eb_path[1024];
-                std::snprintf(eb_path, sizeof(eb_path), "%s/eb64-%02d.bin", eb_dir.c_str(), il);
-                FILE* fe = std::fopen(eb_path, "rb");
-                if (fe == nullptr || std::fread(h_layer_buf.data(), 1, eb_layer_bytes, fe) != eb_layer_bytes) {
-                    std::fprintf(stderr, "[sd_tieq_moe] ERROR: failed reading %s\n", eb_path);
-                    if (fe != nullptr) std::fclose(fe);
-                    return false;
-                }
-                std::fclose(fe);
-                if (cudaMemcpy(d_eb64_pool_ + static_cast<size_t>(il) * eb_layer_bytes,
-                               h_layer_buf.data(), eb_layer_bytes, cudaMemcpyHostToDevice) != cudaSuccess) {
-                    std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaMemcpy failed for eb64 layer %d\n", il);
-                    return false;
-                }
+            std::fclose(fe);
+            if (cudaMemcpy(d_eb64_pool_ + static_cast<size_t>(il) * eb_layer_bytes,
+                           h_layer_buf.data(), eb_layer_bytes, cudaMemcpyHostToDevice) != cudaSuccess) {
+                std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaMemcpy failed for eb64 layer %d\n", il);
+                return false;
             }
-            const double eb_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - teb0).count();
-            use_eb64_ = true;
-            std::printf("[sd_tieq_moe] Loaded Rank-64 Gate/Up INT4 Eigen-Bypass from %s (%.2f GiB + %.2f MiB U_64 = +0.038 bpp in %.2f s)\n",
-                        eb_dir.c_str(),
-                        static_cast<double>(eb_total_bytes) / (1024.0 * 1024.0 * 1024.0),
-                        static_cast<double>(u_elems * sizeof(uint16_t)) / (1024.0 * 1024.0),
-                        eb_sec);
         }
+        const double eb_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - teb0).count();
+        use_eb64_ = true;
+        std::printf("[sd_tieq_moe] Loaded Rank-64 Gate/Up INT4 Eigen-Bypass from %s (%.2f GiB + %.2f MiB U_64 = +0.038 bpp in %.2f s; pool auto-capped to %.2f GiB)\n",
+                    eb_dir.c_str(),
+                    static_cast<double>(eb_total_bytes) / (1024.0 * 1024.0 * 1024.0),
+                    static_cast<double>(u_elems * sizeof(uint16_t)) / (1024.0 * 1024.0),
+                    eb_sec,
+                    static_cast<double>(pool_bytes_) / (1024.0 * 1024.0 * 1024.0));
     }
     // 全スロット (常駐 + スクラッチ) を起動時に 8 スレッド並列プレフォールト (実行時フォールト 0 & Zero-Copy O_DIRECT 対応)
     {
