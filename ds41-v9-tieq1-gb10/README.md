@@ -6,6 +6,15 @@
   <img src="docs/kisn_v9_tieq1_poster_en.jpg" alt="KISNnoichigeki V9 Pure TIEQ1 + TXDR-TIEQ1 + PM6_Sim Technical Poster (English)" width="960" />
 </p>
 
+### Architecture Block Diagram & Execution Timing Chart
+
+<p align="center">
+  <img src="docs/kisn_v9_block_diagram_en.jpg" alt="KISNnoichigeki V9 Architecture Block Diagram (English)" width="960" />
+</p>
+<p align="center">
+  <img src="docs/kisn_v9_timing_chart_en.jpg" alt="KISNnoichigeki V9 Execution Timing Chart (English)" width="960" />
+</p>
+
 Zero-dependency MIT CUDA (`sm_121a`) engine, pack builders, and zero-copy `sendfile()` streamer for running **`DeepSeek-V4.1-Flash-1214` (552B MoE, 40 layers × 384 experts)** with a **100% Pure `TIEQ1` stack** (no runtime MXFP4) on **1× NVIDIA DGX Spark (`128 GB` UMA, `Swap = 0 B`, `0 B` register spill)**:
 
 1. **In-RAM Base Model (`SynapseDirect-TIEQ1`, `97.03 GiB`, `1.531 bpw`)**: 100% resident (`15,360 / 15,360` experts, `SSD I/O = 0.0 ms` on the fast path) using 3-Tier DP (`L=10` trellis + `pi_e` neuron budgeting) in Walsh–Hadamard `FWHT-64` space.
@@ -84,7 +93,7 @@ Measured across the same 8 prompts (`T = 0.0`, `Swap = 0 B`, `Sub1152_PM6_45` / 
 
 ### 2C. Same-Machine Standalone Comparison (`ds41-fast v0.22.1` vs. KISN V9 — Stock Gen4 NVMe `4.85 GiB/s`, No RDMA / 0 W Peer)
 
-Measured back-to-back on the **exact same stock PCIe Gen4 NVMe DGX Spark GB10** (CUDA 13.0, zero RDMA, zero external server, `Swap = 0 B`): [`ds41_fast` 8-prompt JSON](benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41_fast` `speedbench balanced` JSON](benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json).
+Measured back-to-back on the **exact same stock PCIe Gen4 NVMe DGX Spark GB10** (CUDA 13.0, zero RDMA, zero external server, `Swap = 0 B`): [`ds41_fast` 8-prompt JSON](benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41_fast` `speedbench balanced` JSON](benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 Local Full JSON](benchmarks/v9_tieq1_pm6_live_8prompt.json) · [KISN V9 Local Prefix-1 JSON](benchmarks/v9_layer_prefix_ab.json).
 
 | Standalone Gen4 / No-RDMA Metric | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 125/384 exp RAM)* | **KISN V9 `PM6_Sim 0.60`** *(Local 40L Full TXDR, 0 W)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(Local Tier-2 Residual, 0 W)* |
 |---|---:|---:|---:|

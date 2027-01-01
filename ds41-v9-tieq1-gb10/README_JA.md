@@ -6,6 +6,15 @@
   <img src="docs/kisn_v9_tieq1_poster_ja.jpg" alt="KISNnoichigeki V9 純 TIEQ1 + TXDR-TIEQ1 + PM6_Sim 技術ポスター (日本語)" width="960" />
 </p>
 
+### ブロックダイアグラム & 実行タイミングチャート
+
+<p align="center">
+  <img src="docs/kisn_v9_block_diagram_ja.jpg" alt="KISNnoichigeki V9 アーキテクチャ・ブロック図 (日本語)" width="960" />
+</p>
+<p align="center">
+  <img src="docs/kisn_v9_timing_chart_ja.jpg" alt="KISNnoichigeki V9 実行タイミングチャート (日本語)" width="960" />
+</p>
+
 NVIDIA DGX Spark（GB10, `128 GB` Unified Memory）**1 台**で **`DeepSeek-V4.1-Flash-1214`（552B MoE, 40 層 × 384 エキスパート）** を、**推論時 MXFP4 ゼロの純 `TIEQ1` スタック**（`Swap = 0 B`・全 CUDA カーネル `0 B` スピル）で動作させる外部依存ゼロの MIT オープンソース実装です。
 
 1. **RAM 常駐本体（`SynapseDirect-TIEQ1`, `97.03 GiB`, `1.531 bpw`）**：Walsh–Hadamard `FWHT-64` 空間上の 3-Tier DP（`L=10` トレリス ＋ `pi_e` ニューロン配分）により全 `15,360 / 15,360` エキスパートを 100% RAM 常駐（通常経路 `SSD I/O = 0.0 ms`）。
@@ -84,7 +93,7 @@ NVIDIA DGX Spark（GB10, `128 GB` Unified Memory）**1 台**で **`DeepSeek-V4.1
 
 ### 2C. 同一マシン・単機完結比較（`ds41-fast v0.22.1` vs KISN V9 — Stock Gen4 NVMe `4.85 GiB/s`, RDMA なし・外部 0 W）
 
-**同一の Stock PCIe Gen4 NVMe DGX Spark GB10 単体**（CUDA 13.0・RDMA なし・外部サーバ 0 W・`Swap = 0 B`）での直接実測比較です：[`ds41-fast` 8問 JSON](benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41-fast` `speedbench balanced` JSON](benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json)。
+**同一の Stock PCIe Gen4 NVMe DGX Spark GB10 単体**（CUDA 13.0・RDMA なし・外部サーバ 0 W・`Swap = 0 B`）での直接実測比較です：[`ds41-fast` 8問 JSON](benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41-fast` `speedbench balanced` JSON](benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 単機40層フル JSON](benchmarks/v9_tieq1_pm6_live_8prompt.json) · [KISN V9 単機Prefix-1 JSON](benchmarks/v9_layer_prefix_ab.json)。
 
 | 単機 Gen4 / RDMA なし比較 | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 常駐 125/384体)* | **KISN V9 `PM6_Sim 0.60`** *(単体ローカル 40層 Full TXDR)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(単体ローカル Tier-2 残差)* |
 |---|---:|---:|---:|

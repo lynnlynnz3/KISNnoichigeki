@@ -16,6 +16,10 @@
 <p align="center">
   <img src="ds41-v9-tieq1-gb10/docs/kisn_v9_tieq1_poster_en.jpg" alt="KISNnoichigeki V9 Pure TIEQ1 + TXDR-TIEQ1 + PM6_Sim Technical Poster (English)" width="960" />
 </p>
+<p align="center">
+  <img src="ds41-v9-tieq1-gb10/docs/kisn_v9_block_diagram_en.jpg" alt="KISNnoichigeki V9 Architecture Block Diagram (English)" width="475" />
+  <img src="ds41-v9-tieq1-gb10/docs/kisn_v9_timing_chart_en.jpg" alt="KISNnoichigeki V9 Execution Timing Chart (English)" width="475" />
+</p>
 
 > **What's New in V9 (`ds41-v9-tieq1-gb10/`)** *(supersedes and retires the deprecated `TIEQ-v2/v3` V9/V9.1 detour)*:
 > One zero-dependency MIT CUDA (`sm_121a`) engine running **`DeepSeek-V4.1-Flash-1214` (552B MoE)** with **100% Pure `TIEQ1`** (no runtime MXFP4, `Swap = 0 B`, `0 B` register spill):
@@ -39,7 +43,7 @@
 
 ### Same-Machine Standalone Comparison — 1× Stock Gen4 NVMe DGX Spark (`4.85 GiB/s`, Zero RDMA / 0 W Peer, `Swap = 0 B`)
 
-Direct head-to-head on the **exact same stock PCIe Gen4 NVMe DGX Spark GB10** (CUDA 13.0, zero RDMA, zero external server, `T = 0.0`): [`ds41_fast` 8-prompt JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41_fast` `speedbench balanced` JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 JSON](ds41-v9-tieq1-gb10/benchmarks/v9_layer_prefix_ab.json).
+Direct head-to-head on the **exact same stock PCIe Gen4 NVMe DGX Spark GB10** (CUDA 13.0, zero RDMA, zero external server, `T = 0.0`): [`ds41_fast` 8-prompt JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41_fast` `speedbench balanced` JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 Local Full JSON](ds41-v9-tieq1-gb10/benchmarks/v9_tieq1_pm6_live_8prompt.json) · [KISN V9 Local Prefix-1 JSON](ds41-v9-tieq1-gb10/benchmarks/v9_layer_prefix_ab.json).
 
 | Standalone Gen4 NVMe / No-RDMA Metric | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 125/384 exp RAM)* | **KISN V9 `PM6_Sim 0.60`** *(Local 40L Full TXDR, 0 W peer)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(Local Tier-2 Residual, 0 W peer)* |
 |---|---:|---:|---:|
