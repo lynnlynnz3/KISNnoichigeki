@@ -1,0 +1,72 @@
+# KISNnoichigeki V9.2 — Orchestra Multi-GPU `Kimi-K3.1-Pro` (`2.78T` MoE)
+
+[🇯🇵 日本語 (Japanese)](README_JA.md) · [⬆️ Repository Root](../README.md) · 📊 **[Raw 3090 Coprocessor 8-Prompt JSON](benchmarks/kimi_v9_3090_coproc_8prompt.json)**
+
+Zero-dependency MIT CUDA (`sm_70` Volta + `sm_86` Ampere dual fatbin, Zen2 `AVX2/FMA/F16C`) + C++17 runtime for serving **`Kimi-K3.1-Pro` (`2.78T` total parameters: `92` MoE layers × `896` experts = `82,432` experts, `2.7227T` MoE + `~57B` Spine)** on a heterogeneous **12-GPU Orchestra server (`10× Tesla V100-SXM2-16GB` + `2× RTX 3090-24GB` = `208 GiB` VRAM, `128 GB` Host DDR4, `Swap = 0 B`)**:
+
+1. **2× RTX 3090 NVLink Spine TP2 (`36.05 GiB` VRAM, `V7 Turbo = 13`)**: Full 93-layer Spine resident (`calibrated_v8`: NVFP4 + INT8 + MXFP8 + BF16, DSA Fast MLA, Coalesced INT8, 3-Stream OOO).
+2. **10× Tesla V100 Dedicated MoE (`138.89 GiB` VRAM, `16,043 / 82,432` Hot Experts = `19.5%`)**: `H64-SQ2` + `V8MB` Candidate-D Mixed-Bit hot overlay (`1,024` 4-bit + `1,136` 2-bit neurons packed inside the exact `9,295,872 B/exp` slot = **`2.251 bpw`**, `0 B` extra VRAM), 2D `(layer, expert) -> gpu` ownership LUT, FP16 activation DMA, Async Hit||Miss overlap (`KIMI_V69_ASYNC_HIT_MISS=1`), and V100 GPU 5 `DSpark` INT8 speculative fusion.
+3. **Heterogeneous 2× RTX 3090 `STATE-2` Full-SQ4 Coprocessor + Zero-Param `PM6_Sim` Automaton**:
+   - Tail unitary similarity phase-modulation probe (`L84–L92`, `Sub1536_PM6_35`, `0` probability thresholds, `0 GiB` extra RAM, deterministic `argmax`-vs-`argmax` comparison even at `temperature > 0`).
+   - On trigger, executes bit-exact `Full-SQ4` (`4.250 bpw`) correction on the 2× RTX 3090 `STATE-2` coprocessor (`240` L1 GDDR6X experts + **`5,400` Host DDR4 Full-SQ4 L2 slots = `88.25 GiB`**) with **`0` V100 cache evictions**.
+   - **V9.2 Kernel Upgrades**:
+     - **AVX2 1-cycle `vpshufb` nibble-spread bit-interleave** in `pack_sq2_and_fine_to_full_sq4`: verified **`0 / 65,536` bit diffs** (exhaustive Gate-0) and **`10.35×` faster** (`35.84 ms → 3.46 ms` per 128 MiB) on AMD Threadripper PRO 3945WX.
+     - **Always-Cache Dedicated Full-SQ4 L2 Fix**: ensures freshly packed Full-SQ4 experts are always cached in `HostDramSq2Cache::full_sq4_instance()` when `full_sq4_mode != 0`.
+     - **Fast Prefill Cold Cap (`--prefill-cold-cap --prefill-max-cold-experts 2`)** & **`KIMI_V69_ASYNC_HIT_MISS=1`**.
+
+---
+
+## 1. Compression Breakdown & DGX Spark In-Memory Scaling (`2.78T` Kimi-K3.1-Pro)
+
+Measured directly on the live Orchestra store (`/mnt/nvme0/kimi-k31-v7-store`, `92` MoE layers × `896` experts × `3 × 3,072 × 3,584` = **`2.7227T` MoE params**):
+
+| Tier / Representation | Size | Effective Bitwidth | vs. Orig `NVFP4` (`1,495 GiB`) | vs. `BF16` (`~5.18 TiB`) |
+|---|---:|---:|---:|---:|
+| Original `BF16` (reference) | `~5,176 GiB` | `16.000 bpw` | `3.46×` | `1.00×` |
+| Original `nvidia/Kimi-K3.1-Pro-NVFP4` (96 shards) | **`1,494.89 GiB`** | `~4.5 bpw` | `1.00×` | `-71.1%` |
+| **Orchestra Base `H64-SQ2` / `V8MB`** (`92` layers) | **`713.65 GiB`** (+ `36.05 GiB` Spine) | **`2.251 bpw`** | **`-52.3%`** | **`-86.2%`** |
+| **Orchestra Hot VRAM (`10× V100`)** | **`138.89 GiB`** (`16,043 / 82,432` = `19.5%`) | `2.251 bpw` (`V8MB` Q4+Q2) | `-90.7%` | `-97.3%` |
+| On-Demand `H64-SQ4` Fine Residual (`92` layers) | `633.94 GiB` (`SQ2+Fine = 1,347.59 GiB`) | `4.250 bpw` (bit-exact `Full-SQ4`) | `-9.9%` | `-74.0%` |
+| *(Projected)* Pure `TIEQ1` (`1.531 bpw`) + `EB64` (`+0.038 bpp`) | **`485.3–497.3 GiB`** (+ `36.05 GiB` Spine) | **`1.531–1.569 bpw`** | **`-66.7%`** | **`-90.4%`** |
+
+**DGX Spark (`128 GB` UMA, `~97 GiB` safe usable model budget/node at `Swap = 0 B`) 100% In-Memory Node Count**:
+- Current `H64-SQ2 / V8MB` (`749.7 GiB` Base + Spine): **8× DGX Spark** (with Full-SQ4 residual on local NVMe)
+- Projected Pure `TIEQ1 + EB64` (`521–533 GiB` Base + Spine): **6× DGX Spark**
+- Uncompressed `NVFP4` (`1,494.9 GiB`): **16× DGX Spark** (`BF16`: **54× DGX Spark**)
+
+---
+
+## 2. Gate-0 & Gate-1 Verification (Orchestra `10× V100 + 2× RTX 3090`, CUDA 12.8.93)
+
+- **Clean Build (`-Wall -Wextra -Werror`)**: All 7 shared libraries (`libkimi_v7_v100_spine_tp8.so`, `libkimi_v7_fast_engine.so`, `libkimi_v7_moe.so`, `libkimi_v7_gpu_automaton.so`, `libkimi_v7_tp8_loop.so`, `libkimi_v7_automaton_drafter.so`, `libkimi_v7_cpu_fastops.so`) build cleanly in `~25 s` with **0 warnings**.
+- **Gate-0 Exhaustive AVX2 Bit-Exactness**: `65,536 / 65,536` `(sq2, fine)` byte pairs `0` diffs (`scalar = 35.84 ms` vs `avx2 = 3.46 ms`, **`10.35×` speedup**).
+- **Gate-1 GPU Integrity (`test_gate1a_v9.py`)**:
+  - `Strict Full-SQ4 L01 / L70`: **`bit_diffs = 0`**
+  - `Partial Full-SQ4 [1..45]`: **`L01_vs_FullSQ4 = 0, L70_vs_V8MB = 0`**
+  - `Restore after PM6_Sim probe`: **`bit_diffs = 0`**
+  - `V8MB Cache Integrity after all V9 ops`: **`bit_diffs = 0`**
+  - `RTX 3090 STATE-2 Coprocessor Gate-1`: `v100_vs_3090_cos = 1.000000` (single layer), `0.999465` (`L46 K=8`, `3.09×–3.43×` faster than V100 warm), `V100_evictions = 0`.
+
+---
+
+## 3. Build & Run (Zero Hardcoded Paths, No Weights Redistributed)
+
+```bash
+# 1. Build all 7 shared libraries (dual sm_70 + sm_86 + AVX2/FMA/F16C) + Gate-0 test
+cd kimi-k31-v9-orchestra
+./scripts/build_orchestra_v9.sh
+# Override GPU arch if needed:
+# make -j8 CUDA_ARCH=sm_86 EXTRA_ARCH="" all
+
+# 2. Launch multi-GPU Kimi-K3.1-Pro V9.2 HTTP server (OpenAI-compatible :18460, Swap=0 B)
+KIMI_STORE_DIR=/path/to/kimi-k31-v7-store \
+KIMI_TOK_MODEL=/path/to/tiktoken.model \
+KIMI_DSPARK_DIR=/path/to/kimi-k31-pro-dspark \
+KIMI_V8MB_DIR=/path/to/kimi-k31-v8-candD-overlay \
+./scripts/run_kimi_v9_orchestra.sh
+
+# 3. Smoke test & Swap=0 B check
+./scripts/test_smoke.sh 18460
+```
+
+> **License & Precision Contract**: MIT source code and scripts only — zero model weights are distributed. Selective `PM6_Sim` correction (`--corr-automaton`) uses bit-exact `Full-SQ4` (`4.250 bpw`) on triggered tokens without evicting V100 fast-path VRAM.
