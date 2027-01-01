@@ -101,29 +101,37 @@ Mode options:
 EOF
 }
 
+need_arg() {
+  if [[ "$2" -lt 2 ]]; then
+    echo "[ERROR] Option '$1' requires a value." >&2
+    usage >&2
+    exit 2
+  fi
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --work-dir)      WORK_DIR="$2"; shift 2 ;;
-    --hf-dir)        HF_DIR="$2"; shift 2 ;;
-    --gguf-dir)      GGUF_DIR="$2"; shift 2 ;;
-    --mxfp4-dir)     MXFP4_DIR="$2"; shift 2 ;;
-    --tieq1-dir)     TIEQ1_DIR="$2"; shift 2 ;;
-    --eb64-dir)      EB64_DIR="$2"; shift 2 ;;
-    --txdr-dir)      TXDR_DIR="$2"; shift 2 ;;
-    --dspark)        DSPARK_GGUF="$2"; shift 2 ;;
-    --llama-cpp-dir) LLAMA_CPP_DIR="$2"; shift 2 ;;
-    --sm-arch)       SM_ARCH="$2"; shift 2 ;;
+    --work-dir)      need_arg "$1" "$#"; WORK_DIR="$2"; shift 2 ;;
+    --hf-dir)        need_arg "$1" "$#"; HF_DIR="$2"; shift 2 ;;
+    --gguf-dir)      need_arg "$1" "$#"; GGUF_DIR="$2"; shift 2 ;;
+    --mxfp4-dir)     need_arg "$1" "$#"; MXFP4_DIR="$2"; shift 2 ;;
+    --tieq1-dir)     need_arg "$1" "$#"; TIEQ1_DIR="$2"; shift 2 ;;
+    --eb64-dir)      need_arg "$1" "$#"; EB64_DIR="$2"; shift 2 ;;
+    --txdr-dir)      need_arg "$1" "$#"; TXDR_DIR="$2"; shift 2 ;;
+    --dspark)        need_arg "$1" "$#"; DSPARK_GGUF="$2"; shift 2 ;;
+    --llama-cpp-dir) need_arg "$1" "$#"; LLAMA_CPP_DIR="$2"; shift 2 ;;
+    --sm-arch)       need_arg "$1" "$#"; SM_ARCH="$2"; shift 2 ;;
     --prebuilt)      USE_PREBUILT=1; shift ;;
     --rebuild)       FORCE_REBUILD=1; shift ;;
     --orig-tieq-v1)  ORIG_TIEQ_V1=1; NO_TXDR=1; shift ;;
     --no-txdr)       NO_TXDR=1; shift ;;
     --no-dspark)     NO_DSPARK=1; DSPARK_GGUF=""; shift ;;
-    --dual)          TXDR_SECONDARY="$2"; shift 2 ;;
-    --port)          PORT="$2"; shift 2 ;;
-    --cache-gb)      CACHE_GB="$2"; shift 2 ;;
-    --replace)       REPLACE_EXISTING=1; shift ;;
+    --dual)          need_arg "$1" "$#"; TXDR_SECONDARY="$2"; shift 2 ;;
+    --port)          need_arg "$1" "$#"; PORT="$2"; shift 2 ;;
+    --cache-gb)      need_arg "$1" "$#"; CACHE_GB="$2"; shift 2 ;;
+    --replace|--replace-existing) REPLACE_EXISTING=1; shift ;;
     --daemon)        DAEMON_MODE=1; shift ;;
-    --log-file)      LOG_FILE="$2"; shift 2 ;;
+    --log-file)      need_arg "$1" "$#"; LOG_FILE="$2"; shift 2 ;;
     --build-only)    BUILD_ONLY=1; shift ;;
     --no-start)      NO_START=1; shift ;;
     --dry-run)       DRY_RUN=1; shift ;;
@@ -216,7 +224,9 @@ fi
 
 NEED_BUILD=1
 if [[ "${FORCE_REBUILD}" -eq 0 && -x "${BIN_DIR}/sd_server" && -x "${BIN_DIR}/convert_txdr_tieq1" && -x "${BIN_DIR}/convert_eb64_bypass" ]]; then
-  NEED_BUILD=0
+  if [[ "${ORIG_TIEQ_V1}" -eq 0 || -x "${BIN_DIR}/convert_mxfp4_to_tieq_v1_e8" ]]; then
+    NEED_BUILD=0
+  fi
 fi
 
 NEED_GGUF=0
@@ -464,7 +474,8 @@ find_port_pids() {
 
 EXISTING_PIDS="$(find_port_pids "${PORT}")"
 if [[ -n "${EXISTING_PIDS}" ]]; then
-  echo "[Stage 5/5] Port ${PORT} is currently in use by PID(s): ${EXISTING_PIDS}"
+  EXISTING_PIDS_ONE_LINE="$(echo "${EXISTING_PIDS}" | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+  echo "[Stage 5/5] Port ${PORT} is currently in use by PID(s): ${EXISTING_PIDS_ONE_LINE}"
   for pid in ${EXISTING_PIDS}; do
     COMM="$(ps -p "${pid}" -o comm= 2>/dev/null | tr -d ' ' || true)"
     echo "  - PID ${pid}: ${COMM}"

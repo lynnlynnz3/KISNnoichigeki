@@ -8,6 +8,7 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 GGUF_DIR="${GGUF_DIR:-}"
 TIEQ1_DIR="${TIEQ1_DIR:-}"
+EB64_DIR="${EB64_DIR:-${SD_EIGEN_BYPASS_DIR:-}}"
 TXDR_DIR="${TXDR_DIR:-}"
 DSPARK_GGUF="${DSPARK_GGUF:-}"
 PORT="${PORT:-18445}"
@@ -28,6 +29,7 @@ Usage:
   GGUF_DIR=/path/to/ds41_gguf \
   TIEQ1_DIR=/path/to/ds41_tieq1_153b_pack \
   TXDR_DIR=/path/to/ds41_txdr_tieq1_pack \
+  [EB64_DIR=/path/to/ds41_eb64_pack] \
   [DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf] \
   ./scripts/run_ds41_v9_tieq1_local.sh [extra sd_server flags...]
 USAGE
@@ -62,7 +64,12 @@ if [[ -z "${SD_SERVER_BIN}" ]]; then
   fi
 fi
 
-exec env SD_GPU_IO_URING=0 SD_TXDR_PREFIX="${SD_TXDR_PREFIX:-0}" \
+EXTRA_ENV=(SD_GPU_IO_URING=0 "SD_TXDR_PREFIX=${SD_TXDR_PREFIX:-0}")
+if [[ -n "${EB64_DIR}" ]]; then
+  EXTRA_ENV+=("SD_EIGEN_BYPASS_DIR=${EB64_DIR}")
+fi
+
+exec env "${EXTRA_ENV[@]}" \
   "${SD_SERVER_BIN}" \
   --gguf-dir "${GGUF_DIR}" \
   --pack-dir "${TIEQ1_DIR}" \

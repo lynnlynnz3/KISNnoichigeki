@@ -500,7 +500,14 @@ std::string Ds41BpeTokenizer::format_chat(const std::vector<ChatMessage>& messag
         } else if (m.role == "user") {
             s += "<｜User｜>" + m.content;
         } else if (m.role == "assistant") {
-            s += "<｜Assistant｜></think>" + m.content + "<｜end▁of▁sentence｜>";
+            // マルチターン履歴に前ターンの <think>...</think> が含まれていても
+            // DeepSeek-V4.1 仕様どおり最終回答部のみを履歴へ渡す（</think> の二重化を防止）
+            std::string reply = m.content;
+            const size_t think_end = reply.find("</think>");
+            if (think_end != std::string::npos) {
+                reply = reply.substr(think_end + std::strlen("</think>"));
+            }
+            s += "<｜Assistant｜></think>" + reply + "<｜end▁of▁sentence｜>";
         }
     }
     if (add_generation_prompt) {

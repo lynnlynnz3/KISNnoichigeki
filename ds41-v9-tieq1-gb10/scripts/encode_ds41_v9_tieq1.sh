@@ -77,17 +77,25 @@ Example (full from-scratch conversion on DGX Spark GB10):
 EOF
 }
 
+need_arg() {
+  if [[ "$2" -lt 2 ]]; then
+    echo "[ERROR] Option '$1' requires a value." >&2
+    usage >&2
+    exit 2
+  fi
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --gguf-dir)    GGUF_DIR="$2"; shift 2 ;;
-    --mxfp4-dir)   MXFP4_DIR="$2"; shift 2 ;;
-    --calib)       CALIB_FILE="$2"; shift 2 ;;
-    --tieq1-dir)   TIEQ1_DIR="$2"; shift 2 ;;
-    --txdr-dir)    TXDR_DIR="$2"; shift 2 ;;
-    --bin-dir)     BIN_DIR="$2"; shift 2 ;;
-    --start-layer) START_LAYER="$2"; shift 2 ;;
-    --end-layer)   END_LAYER="$2"; shift 2 ;;
-    --cache-gb)    CACHE_GB="$2"; shift 2 ;;
+    --gguf-dir)    need_arg "$1" "$#"; GGUF_DIR="$2"; shift 2 ;;
+    --mxfp4-dir)   need_arg "$1" "$#"; MXFP4_DIR="$2"; shift 2 ;;
+    --calib)       need_arg "$1" "$#"; CALIB_FILE="$2"; shift 2 ;;
+    --tieq1-dir)   need_arg "$1" "$#"; TIEQ1_DIR="$2"; shift 2 ;;
+    --txdr-dir)    need_arg "$1" "$#"; TXDR_DIR="$2"; shift 2 ;;
+    --bin-dir)     need_arg "$1" "$#"; BIN_DIR="$2"; shift 2 ;;
+    --start-layer) need_arg "$1" "$#"; START_LAYER="$2"; shift 2 ;;
+    --end-layer)   need_arg "$1" "$#"; END_LAYER="$2"; shift 2 ;;
+    --cache-gb)    need_arg "$1" "$#"; CACHE_GB="$2"; shift 2 ;;
     --orig-tieq-v1) USE_ORIG_V1=1; USE_EB64=0; SKIP_TXDR=1; shift ;;
     --ldlq)        USE_LDLQ=1; shift ;;
     --no-ldlq)     USE_LDLQ=0; shift ;;

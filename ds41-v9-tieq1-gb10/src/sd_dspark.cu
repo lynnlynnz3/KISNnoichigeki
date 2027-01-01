@@ -345,6 +345,117 @@ __global__ void kernel_dspark_q8_0_moe_down(
 }
 
 // ============================================================================
+// 3c. DSpark MXFP4 GPU MoE カーネル (公式 dspark-*-Q8_0.gguf ネイティブ MXFP4 experts 用)
+//     block_mxfp4 = 17 B (1B E8M0 exponent + 16B packed FP4 E2M1 nibbles) for 32 elems.
+//     低ニブル qs[j]&0xF が要素 j (0..15)、高ニブル qs[j]>>4 が要素 j+16 (16..31)。
+//     2x 整数 LUT {0,1,2,3,4,6,8,12, 0,-1,-2,-3,-4,-6,-8,-12} と int8 入力の内積により
+//     ループ内の浮動小数点変換をゼロにしつつ GGML block_mxfp4 とビット完全同一を実現する。
+// ============================================================================
+__device__ __forceinline__ float e8m0_to_f32_half_dev(uint8_t e) {
+    // 0.5 * e8m0_to_f32(e) を IEEE-754 ビット操作で直接生成（整数 2x FP4 LUT の 1/2 を吸収）
+    if (e < 2u) {
+        return (e == 0u) ? 2.938735877e-39f : 5.877471754e-39f;  // 2^-128, 2^-127
+    }
+    const uint32_t bits = static_cast<uint32_t>(e - 1u) << 23;
+    return __uint_as_float(bits);
+}
+
+__device__ __forceinline__ float dot_mxfp4_block_with_q8_1(
+    const uint8_t* blk_ptr, const BlockQ8_1& yb) {
+    // 2x FP4 E2M1 値テーブル（0.5 刻みの実値を 2 倍して int8 整数内積へ統合）
+    static constexpr int8_t kFp4TwoX[16] = {
+        0, 1, 2, 3, 4, 6, 8, 12,
+        0, -1, -2, -3, -4, -6, -8, -12,
+    };
+    const float dw_half = e8m0_to_f32_half_dev(blk_ptr[0]);
+    const float dy = __low2float(yb.ds);
+    const uint8_t* qs = blk_ptr + 1;
+    int sumi = 0;
+#pragma unroll
+    for (int j = 0; j < 16; ++j) {
+        const uint8_t q = qs[j];
+        sumi += static_cast<int>(kFp4TwoX[q & 0x0Fu]) * static_cast<int>(yb.qs[j]);
+        sumi += static_cast<int>(kFp4TwoX[(q >> 4) & 0x0Fu]) * static_cast<int>(yb.qs[j + 16]);
+    }
+    return (dw_half * dy) * static_cast<float>(sumi);
+}
+
+__global__ void kernel_dspark_mxfp4_moe_gu(
+    const uint8_t* __restrict__ w_gate_exps,
+    const uint8_t* __restrict__ w_up_exps,
+    const BlockQ8_1* __restrict__ x_q8_1,
+    const int32_t* __restrict__ top_ids,
+    float* __restrict__ mid_out,           // [M * top_k, N]
+    int M, int top_k, int N, int K, float clamp_limit) {
+
+    const int pair = blockIdx.y;  // 0 .. M*top_k - 1
+    const int warp = threadIdx.y; // 0..3
+    const int lane = threadIdx.x; // 0..31
+    const int row  = blockIdx.x * 4 + warp;
+    if (pair >= M * top_k || row >= N) return;
+
+    const int tok = pair / top_k;
+    const int eid = top_ids[pair];
+    const int nb_k = K >> 5;
+    const size_t row_bytes = static_cast<size_t>(nb_k) * kMXFP4BlockBytes;
+    const size_t exp_bytes = static_cast<size_t>(N) * row_bytes;
+    const uint8_t* gp = w_gate_exps + static_cast<size_t>(eid) * exp_bytes + static_cast<size_t>(row) * row_bytes;
+    const uint8_t* up = w_up_exps   + static_cast<size_t>(eid) * exp_bytes + static_cast<size_t>(row) * row_bytes;
+    const BlockQ8_1* y_tok = x_q8_1 + static_cast<size_t>(tok) * nb_k;
+
+    float acc_g = 0.0f;
+    float acc_u = 0.0f;
+    for (int kb = lane; kb < nb_k; kb += 32) {
+        const BlockQ8_1& yb = y_tok[kb];
+        acc_g += dot_mxfp4_block_with_q8_1(gp + static_cast<size_t>(kb) * kMXFP4BlockBytes, yb);
+        acc_u += dot_mxfp4_block_with_q8_1(up + static_cast<size_t>(kb) * kMXFP4BlockBytes, yb);
+    }
+    acc_g = warp_sum(acc_g);
+    acc_u = warp_sum(acc_u);
+    if (lane == 0) {
+        const float gc = fminf(acc_g, clamp_limit);
+        const float uc = fmaxf(-clamp_limit, fminf(acc_u, clamp_limit));
+        mid_out[static_cast<size_t>(pair) * N + row] = (gc / (1.0f + __expf(-gc))) * uc;
+    }
+}
+
+__global__ void kernel_dspark_mxfp4_moe_down(
+    const uint8_t* __restrict__ w_down_exps,
+    const BlockQ8_1* __restrict__ mid_q8_1,  // [M * top_k, K/32]
+    const int32_t* __restrict__ top_ids,
+    const float* __restrict__ top_weights,
+    float* __restrict__ dst_out,             // [M, N] (N = H = 5120)
+    int M, int top_k, int N, int K) {
+
+    const int tok  = blockIdx.y;  // 0 .. M - 1
+    const int warp = threadIdx.y; // 0..3
+    const int lane = threadIdx.x; // 0..31
+    const int row  = blockIdx.x * 4 + warp;
+    if (tok >= M || row >= N) return;
+
+    const int nb_k = K >> 5;
+    const size_t row_bytes = static_cast<size_t>(nb_k) * kMXFP4BlockBytes;
+    const size_t exp_bytes = static_cast<size_t>(N) * row_bytes;
+
+    float total = 0.0f;
+    for (int k = 0; k < top_k; ++k) {
+        const int pair = tok * top_k + k;
+        const int eid  = top_ids[pair];
+        const float w  = top_weights[pair];
+        const uint8_t* dp = w_down_exps + static_cast<size_t>(eid) * exp_bytes + static_cast<size_t>(row) * row_bytes;
+        const BlockQ8_1* y_pair = mid_q8_1 + static_cast<size_t>(pair) * nb_k;
+        float acc = 0.0f;
+        for (int kb = lane; kb < nb_k; kb += 32) {
+            acc += dot_mxfp4_block_with_q8_1(dp + static_cast<size_t>(kb) * kMXFP4BlockBytes, y_pair[kb]);
+        }
+        total += w * warp_sum(acc);
+    }
+    if (lane == 0) {
+        dst_out[static_cast<size_t>(tok) * N + row] = total;
+    }
+}
+
+// ============================================================================
 // 4. DSpark 非因果ブロック MQA Attention + DeRoPE + Q8_1
 //    各ノイズトークン m (位置 pos0 + m) は:
 //      - 注入済みターゲット KV リング: [max(0, pos0 - swa_window + 1) .. pos0 - 1]
@@ -725,7 +836,7 @@ bool Ds41DsparkDrafter::init(const std::string& dspark_gguf_path, Ds41GpuModel& 
             return false;
         }
         auto is_supported_moe_type = [](GgmlType t) -> bool {
-            return t == GgmlType::kQ2_K || t == GgmlType::kQ8_0;
+            return t == GgmlType::kQ2_K || t == GgmlType::kQ8_0 || t == GgmlType::kMXFP4;
         };
         if (!is_supported_moe_type(lw.gate_exps->type) ||
             !is_supported_moe_type(lw.up_exps->type) ||
@@ -733,7 +844,7 @@ bool Ds41DsparkDrafter::init(const std::string& dspark_gguf_path, Ds41GpuModel& 
             lw.gate_exps->type != lw.up_exps->type) {
             std::fprintf(stderr,
                          "[sd_dspark] ERROR: unsupported DSpark MoE dtype on layer %d "
-                         "(gate=%u up=%u down=%u; supported: Q2_K=10, Q8_0=8)\n",
+                         "(gate=%u up=%u down=%u; supported: Q2_K=10, Q8_0=8, MXFP4=39)\n",
                          il,
                          static_cast<unsigned>(lw.gate_exps->type),
                          static_cast<unsigned>(lw.up_exps->type),
@@ -809,8 +920,8 @@ bool Ds41DsparkDrafter::init(const std::string& dspark_gguf_path, Ds41GpuModel& 
         cudaMalloc(&g_mkv_blk_idx, kMarkovStage1Blocks * sizeof(int32_t));
     }
 
-    const char* moe_dtype_name = (!layers_.empty() && layers_[0].gate_exps->type == GgmlType::kQ8_0)
-                                     ? "Q8_0" : "Q2_K";
+    const char* moe_dtype_name = (!layers_.empty() && layers_[0].gate_exps != nullptr)
+                                     ? ggml_type_name(layers_[0].gate_exps->type) : "UNKNOWN";
     std::printf("[sd_dspark] READY: %.2f GiB GPU | L=%d E=%d top_k=%d moe=%s block=%d mask=%d extract=[%d,%d,%d]\n",
                 static_cast<double>(store_.total_gpu_bytes()) / (1024.0 * 1024.0 * 1024.0),
                 L, cfg.n_experts, cfg.n_experts_used, moe_dtype_name, B, cfg.dflash_mask_token_id,
@@ -894,7 +1005,8 @@ bool Ds41DsparkDrafter::draft_block(
     const int L = cfg.n_layers;
     const int H = cfg.n_embd;
     const int V = target.config().n_vocab;
-    const int B = std::max(1, std::min(n_max, kDsparkMaxBlockSize));
+    const int block_cap = std::min(kDsparkMaxBlockSize, std::max(1, cfg.dflash_block_size));
+    const int B = std::max(1, std::min(n_max, block_cap));
     const int oa_dim = cfg.o_group_count * cfg.o_lora_rank;
     const int group_K = (cfg.n_heads / cfg.o_group_count) * cfg.head_dim_k;
     cudaStream_t st = target.stream();
@@ -985,7 +1097,12 @@ bool Ds41DsparkDrafter::draft_block(
 
         const dim3 gu_grid((cfg.n_ff_exp + 3) / 4, B * cfg.n_experts_used, 1);
         const dim3 blk32x4(32, 4, 1);
-        if (lw.gate_exps->type == GgmlType::kQ8_0) {
+        if (lw.gate_exps->type == GgmlType::kMXFP4) {
+            kernel_dspark_mxfp4_moe_gu<<<gu_grid, blk32x4, 0, st>>>(
+                reinterpret_cast<const uint8_t*>(lw.gate_exps->d_ptr),
+                reinterpret_cast<const uint8_t*>(lw.up_exps->d_ptr),
+                d_cur_q8_1_, d_top_ids_, d_moe_mid_, B, cfg.n_experts_used, cfg.n_ff_exp, H, cl_exp);
+        } else if (lw.gate_exps->type == GgmlType::kQ8_0) {
             kernel_dspark_q8_0_moe_gu<<<gu_grid, blk32x4, 0, st>>>(
                 reinterpret_cast<const uint8_t*>(lw.gate_exps->d_ptr),
                 reinterpret_cast<const uint8_t*>(lw.up_exps->d_ptr),
@@ -998,7 +1115,12 @@ bool Ds41DsparkDrafter::draft_block(
         }
         launch_quantize_q8_1(d_moe_mid_, d_moe_mid_q8_1_, B * cfg.n_experts_used, cfg.n_ff_exp, st);
         const dim3 dn_grid((H + 3) / 4, B, 1);
-        if (lw.down_exps->type == GgmlType::kQ8_0) {
+        if (lw.down_exps->type == GgmlType::kMXFP4) {
+            kernel_dspark_mxfp4_moe_down<<<dn_grid, blk32x4, 0, st>>>(
+                reinterpret_cast<const uint8_t*>(lw.down_exps->d_ptr),
+                d_moe_mid_q8_1_, d_top_ids_, d_top_weights_, d_moe_out_,
+                B, cfg.n_experts_used, H, cfg.n_ff_exp);
+        } else if (lw.down_exps->type == GgmlType::kQ8_0) {
             kernel_dspark_q8_0_moe_down<<<dn_grid, blk32x4, 0, st>>>(
                 reinterpret_cast<const uint8_t*>(lw.down_exps->d_ptr),
                 d_moe_mid_q8_1_, d_top_ids_, d_top_weights_, d_moe_out_,

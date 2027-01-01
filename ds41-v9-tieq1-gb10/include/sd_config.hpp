@@ -45,6 +45,8 @@ constexpr int kQ6_KBlockElems     = 256;  // block_q6_K の要素数 [elements]
 constexpr int kQ6_KBlockBytes     = 210;  // 128B ql + 64B qh + 16B scales + 2B d [bytes]
 constexpr int kQ2_KBlockElems     = 256;  // block_q2_K の要素数 [elements]
 constexpr int kQ2_KBlockBytes     = 84;   // 16B scales + 64B qs + 4B d/dmin [bytes]
+constexpr int kMXFP4BlockElems    = 32;   // block_mxfp4 の要素数 [elements]
+constexpr int kMXFP4BlockBytes    = 17;   // 1B E8M0 共通指数 + 16B パック済み FP4 E2M1 [bytes]
 
 // 装置・実行エンジン上限定数（単位明記）
 constexpr int kMaxLayersSupported      = 128;   // 対応する最大層数 [layers]
@@ -130,6 +132,7 @@ inline size_t ggml_row_bytes(GgmlType type, int64_t ne0) {
         case GgmlType::kQ4_K:  return static_cast<size_t>(ne0 / kQ4_KBlockElems) * kQ4_KBlockBytes;
         case GgmlType::kQ6_K:  return static_cast<size_t>(ne0 / kQ6_KBlockElems) * kQ6_KBlockBytes;
         case GgmlType::kQ2_K:  return static_cast<size_t>(ne0 / kQ2_KBlockElems) * kQ2_KBlockBytes;
+        case GgmlType::kMXFP4: return static_cast<size_t>(ne0 / kMXFP4BlockElems) * kMXFP4BlockBytes;
         default:               return 0;
     }
 }

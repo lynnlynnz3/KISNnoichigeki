@@ -433,11 +433,28 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: failed to open calib %s\n", calib_path.c_str());
         return 1;
     }
-    int32_t hdr[4]; std::fread(hdr, 4, 4, fc); int N = hdr[1], H = hdr[2], K = hdr[3];
-    std::vector<uint8_t> splits(N); std::fread(splits.data(), 1, N, fc);
+    int32_t hdr[4] = {};
+    if (std::fread(hdr, 4, 4, fc) != 4u) {
+        std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: short read on calib header %s\n", calib_path.c_str());
+        std::fclose(fc);
+        return 1;
+    }
+    int N = hdr[1], H = hdr[2], K = hdr[3];
+    std::vector<uint8_t> splits(N);
+    if (std::fread(splits.data(), 1, static_cast<size_t>(N), fc) != static_cast<size_t>(N)) {
+        std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: short read on calib splits %s\n", calib_path.c_str());
+        std::fclose(fc);
+        return 1;
+    }
     std::fseek(fc, long((size_t(N) * H * 2 + size_t(N) * K * 2) * il), SEEK_CUR);
     std::vector<uint16_t> hx(N * H); std::vector<int16_t> ht(N * K);
-    std::fread(hx.data(), 2, N * H, fc); std::fread(ht.data(), 2, N * K, fc); std::fclose(fc);
+    if (std::fread(hx.data(), 2, static_cast<size_t>(N) * H, fc) != static_cast<size_t>(N) * H ||
+        std::fread(ht.data(), 2, static_cast<size_t>(N) * K, fc) != static_cast<size_t>(N) * K) {
+        std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: short read on calib activations %s\n", calib_path.c_str());
+        std::fclose(fc);
+        return 1;
+    }
+    std::fclose(fc);
     std::vector<int> tr; for (int t = 0; t < N; ++t) { if (t==0||t==96||t==192||t==288||t==384||t==416||t==448||t==480) continue; if (splits[t]==0) tr.push_back(t); }
     int n_tr = tr.size(); std::vector<uint16_t> hx_tr(n_tr * H);
     std::vector<std::vector<uint8_t>> rtr(384, std::vector<uint8_t>(n_tr, 0)); std::vector<int> rcnt(384, 0);
@@ -489,7 +506,13 @@ int main(int argc, char** argv) {
     auto t0 = std::chrono::steady_clock::now();
 
     for (int e = 0; e < max_exps; ++e) {
-        std::fread(hmx.data(), 1, mx_b, fmx); std::fread(ht1.data(), 1, kTieq1ExpBytes, ft1);
+        if (std::fread(hmx.data(), 1, mx_b, fmx) != mx_b ||
+            std::fread(ht1.data(), 1, kTieq1ExpBytes, ft1) != kTieq1ExpBytes) {
+            std::fprintf(stderr, "[convert_txdr_tieq1] ERROR: short read at layer %d expert %d\n", il, e);
+            std::fclose(fmx); std::fclose(ft1);
+            if (fout) std::fclose(fout);
+            return 1;
+        }
         cudaMemcpy(d_mx, hmx.data(), mx_b, cudaMemcpyHostToDevice); cudaMemcpy(d_t1, ht1.data(), kTieq1ExpBytes, cudaMemcpyHostToDevice);
         kernel_mxfp4_to_fwht64<<<dim3(80, kFfnNeurons*3), 64>>>(d_mx, d_rot, kFfnNeurons);
         cublasSgemm(cb, CUBLAS_OP_T, CUBLAS_OP_N, kFfnNeurons, n_tr, H, &one, d_rot, 3*H, d_xtr, H, &zero, d_G, kFfnNeurons);

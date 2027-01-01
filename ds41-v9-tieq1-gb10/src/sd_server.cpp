@@ -118,19 +118,43 @@ bool parse_json_string(const std::string& s, size_t& i, std::string& out) {
     return false;
 }
 
+// トップレベル JSON オブジェクト (depth == 1) のキーのみを安全に探索する。
+// 文字列値リテラル内部（プロンプト本文中の JSON 例等）やネストオブジェクトの誤一致を防ぐ。
 bool find_json_field(const std::string& body, const std::string& key, size_t& val_pos) {
-    const std::string pat = "\"" + key + "\"";
-    size_t p = 0;
-    while ((p = body.find(pat, p)) != std::string::npos) {
-        size_t q = p + pat.size();
-        skip_ws(body, q);
-        if (q < body.size() && body[q] == ':') {
-            ++q;
-            skip_ws(body, q);
-            val_pos = q;
-            return true;
+    size_t i = 0;
+    skip_ws(body, i);
+    if (i >= body.size() || body[i] != '{') return false;
+    int brace_depth = 0;
+    int bracket_depth = 0;
+    while (i < body.size()) {
+        skip_ws(body, i);
+        if (i >= body.size()) break;
+        const char c = body[i];
+        if (c == '\"') {
+            std::string tok;
+            if (!parse_json_string(body, i, tok)) return false;
+            if (brace_depth == 1 && bracket_depth == 0) {
+                size_t q = i;
+                skip_ws(body, q);
+                if (q < body.size() && body[q] == ':') {
+                    ++q;
+                    skip_ws(body, q);
+                    if (tok == key) {
+                        val_pos = q;
+                        return true;
+                    }
+                    i = q;
+                }
+            }
+            continue;
         }
-        p += pat.size();
+        if (c == '{') ++brace_depth;
+        else if (c == '}') {
+            --brace_depth;
+            if (brace_depth <= 0) break;
+        } else if (c == '[') ++bracket_depth;
+        else if (c == ']') --bracket_depth;
+        ++i;
     }
     return false;
 }
@@ -210,8 +234,9 @@ bool send_all(int fd, const char* data, size_t len) {
 
 void send_http_json(int fd, int status, const std::string& json) {
     std::ostringstream oss;
-    oss << "HTTP/1.1 " << status << (status == 200 ? " OK" : " Bad Request") << "\r\n"
-        << "Content-Type: application/json\r\n"
+    const char* reason = (status == 200) ? " OK" : (status == 404 ? " Not Found" : (status == 500 ? " Internal Server Error" : " Bad Request"));
+    oss << "HTTP/1.1 " << status << reason << "\r\n"
+        << "Content-Type: application/json; charset=utf-8\r\n"
         << "Access-Control-Allow-Origin: *\r\n"
         << "Content-Length: " << json.size() << "\r\n"
         << "Connection: close\r\n\r\n"
@@ -310,6 +335,8 @@ int main(int argc, char** argv) {
     sd_gpu::Ds41EngineOptions opts;
     opts.engram_mode = sd_gpu::parse_engram_mode_from_env();
     std::string dspark_path;
+    std::string eb64_dir;
+    std::string bind_host = "0.0.0.0";
     std::string model_alias = "DeepSeek-V4.1-Flash-552B-V9-TIEQ1";
     int port = 18445;
     int draft_n_max = 5;
@@ -340,6 +367,14 @@ int main(int argc, char** argv) {
     std::string early_la_path;
     float early_la_thresh = 0.72f;
 
+    auto require_arg = [&](int& idx, const char* flag_name) -> const char* {
+        if (idx + 1 >= argc) {
+            std::fprintf(stderr, "[sd_server] ERROR: option '%s' requires a value.\n", flag_name);
+            std::exit(2);
+        }
+        return argv[++idx];
+    };
+
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "-h") == 0 || std::strcmp(argv[i], "--help") == 0) {
             std::printf(
@@ -348,6 +383,7 @@ int main(int argc, char** argv) {
                 "  --gguf-dir <dir>       Directory containing DS41 GGUF shards (dense + tokenizer + engram)\n"
                 "  --pack-dir <dir>       Directory containing Pure TIEQ1 1.531 bpw pack (hot-00..39.bin)\n"
                 "Optional:\n"
+                "  --eb64-dir <dir>       Optional separate Rank-64 Eigen-Bypass EB64 pack directory\n"
                 "  --delta-dir <dir|url>  TXDR-TIEQ1 bit-exact residual pack directory or tcp://<host>:<port>\n"
                 "  --corr-automaton       Enable zero-parameter PM6_Sim phase-modulation error-correction automaton\n"
                 "  --pm-mode <N>          Phase-modulation mode (default: 6 = FWHT-64 unitary similarity rotation)\n"
@@ -358,8 +394,14 @@ int main(int argc, char** argv) {
                 "  --delta-layers <spec>  Restrict TXDR correction layers, e.g. 0-39 or 10-29\n"
                 "  --corr-batch <1..16>   Batch-TXDR verify width (default: 1; >1 experimental)\n"
                 "  --corr-ooo             Enable single-request deferred async OoO TXDR verify + rollback (opt-in)\n"
-                "  --dspark <file>        Optional DSpark speculative drafter GGUF (omitted => --no-dspark)\n"
+                "  --harq-thresh <F>      Confidence-threshold 2-stage TXDR HARQ (0 = OFF)\n"
+                "  --crossword-num        Enable numeric-span Batch-Union TXDR Crossword verification\n"
+                "  --crossword-full       Enable full-sequence soft-accept TXDR Crossword verification\n"
+                "  --dspark <file>        Optional DSpark speculative drafter GGUF (Q2_K / MXFP4 / Q8_0)\n"
                 "  --no-dspark            Disable speculative drafting\n"
+                "  --draft-n-max <N>      Max speculative draft tokens per round (default: 5)\n"
+                "  --draft-p-min <F>      Min confidence threshold for draft continuation (default: 0.50)\n"
+                "  --host <ip>            Bind IPv4 address (default: 0.0.0.0)\n"
                 "  --port <N>             HTTP listen port (default: 18445)\n"
                 "  --alias <name>         Model ID advertised on /v1/models\n"
                 "  --cache-gb <G>         TIEQ1 RAM budget in GiB (98.0 = 100%% resident on 128 GB GB10)\n"
@@ -368,35 +410,37 @@ int main(int argc, char** argv) {
                 argv[0]);
             return 0;
         }
-        else if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) port = std::atoi(argv[++i]);
-        else if (std::strcmp(argv[i], "--alias") == 0 && i + 1 < argc) model_alias = argv[++i];
-        else if (std::strcmp(argv[i], "--gguf-dir") == 0 && i + 1 < argc) opts.gguf_dir = argv[++i];
-        else if (std::strcmp(argv[i], "--cache-gb") == 0 && i + 1 < argc) opts.tieq_cache_gib = std::atof(argv[++i]);
-        else if ((std::strcmp(argv[i], "--tieq-dir") == 0 || std::strcmp(argv[i], "--pack-dir") == 0) && i + 1 < argc) opts.tieq_pack_dir = argv[++i];
-        else if (std::strcmp(argv[i], "--dspark") == 0 && i + 1 < argc) dspark_path = argv[++i];
+        else if (std::strcmp(argv[i], "--host") == 0) bind_host = require_arg(i, "--host");
+        else if (std::strcmp(argv[i], "--port") == 0) port = std::atoi(require_arg(i, "--port"));
+        else if (std::strcmp(argv[i], "--alias") == 0) model_alias = require_arg(i, "--alias");
+        else if (std::strcmp(argv[i], "--gguf-dir") == 0) opts.gguf_dir = require_arg(i, "--gguf-dir");
+        else if (std::strcmp(argv[i], "--eb64-dir") == 0) eb64_dir = require_arg(i, "--eb64-dir");
+        else if (std::strcmp(argv[i], "--cache-gb") == 0) opts.tieq_cache_gib = std::atof(require_arg(i, "--cache-gb"));
+        else if (std::strcmp(argv[i], "--tieq-dir") == 0 || std::strcmp(argv[i], "--pack-dir") == 0) opts.tieq_pack_dir = require_arg(i, argv[i]);
+        else if (std::strcmp(argv[i], "--dspark") == 0) dspark_path = require_arg(i, "--dspark");
         else if (std::strcmp(argv[i], "--no-dspark") == 0) use_dspark = false;
-        else if (std::strcmp(argv[i], "--draft-n-max") == 0 && i + 1 < argc) draft_n_max = std::atoi(argv[++i]);
-        else if (std::strcmp(argv[i], "--draft-p-min") == 0 && i + 1 < argc) draft_p_min = static_cast<float>(std::atof(argv[++i]));
-        else if (std::strcmp(argv[i], "--delta-dir") == 0 && i + 1 < argc) opts.tieq_delta_dir = argv[++i];
-        else if (std::strcmp(argv[i], "--delta-cache-gb") == 0 && i + 1 < argc) opts.tieq_delta_cache_gib = std::atof(argv[++i]);
-        else if (std::strcmp(argv[i], "--harq-thresh") == 0 && i + 1 < argc) harq_thresh = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--draft-n-max") == 0) draft_n_max = std::max(1, std::atoi(require_arg(i, "--draft-n-max")));
+        else if (std::strcmp(argv[i], "--draft-p-min") == 0) draft_p_min = static_cast<float>(std::atof(require_arg(i, "--draft-p-min")));
+        else if (std::strcmp(argv[i], "--delta-dir") == 0) opts.tieq_delta_dir = require_arg(i, "--delta-dir");
+        else if (std::strcmp(argv[i], "--delta-cache-gb") == 0) opts.tieq_delta_cache_gib = std::atof(require_arg(i, "--delta-cache-gb"));
+        else if (std::strcmp(argv[i], "--harq-thresh") == 0) harq_thresh = static_cast<float>(std::atof(require_arg(i, "--harq-thresh")));
         else if (std::strcmp(argv[i], "--crossword-num") == 0) crossword_num = true;
-        else if (std::strcmp(argv[i], "--crossword-board") == 0 && i + 1 < argc) cw_board_max = std::max(1, std::min(32, std::atoi(argv[++i])));
-        else if (std::strcmp(argv[i], "--crossword-relax-margin") == 0 && i + 1 < argc) cw_relax_margin = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--crossword-board") == 0) cw_board_max = std::max(1, std::min(32, std::atoi(require_arg(i, "--crossword-board"))));
+        else if (std::strcmp(argv[i], "--crossword-relax-margin") == 0) cw_relax_margin = static_cast<float>(std::atof(require_arg(i, "--crossword-relax-margin")));
         else if (std::strcmp(argv[i], "--crossword-full") == 0) crossword_full = true;
-        else if (std::strcmp(argv[i], "--crossword-soft-ratio") == 0 && i + 1 < argc) cw_soft_ratio = static_cast<float>(std::atof(argv[++i]));
-        else if (std::strcmp(argv[i], "--kl-perturb") == 0 && i + 1 < argc) kl_perturb_thresh = static_cast<float>(std::atof(argv[++i]));
-        else if (std::strcmp(argv[i], "--kl-layer") == 0 && i + 1 < argc) kl_start_layer = std::max(0, std::min(39, std::atoi(argv[++i])));
+        else if (std::strcmp(argv[i], "--crossword-soft-ratio") == 0) cw_soft_ratio = static_cast<float>(std::atof(require_arg(i, "--crossword-soft-ratio")));
+        else if (std::strcmp(argv[i], "--kl-perturb") == 0) kl_perturb_thresh = static_cast<float>(std::atof(require_arg(i, "--kl-perturb")));
+        else if (std::strcmp(argv[i], "--kl-layer") == 0) kl_start_layer = std::max(0, std::min(39, std::atoi(require_arg(i, "--kl-layer"))));
         else if (std::strcmp(argv[i], "--corr-automaton") == 0) corr_automaton = true;
-        else if (std::strcmp(argv[i], "--pm-mode") == 0 && i + 1 < argc) corr_pm_mode = std::atoi(argv[++i]);
-        else if (std::strcmp(argv[i], "--pm-angle") == 0 && i + 1 < argc) corr_pm_angle_rad = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--pm-mode") == 0) corr_pm_mode = std::atoi(require_arg(i, "--pm-mode"));
+        else if (std::strcmp(argv[i], "--pm-angle") == 0) corr_pm_angle_rad = static_cast<float>(std::atof(require_arg(i, "--pm-angle")));
         else if (std::strcmp(argv[i], "--pm-conj") == 0) corr_pm_conjugate = true;
-        else if (std::strcmp(argv[i], "--pm-sub-ff") == 0 && i + 1 < argc) corr_pm_sub_ff = std::max(0, std::min(2304, std::atoi(argv[++i])));
-        else if (std::strcmp(argv[i], "--corr-batch") == 0 && i + 1 < argc) corr_batch_max = std::max(1, std::min(16, std::atoi(argv[++i])));
+        else if (std::strcmp(argv[i], "--pm-sub-ff") == 0) corr_pm_sub_ff = std::max(0, std::min(2304, std::atoi(require_arg(i, "--pm-sub-ff"))));
+        else if (std::strcmp(argv[i], "--corr-batch") == 0) corr_batch_max = std::max(1, std::min(16, std::atoi(require_arg(i, "--corr-batch"))));
         else if (std::strcmp(argv[i], "--corr-ooo") == 0) corr_ooo_async = true;
         else if (std::strcmp(argv[i], "--2stage-paired") == 0) opts.two_stage_paired = true;
-        else if (std::strcmp(argv[i], "--delta-layers") == 0 && i + 1 < argc) {
-            std::string spec(argv[++i]);
+        else if (std::strcmp(argv[i], "--delta-layers") == 0) {
+            std::string spec(require_arg(i, "--delta-layers"));
             uint64_t mask = 0;
             size_t pos = 0;
             while (pos < spec.size()) {
@@ -417,17 +461,28 @@ int main(int argc, char** argv) {
             opts.tieq_delta_layer_mask = mask;
             opts.tieq_delta_always_on  = (mask != 0);
         }
-        else if (std::strcmp(argv[i], "--automaton-matrix") == 0 && i + 1 < argc) automaton_matrix_path = argv[++i];
-        else if (std::strcmp(argv[i], "--early-la") == 0 && i + 1 < argc) early_la_path = argv[++i];
-        else if (std::strcmp(argv[i], "--early-la-thresh") == 0 && i + 1 < argc) early_la_thresh = static_cast<float>(std::atof(argv[++i]));
-        else if (std::strcmp(argv[i], "--max-ctx") == 0 && i + 1 < argc) opts.max_ctx = std::atoi(argv[++i]);
-        else if (std::strcmp(argv[i], "--hot-manifest") == 0 && i + 1 < argc) {
-            opts.hot_manifest_path = argv[++i];
+        else if (std::strcmp(argv[i], "--automaton-matrix") == 0) automaton_matrix_path = require_arg(i, "--automaton-matrix");
+        else if (std::strcmp(argv[i], "--early-la") == 0) early_la_path = require_arg(i, "--early-la");
+        else if (std::strcmp(argv[i], "--early-la-thresh") == 0) early_la_thresh = static_cast<float>(std::atof(require_arg(i, "--early-la-thresh")));
+        else if (std::strcmp(argv[i], "--max-ctx") == 0) opts.max_ctx = std::max(64, std::atoi(require_arg(i, "--max-ctx")));
+        else if (std::strcmp(argv[i], "--hot-manifest") == 0) {
+            opts.hot_manifest_path = require_arg(i, "--hot-manifest");
         }
-        else if (std::strcmp(argv[i], "--parallel") == 0 && i + 1 < argc) {
-            max_parallel = std::max(1, std::min(sd_gpu::kTieqMaxOooSlots, std::atoi(argv[++i])));
+        else if (std::strcmp(argv[i], "--parallel") == 0) {
+            max_parallel = std::max(1, std::min(sd_gpu::kTieqMaxOooSlots, std::atoi(require_arg(i, "--parallel"))));
             opts.max_parallel = max_parallel;
         }
+        else {
+            std::fprintf(stderr,
+                "[sd_server] ERROR: unknown option: %s\n"
+                "Run '%s --help' for usage.\n",
+                argv[i], argv[0]);
+            return 2;
+        }
+    }
+
+    if (!eb64_dir.empty()) {
+        ::setenv("SD_EIGEN_BYPASS_DIR", eb64_dir.c_str(), 1);
     }
 
     if (opts.gguf_dir.empty() || opts.tieq_pack_dir.empty()) {
@@ -479,9 +534,15 @@ int main(int argc, char** argv) {
     ::setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
     sockaddr_in addr{};
-    addr.sin_family      = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
-    addr.sin_port        = htons(static_cast<uint16_t>(port));
+    addr.sin_family = AF_INET;
+    if (bind_host == "0.0.0.0" || bind_host.empty()) {
+        addr.sin_addr.s_addr = INADDR_ANY;
+    } else if (::inet_pton(AF_INET, bind_host.c_str(), &addr.sin_addr) != 1) {
+        std::fprintf(stderr, "[sd_server] ERROR: invalid --host IPv4 address: %s\n", bind_host.c_str());
+        ::close(listen_fd);
+        return 2;
+    }
+    addr.sin_port = htons(static_cast<uint16_t>(port));
     if (::bind(listen_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
         std::perror("bind");
         return 1;
@@ -530,8 +591,8 @@ int main(int argc, char** argv) {
     if (crossword_full && model.moe().has_delta()) {
         std::printf("[sd_server] SOFT-ACCEPT FULL CROSSWORD ENABLED: board=%d soft_ratio=%.2f (digits strict Top-1!)\n", cw_board_max, cw_soft_ratio);
     }
-    std::printf("[sd_server] LISTENING on 0.0.0.0:%d | alias=%s | dspark=%s (n_max=%d p_min=%.2f) | parallel=%d%s | cont_draft_ooo=%s | matrix_auto=%s(learn=%s,loaded=%s)\n",
-                port, model_alias.c_str(), use_dspark ? "ON" : "OFF", draft_n_max, draft_p_min,
+    std::printf("[sd_server] LISTENING on %s:%d | alias=%s | dspark=%s (n_max=%d p_min=%.2f) | parallel=%d%s | cont_draft_ooo=%s | matrix_auto=%s(learn=%s,loaded=%s)\n",
+                bind_host.c_str(), port, model_alias.c_str(), use_dspark ? "ON" : "OFF", draft_n_max, draft_p_min,
                 max_parallel, (max_parallel >= 2 ? " (OoO-Layer)" : ""),
                 cont_draft_ooo ? "ON" : "OFF",
                 use_matrix_auto ? "ON" : "OFF",
@@ -758,8 +819,9 @@ int main(int argc, char** argv) {
         PendingReq pr;
         pr.cfd = cfd;
         pr.is_chat = is_chat;
-        extract_json_int(body, "max_tokens", pr.max_tokens);
-        if (pr.max_tokens <= 0) extract_json_int(body, "max_completion_tokens", pr.max_tokens);
+        if (!extract_json_int(body, "max_tokens", pr.max_tokens)) {
+            extract_json_int(body, "max_completion_tokens", pr.max_tokens);
+        }
         if (pr.max_tokens <= 0) pr.max_tokens = 4096;
         extract_json_float(body, "temperature", pr.temperature);
         extract_json_float(body, "top_p", pr.top_p);
@@ -908,6 +970,20 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
 
         if (sl.req.do_stream) {
+            if (!sl.pending_utf8.empty()) {
+                std::string flush_chunk;
+                if (sl.req.is_chat) {
+                    flush_chunk = "data: {\"id\":\"sd-1\",\"object\":\"chat.completion.chunk\",\"model\":\"" +
+                                  json_escape(model_alias) + "\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"" +
+                                  json_escape(sl.pending_utf8) + "\"},\"finish_reason\":null}]}\n\n";
+                } else {
+                    flush_chunk = "data: {\"id\":\"sd-1\",\"object\":\"text_completion\",\"model\":\"" +
+                                  json_escape(model_alias) + "\",\"choices\":[{\"index\":0,\"text\":\"" +
+                                  json_escape(sl.pending_utf8) + "\"},\"finish_reason\":null}]}\n\n";
+                }
+                send_all(sl.req.cfd, flush_chunk.data(), flush_chunk.size());
+                sl.pending_utf8.clear();
+            }
             std::ostringstream tail;
             if (sl.req.is_chat) {
                 tail << "data: {\"id\":\"sd-1\",\"object\":\"chat.completion.chunk\",\"model\":\""
@@ -1116,7 +1192,7 @@ int main(int argc, char** argv) {
 
                 if (sl->req.do_stream) {
                     const std::string hdr =
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n"
                         "Cache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\n"
                         "Connection: close\r\n\r\n";
                     send_all(sl->req.cfd, hdr.data(), hdr.size());
@@ -1572,12 +1648,12 @@ int main(int argc, char** argv) {
                     board_in.push_back(verify_batch[i]);
                     board_cand.push_back(pt);
                     if (is_numeric_risk_tok(pt)) has_num = true;
-                    if (pt != draft_toks[i] || tokenizer.is_eog(pt)) {
+                    if (pt != draft_toks[i] || is_stop_tok(sl, pt)) {
                         all_draft_matched = false;
                         break;
                     }
                 }
-                if (all_draft_matched && (board_cand.empty() || !tokenizer.is_eog(board_cand.back()))) {
+                if (all_draft_matched && (board_cand.empty() || !is_stop_tok(sl, board_cand.back()))) {
                     const int32_t bt = pick_next_b1(sl, static_cast<int>(n_verify_draft));
                     board_in.push_back(verify_batch[n_verify_draft]);
                     board_cand.push_back(bt);
@@ -1602,7 +1678,7 @@ int main(int argc, char** argv) {
                     model.truncate_history_slot(s, cur_kv_pos);
                     while (static_cast<int>(board_cand.size()) < cw_board_max &&
                            (crossword_full || non_num_streak < 2) &&
-                           !tokenizer.is_eog(board_cand.back()) &&
+                           !is_stop_tok(sl, board_cand.back()) &&
                            sl.n_gen + static_cast<int>(board_cand.size()) < sl.req.max_tokens &&
                            cur_kv_pos < opts.max_ctx - 16) {
                         const int32_t prev_t = board_cand.back();
@@ -1633,7 +1709,7 @@ int main(int argc, char** argv) {
                         }
                         const int32_t cand_tok = board_cand[static_cast<size_t>(bi)];
                         const bool strict_tok = is_numeric_risk_tok(cand_tok) || is_numeric_risk_tok(txdr_tok) ||
-                                                tokenizer.is_eog(cand_tok) || tokenizer.is_eog(txdr_tok);
+                                                is_stop_tok(sl, cand_tok) || is_stop_tok(sl, txdr_tok);
                         bool pass = (cand_tok == txdr_tok);
                         int32_t emit_tok = txdr_tok;
                         const float eff_margin = crossword_full
@@ -1836,7 +1912,7 @@ int main(int argc, char** argv) {
 
                     for (size_t k = static_cast<size_t>(trigger_idx) + 1;
                          k <= n_verify_draft && static_cast<int>(board_in.size()) < corr_batch_max; ++k) {
-                        if (tokenizer.is_eog(board_cand.back())) break;
+                        if (is_stop_tok(sl, board_cand.back())) break;
                         if (sl.n_gen + static_cast<int>(board_in.size()) >= sl.req.max_tokens) break;
                         if (board_cand.back() != draft_toks[k - 1]) break;
                         board_in.push_back(verify_batch[k]);
@@ -1847,7 +1923,7 @@ int main(int argc, char** argv) {
                     int cur_kv = b_pos0 + static_cast<int>(board_in.size());
                     model.truncate_history_slot(s, cur_kv);
                     while (static_cast<int>(board_in.size()) < corr_batch_max &&
-                           !tokenizer.is_eog(board_cand.back()) &&
+                           !is_stop_tok(sl, board_cand.back()) &&
                            sl.n_gen + static_cast<int>(board_in.size()) < sl.req.max_tokens &&
                            cur_kv < opts.max_ctx - 16) {
                         const int32_t prev_t = board_cand.back();
