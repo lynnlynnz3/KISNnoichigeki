@@ -18,6 +18,7 @@
 
 #include "sd_config.hpp"
 #include "sd_dense_kernels.cuh"
+#include "sd_tieq_e8_lut.cuh"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -47,9 +48,11 @@ constexpr int    kMxfp4RowBytes      = 2720;  // 160 E8M0 scales + 2560 packed E
 constexpr int    kMxfp4NeuronBytes   = 8192;  // gate(2720) + up(2720) + down(2720) + pad(32)
 constexpr int    kMxfp4ActiveUint4   = 510;   // 8160 B (3 * 2720 B) / 16 B = 510 uint4 (16B アライン)
 
-// 2 段残差 TIEQ-v3 (1.531 + 1.531 = 3.062 bpw, W_Cos ~0.989) ローカル SSD HARQ 用定数
-constexpr int    kTieqDeltaScratchSlots = 64;   // 64 * 6.47 MiB = 414 MiB スクラッチ枠 (Swap=0B 維持)
-constexpr int    kTieqDeltaLaPerBank    = 16;   // 2 banks x 16 = 32 slots for M2 Stage-2 Delta Lookahead
+// Stage-2 TXDR 残差スクラッチ枠 (48 枠 = 24 枠 x 2 面) + 非同期先読みリング (6 層 x 8 体 = 48 枠)
+// 合計 96 枠 (1,188 MiB で従来と同容量・追加 RAM 0 B・Swap=0B 厳守)
+constexpr int    kTieqDeltaScratchSlots = 48;   // 2 面ダブルバッファ x 24 枠 [slots]
+constexpr int    kTieqDeltaLaBanks      = 6;    // 6 層分の非同期 NVMe 先読みリング [banks]
+constexpr int    kTieqDeltaLaPerBank    = 8;    // 各層 Top-8 エキスパート先読み枠 [slots/bank]
 
 struct DeltaExpertJob {
     GpuFusedExpertJob base;
@@ -64,10 +67,13 @@ struct TxdrExpIdx {
 };
 
 // パック形式（hot-00.bin のサイズから自動判定）
-constexpr int    kTieq1x3Tier2Bytes   = 5888; // 2-Stage L=10 Trellis (3.062 bpw)
-constexpr int    kTieq1x3Tier1Bytes   = 2944; // 1-Stage L=10 Trellis (1.531 bpw)
-constexpr int    kTieq1x3Tier0Bytes   = 1984; // 1-bit   L=10 Trellis (1.031 bpw, r=2 k=2)
-constexpr int    kTieq1x3Tier0Uint4   = 124;  // 1984 B / 16 B = 124 uint4
+constexpr int    kTieq1x3Tier2Bytes   = 5888;   // 2-Stage L=10 Trellis (3.062 bpw)
+constexpr int    kTieq1x3Tier1Bytes   = 2944;   // 1-Stage L=10 Trellis (1.531 bpw)
+constexpr int    kTieq1x3Tier0Bytes   = 1984;   // 1-bit   L=10 Trellis (1.031 bpw, r=2 k=2)
+constexpr int    kTieq1x3Tier0Uint4   = 124;    // 1984 B / 16 B = 124 uint4
+constexpr int    kTieqEb64Rank        = 64;     // Top-64 固有残差サブスペース (全エネルギーの ~60%)
+constexpr int    kTieqEb64NeuronBytes = 72;     // gate(32B INT4) + up(32B INT4) + 4xFP16 scales(8B)
+constexpr size_t kTieqEb64ExpBytes    = 2304u * 72u; // 165,888 B/expert (40L x 384 = 2.373 GiB)
 
 enum class MoePackFormat : uint8_t {
     kTieqV2Svq8      = 0,  // TIEQ-v2 SM-SVQ8-H64 (2.250 bpw, 9.56 MiB/expert)
@@ -76,6 +82,18 @@ enum class MoePackFormat : uint8_t {
     kTieqV3TwoStage  = 3,  // 2-Stage Residual TIEQ-v3 Paired (3.062 bpw, 12.94 MiB/expert, 16.46 dB / W_Cos 0.9886)
     kTieq1x3Adaptive  = 4,  // SynapseDirect-TIEQ1 (TIEQ1 pi_e + 3-Tier DP L=10, 1.531 bpw, 6.47 MiB/expert)
     kTieq2StageSingle = 5,  // SynapseDirect-TIEQ-2S Single-File Interleaved (3.062 bpw, 12.94 MiB/expert, io_uring ON)
+    kTieq1x3Ql        = 6,  // Full TIEQ-Q (Q_L * blockdiag(H_512) eigenbasis + 10-block eigen-tier + 3-Tier DP, 1.531 bpw + 1.0 GiB Q_L)
+    kTieqV1Orig       = 7,  // Original TIEQ v1 (Q_L * blockdiag(H_64) + exact DP {4b LM, 2b E8, 1b Sign}, ZERO Trellis, 1.534 bpp)
+};
+
+// Original TIEQ v1 (kTieqV1Orig) GPU 実行パラメータ束
+struct TieqV1RuntimeArgs {
+    const uint32_t* d_e8_lut      = nullptr; // [56881] packed E_8 sphere-10 codebook (222 KiB)
+    const int32_t*  d_slot_exp_id = nullptr; // [n_total_slots] slot -> il*E+eid
+    const uint16_t* d_dn_sched    = nullptr; // [40*384] packed (n4_dn | (n2_dn << 8))
+    float*          d_h_f32       = nullptr; // [max_batch*top_k, 2304] SwiGLU intermediate
+    __half2*        d_h_rot_h2    = nullptr; // [max_batch*top_k, 1152] H_64(h)
+    int             gu_sched      = 0;       // packed (n4_gu | (n2_gu << 8)) for current layer
 };
 
 // 2-Slot 層 Out-of-Order インタリーブ用の 1 スロット分非同期ミス状態
@@ -144,6 +162,13 @@ public:
     // Pass-1 (TIEQ1) のルータ選択結果を Pass-2 (TXDR-TIEQ1) 層間先読みに引き渡す (追加 RAM 0 GiB)。
     void begin_pass1_delta_prefetch(int tok_idx);
     void end_pass1_delta_prefetch();
+    // 単一トークンの Pass-1 Top-K エキスパート ID ([n_layers * top_k]) をホストへ退避する (非同期 OoO 検証用)。
+    bool capture_pass1_top_ids_for_token(int tok_idx, std::vector<int32_t>& out_hints) const;
+    // 退避済み Pass-1 ヒントを使って先読みリングの指定層レンジ (最大 kTieqDeltaLaBanks 層) を非同期投入する。
+    void start_pass1_delta_window(const std::vector<int32_t>& hints, int start_il, int n_layers);
+    void enqueue_pass1_delta_window(int start_il, int n_layers);
+    // 指定層 il の先読みバンク内で未完了の O_DIRECT 読込が残っていないか非ブロッキング判定する。
+    bool is_delta_la_layer_ready(int il);
     bool has_delta_sec_tcp() const { return use_delta_sec_tcp_; }
     double   stat_delta_io_ms() const { return stat_delta_io_ms_; }
     uint64_t stat_delta_exps()  const { return stat_delta_exps_; }
@@ -260,7 +285,7 @@ public:
     bool is_all_resident() const { return all_resident_; }
     bool is_mxfp4_lossless() const { return pack_format_ == MoePackFormat::kMxfp4Lossless; }
     bool is_2stage_paired() const { return pack_format_ == MoePackFormat::kTieqV3TwoStage; }
-    bool is_tieq1x3() const { return pack_format_ == MoePackFormat::kTieq1x3Adaptive; }
+    bool is_tieq1x3() const { return pack_format_ == MoePackFormat::kTieq1x3Adaptive || pack_format_ == MoePackFormat::kTieq1x3Ql || pack_format_ == MoePackFormat::kTieqV1Orig; }
     bool is_2stage_single() const { return pack_format_ == MoePackFormat::kTieq2StageSingle; }
     bool load_early_lookahead(const std::string& path, float prob_thresh = 0.72f);
     void run_early_lookahead_at_layer(int il, const float* d_x_f32, int M, cudaStream_t stream);
@@ -392,7 +417,7 @@ private:
                                      int job_buf_half = 0);
     void enqueue_delta_la_from_host(int tgt_il, int M);
 
-    void launch_prepare_input_h2(const float* d_x_norm_f32, __half2* d_x_h2, int M, int H, cudaStream_t stream, int il = -1) const;
+    void launch_prepare_input_h2(const float* d_x_norm_f32, __half2* d_x_h2, int M, int H, cudaStream_t stream, int il = -1, float* d_eb_z_out = nullptr) const;
     void launch_reduce_and_emit(const float* d_out_buf, const float* d_weights, float* d_dst_f32, int M, int top_k, int H, cudaStream_t stream, int il = -1) const;
 
     size_t        slot_bytes_  = 0;                          // V2: 10.03MB | V3: 6.78MB | MXFP4: 18.87MB
@@ -410,10 +435,52 @@ private:
         return pack_format_ == MoePackFormat::kMxfp4Lossless;
     }
     int layer_fmt_override(int il) const {
+        if (pack_format_ == MoePackFormat::kTieqV1Orig) return 7;
+        if (pack_format_ == MoePackFormat::kTieq1x3Ql) return 6;
         if (pack_format_ == MoePackFormat::kTieq2StageSingle) return 5;
         if (!hybrid_mode_ || il < 0) return -1;
         return is_layer_mxfp4(il) ? 2 : 4;
     }
+
+    TieqV1RuntimeArgs make_tqv1_args(int il) const {
+        TieqV1RuntimeArgs a{};
+        if (pack_format_ != MoePackFormat::kTieqV1Orig) return a;
+        const int eff_il = (il >= 0 && il < cfg_.n_layers) ? il : 0;
+        a.d_e8_lut      = d_tqv1_e8_lut_;
+        a.d_slot_exp_id = d_slot_exp_id_;
+        a.d_dn_sched    = d_tqv1_dn_sched_;
+        a.d_h_f32       = d_tqv1_h_f32_;
+        a.d_h_rot_h2    = d_tqv1_h_rot_h2_;
+        a.gu_sched      = static_cast<int>(h_tqv1_gu_sched_[eff_il][0]) |
+                          (static_cast<int>(h_tqv1_gu_sched_[eff_il][1]) << 8);
+        return a;
+    }
+
+    // Original TIEQ v1 (Q_L * blockdiag(H_64) + exact DP {4b LM, 2b E8, 1b Sign}) state
+    bool                 use_tieq_v1_orig_ = false;
+    uint32_t*            d_tqv1_e8_lut_    = nullptr; // [56881] packed E_8 codebook (222 KiB)
+    uint16_t*            d_tqv1_dn_sched_  = nullptr; // [40*384] packed (n4_dn | (n2_dn << 8))
+    float*               d_tqv1_h_f32_     = nullptr; // [max_batch*top_k, 2304] SwiGLU intermediate
+    __half2*             d_tqv1_h_rot_h2_  = nullptr; // [max_batch*top_k, 1152] H_64(h)
+    uint8_t              h_tqv1_gu_sched_[64][2] = {};
+
+    // Full TIEQ-Q (Q_L * blockdiag(H_512)) 40 層固有基底パック (INT8 Q_L^T + FP16 行スケール = 1.00 GiB)
+    static constexpr uint32_t kTieqQlFileMagic = 0x314C5154u; // "TQL1"
+    bool     use_tieq1x3_ql_  = false;
+    uint8_t* d_ql_int8_base_  = nullptr; // 40 * (H*H INT8 + H FP16 scales)
+    size_t   ql_layer_stride_ = 0;       // H*H + H*2 bytes/layer
+    float*   d_x_ql_f32_      = nullptr; // [max_batch, H] Q_L^T @ x 出力スクラッチ
+    float*   d_x_pm_raw_f32_  = nullptr; // [max_batch, H] PM6_Sim 事前回転スクラッチ
+
+    // Rank-64 Gate/Up INT4 Eigen-Residual Bypass (25 MiB U_64 + 2.373 GiB residuals = 2.40 GiB)
+    static constexpr uint32_t kTieqEb64FileMagic = 0x34364245u; // "EB64"
+    bool      use_eb64_        = false;
+    uint16_t* d_eb64_u_f16_    = nullptr; // [40, 64, 5120] FP16 top-64 eigenvectors
+    uint8_t*  d_eb64_pool_     = nullptr; // [15360, 165888] packed INT4 residuals (indexed by il*E+eid)
+    int32_t*  m_slot_exp_id_   = nullptr; // [n_total_slots] host-mapped slot -> il*E+eid
+    int32_t*  d_slot_exp_id_   = nullptr; // GPU pointer to m_slot_exp_id_
+    float*    d_eb64_z_        = nullptr; // [max_batch, 64] z = U_64^T @ x scratch
+    float*    d_ooo_eb64_z_[kTieqMaxOooSlots] = {};
 
     // Stage-2 差分パック (ローカル SSD O_DIRECT + 414 MiB ゼロコピー ATS スクラッチ)
     bool             has_delta_              = false;
@@ -531,7 +598,7 @@ private:
         bool inflight = false;
     };
     LaScratchSlot           la_scratch_[2][kTieqLaScratchPerBank];
-    LaScratchSlot           delta_la_scratch_[2][kTieqDeltaLaPerBank] = {};
+    LaScratchSlot           delta_la_scratch_[kTieqDeltaLaBanks][kTieqDeltaLaPerBank] = {};
     std::mutex              la_mu_;
     std::condition_variable la_cv_;
     std::condition_variable la_done_cv_;
@@ -807,7 +874,7 @@ bool TieqSvq8MoeEngine::forward_layer_2stage_delta(
     std::vector<int> miss_eids;
     std::vector<std::vector<int>> miss_pairs;
 
-    const int la_bank = il & 1;
+    const int la_bank = il % kTieqDeltaLaBanks;
     const int la_slot_base = n_delta_res_slots_ + kTieqDeltaScratchSlots + la_bank * kTieqDeltaLaPerBank;
     {
         std::lock_guard<std::mutex> lk(la_mu_);

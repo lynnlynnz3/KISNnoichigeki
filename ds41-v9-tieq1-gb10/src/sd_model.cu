@@ -203,6 +203,9 @@ Ds41GpuModel::~Ds41GpuModel() {
             if (p != nullptr) cudaFree(p);
         }
     }
+    for (float* p : d_async_ext_) {
+        if (p != nullptr) cudaFree(p);
+    }
     auto sf = [](auto*& p) { if (p != nullptr) { cudaFree(p); p = nullptr; } };
     for (int s = 0; s < kTieqMaxOooSlots; ++s) {
         sf(d_ooo_tok_ids_[s]); sf(d_ooo_pos_[s]);
@@ -251,6 +254,8 @@ Ds41GpuModel::~Ds41GpuModel() {
     sf(d_spec_topk_idx_);
     sf(d_spec_topk_cnt_);
     sf(d_tail_x_hc_); sf(d_tail_pre_mix_); sf(d_tail_logits_); sf(d_tail_kl_); sf(d_tail_top1_);
+    sf(d_async_x_a_); sf(d_async_x_b_); sf(d_async_pre_mix_);
+    sf(d_async_raw_kv_); sf(d_async_comp_kv_); sf(d_async_comp_sc_);
     sf(d_snap_raw_kv_);
     sf(d_snap_comp_kv_);
     sf(d_snap_comp_score_);
@@ -407,7 +412,13 @@ bool Ds41GpuModel::init(const Ds41EngineOptions& opts) {
         !alloc(&d_tail_pre_mix_, static_cast<size_t>(kMaxSpecVerifyTokens) * kHcStreamCount) ||
         !alloc(&d_tail_logits_, static_cast<size_t>(kMaxSpecVerifyTokens) * cfg.n_vocab) ||
         !alloc(&d_tail_kl_, static_cast<size_t>(kMaxSpecVerifyTokens)) ||
-        !alloc(&d_tail_top1_, static_cast<size_t>(kMaxSpecVerifyTokens))) {
+        !alloc(&d_tail_top1_, static_cast<size_t>(kMaxSpecVerifyTokens)) ||
+        !alloc(&d_async_x_a_, static_cast<size_t>(kHcStreamCount) * H) ||
+        !alloc(&d_async_x_b_, static_cast<size_t>(kHcStreamCount) * H) ||
+        !alloc(&d_async_pre_mix_, static_cast<size_t>(kHcStreamCount)) ||
+        !alloc(&d_async_raw_kv_, static_cast<size_t>(L) * cfg.head_dim_k) ||
+        !alloc(&d_async_comp_kv_, static_cast<size_t>(kMaxKvSources) * cfg.head_dim_k) ||
+        !alloc(&d_async_comp_sc_, static_cast<size_t>(kMaxKvSources) * cfg.head_dim_k)) {
         std::fprintf(stderr, "[sd_model] ERROR: scratch GPU allocation failed\n");
         return false;
     }
@@ -450,7 +461,7 @@ bool Ds41GpuModel::init(const Ds41EngineOptions& opts) {
     std::printf("[sd_model] READY: Dense=%.2f GiB | KV=%.1f MiB | %s=%d/%d experts | Engram=%s\n",
                 static_cast<double>(store_.total_gpu_bytes()) / (1024.0 * 1024.0 * 1024.0),
                 static_cast<double>(kv_caches_[0].total_vram_bytes()) / (1024.0 * 1024.0),
-                (moe_.pack_format() == MoePackFormat::kMxfp4Lossless) ? "Pure-MXFP4" : (moe_.pack_format() == MoePackFormat::kTieqV3TwoStage ? "TIEQ-2Stage" : (moe_.pack_format() == MoePackFormat::kTieq2StageSingle ? "SynapseDirect-TIEQ-2S" : (moe_.pack_format() == MoePackFormat::kTieq1x3Adaptive ? "SynapseDirect-TIEQ1" : (moe_.is_tieq_v3() ? "TIEQ-v3" : "TIEQ-v2")))), moe_.resident_slots(), moe_.total_experts(),
+                (moe_.pack_format() == MoePackFormat::kMxfp4Lossless) ? "Pure-MXFP4" : (moe_.pack_format() == MoePackFormat::kTieqV3TwoStage ? "TIEQ-2Stage" : (moe_.pack_format() == MoePackFormat::kTieq2StageSingle ? "SynapseDirect-TIEQ-2S" : (moe_.pack_format() == MoePackFormat::kTieq1x3Ql ? "Full-TIEQ-Q" : (moe_.pack_format() == MoePackFormat::kTieq1x3Adaptive ? "SynapseDirect-TIEQ1" : (moe_.is_tieq_v3() ? "TIEQ-v3" : "TIEQ-v2"))))), moe_.resident_slots(), moe_.total_experts(),
                 (opts_.engram_mode == EngramMode::kTable) ? "table"
                     : (opts_.engram_mode == EngramMode::kOff ? "off" : "vecfn"));
     return true;
@@ -532,15 +543,23 @@ void Ds41GpuModel::set_dspark_extract_layers(const std::vector<int>& layer_ids) 
         }
         d_extracted_slots_[s].clear();
     }
+    for (float* p : d_async_ext_) {
+        if (p != nullptr) cudaFree(p);
+    }
+    d_async_ext_.clear();
     extract_layers_ = layer_ids;
     const size_t bytes_full = static_cast<size_t>(opts_.max_batch) * config().n_embd * sizeof(float);
     const size_t bytes_slot = static_cast<size_t>(std::min(opts_.max_batch, 512)) * config().n_embd * sizeof(float);
+    const size_t bytes_one  = static_cast<size_t>(config().n_embd) * sizeof(float);
     for (size_t i = 0; i < extract_layers_.size(); ++i) {
         for (int s = 0; s < n_kv_slots_; ++s) {
             float* ps = nullptr;
             cudaMalloc(&ps, (s == 0) ? bytes_full : bytes_slot);
             d_extracted_slots_[s].push_back(ps);
         }
+        float* pa = nullptr;
+        cudaMalloc(&pa, bytes_one);
+        d_async_ext_.push_back(pa);
     }
 }
 
@@ -2339,6 +2358,309 @@ bool Ds41GpuModel::eval_spec_lookahead_batch(
 
     cleanup();
     return true;
+}
+
+bool Ds41GpuModel::begin_async_txdr_verify(
+    int slot_id,
+    int pos,
+    int32_t in_tok,
+    int32_t cand_tok,
+    const std::vector<int32_t>& pass1_hints) {
+
+    if (!moe_.has_delta() || slot_id < 0 || slot_id >= n_kv_slots_ || pos < 0) return false;
+    if (async_txdr_.active) {
+        cancel_async_txdr_verify();
+    }
+    const ModelConfig& cfg = store_.config();
+    const int H = cfg.n_embd;
+
+    async_txdr_.active     = true;
+    async_txdr_.slot_id    = slot_id;
+    async_txdr_.pos        = pos;
+    async_txdr_.cur_il     = 0;
+    async_txdr_.in_tok     = in_tok;
+    async_txdr_.cand_tok   = cand_tok;
+    async_txdr_.cur_is_b   = false;
+    async_txdr_.next_la_il = std::min(cfg.n_layers, kTieqDeltaLaBanks);
+
+    // 入力トークンの Embedding のみ先行生成し、d_async_x_a_ / d_async_pre_mix_ に保持する。
+    cudaMemcpyAsync(d_tok_ids_, &in_tok, sizeof(int32_t), cudaMemcpyHostToDevice, stream_);
+    launch_embed_q8_0_to_hc(tok_embd_->d_ptr, d_tok_ids_, d_async_x_a_, d_async_pre_mix_, 1, H, stream_);
+    cudaStreamSynchronize(stream_);
+
+    // 先読みリング (最大 kTieqDeltaLaBanks=6 層) を即座に NVMe O_DIRECT ワーカーへ投入し、
+    // 通常 TIEQ1 先行生成の裏で SSD 読込を並列開始する (SSD 待ち 0 ms で即リターン)。
+    moe_.start_pass1_delta_window(pass1_hints, 0, kTieqDeltaLaBanks);
+    return true;
+}
+
+int Ds41GpuModel::step_async_txdr_verify(bool block_until_done) {
+    if (!async_txdr_.active) return 0;
+
+    const ModelConfig& cfg = store_.config();
+    const int L = cfg.n_layers;
+    const int H = cfg.n_embd;
+    const int oa_dim = cfg.o_group_count * cfg.o_lora_rank;
+    const int group_K = (cfg.n_heads / cfg.o_group_count) * cfg.head_dim_k;
+    const float idx_w_scale = 1.0f / std::sqrt(static_cast<float>(cfg.indexer_head_dim * cfg.indexer_heads));
+
+    Ds41KvCache& kv = slot_kv(async_txdr_.slot_id);
+    const auto& hist = slot_hist(async_txdr_.slot_id);
+    const int pos = async_txdr_.pos;
+    const std::vector<int32_t> h_pos = { pos };
+
+    // 同一 CUDA stream_ 上で通常 TIEQ1 ラウンドと時分割実行するため、作業バッファの競合はない。
+    // ただしメイン KV (d_raw_kv / d_comp_kv / d_comp_state_kv) は一切書き換えない。
+    int advanced = 0;
+    while (async_txdr_.cur_il < L) {
+        const int il = async_txdr_.cur_il;
+        if (!block_until_done && !moe_.is_delta_la_layer_ready(il)) {
+            break;
+        }
+        if (advanced == 0) {
+            cudaMemcpyAsync(d_pos_, &pos, sizeof(int32_t), cudaMemcpyHostToDevice, stream_);
+        }
+
+        float* d_x_cur = async_txdr_.cur_is_b ? d_async_x_b_ : d_async_x_a_;
+        float* d_x_alt = async_txdr_.cur_is_b ? d_async_x_a_ : d_async_x_b_;
+        const Ds41LayerWeights& lw = layers_[static_cast<size_t>(il)];
+
+        // DSpark 抽出層 (37, 38, 39) の隠れ状態を独立バッファへ退避 (ロールバック時に使用)
+        for (size_t ei = 0; ei < extract_layers_.size(); ++ei) {
+            if (extract_layers_[ei] == il && ei < d_async_ext_.size() && d_async_ext_[ei] != nullptr) {
+                const dim3 egrid((H + 255) / 256, 1, 1);
+                kernel_hc_mean_extract<<<egrid, 256, 0, stream_>>>(d_x_cur, d_async_ext_[ei], 1, H);
+            }
+        }
+
+        // Step A: Engram (hist[0..pos] のみ参照、読取専用)
+        const int eg_idx = engram_.engram_index(il);
+        if (eg_idx >= 0) {
+            if (!engram_.apply_layer(eg_idx, store_, hist, h_pos, d_x_cur, tok_embd_->d_ptr, stream_)) {
+                cancel_async_txdr_verify();
+                return -1;
+            }
+        }
+
+        // Step B: Attention mHC mix + RMSNorm + Q8_1
+        launch_hc_mix_sinkhorn(
+            d_x_cur,
+            reinterpret_cast<const float*>(lw.hc_attn_fn->d_ptr),
+            reinterpret_cast<const float*>(lw.hc_attn_scale->d_ptr),
+            reinterpret_cast<const float*>(lw.hc_attn_base->d_ptr),
+            d_attn_pre_, d_post_, d_comb_,
+            1, H, cfg.rms_norm_eps, cfg.hc_eps, cfg.hc_sinkhorn_iters, stream_);
+        launch_hc_pre_rmsnorm_q8_1(
+            d_x_cur, d_async_pre_mix_, reinterpret_cast<const float*>(lw.attn_norm->d_ptr),
+            d_cur_f32_, d_cur_q8_1_, 1, H, cfg.rms_norm_eps, stream_);
+
+        // Step C: Attention (非破壊: use_direct_cur_kv 経路で d_kv_f16_ を直接参照し、d_async_raw_kv_ へ保存)
+        const int ratio = kv.compress_ratio[il];
+        const RopeParams& rp = (ratio == 0) ? rope_raw_ : rope_comp_;
+        launch_dense_gemv_multi(lw.wq_a->d_ptr, lw.wq_a->type, d_cur_q8_1_, d_qr_f32_, 1, cfg.q_lora_rank, H, stream_);
+        launch_rmsnorm_q8_1(d_qr_f32_, reinterpret_cast<const float*>(lw.attn_q_a_norm->d_ptr),
+                            d_qr_f32_, d_qr_q8_1_, 1, cfg.q_lora_rank, cfg.rms_norm_eps, stream_);
+        launch_dense_gemv_multi(lw.wq_b->d_ptr, lw.wq_b->type, d_qr_q8_1_, d_q_f32_,
+                                1, cfg.n_heads * cfg.head_dim_k, cfg.q_lora_rank, stream_);
+        launch_rope_inplace(d_q_f32_, d_pos_, 1, cfg.n_heads, cfg.head_dim_k, rp, true, stream_);
+
+        launch_dense_gemv_multi(lw.wkv->d_ptr, lw.wkv->type, d_cur_q8_1_, d_kv_f32_, 1, cfg.head_dim_k, H, stream_);
+        launch_rmsnorm_q8_1(d_kv_f32_, reinterpret_cast<const float*>(lw.attn_kv_norm->d_ptr),
+                            d_kv_f32_, nullptr, 1, cfg.head_dim_k, cfg.rms_norm_eps, stream_);
+        launch_rope_inplace(d_kv_f32_, d_pos_, 1, 1, cfg.head_dim_k, rp, true, stream_);
+        launch_f32_to_f16(d_kv_f32_, d_kv_f16_, cfg.head_dim_k, stream_);
+        cudaMemcpyAsync(d_async_raw_kv_ + static_cast<size_t>(il) * cfg.head_dim_k,
+                        d_kv_f16_, static_cast<size_t>(cfg.head_dim_k) * sizeof(half),
+                        cudaMemcpyDeviceToDevice, stream_);
+
+        half* raw_kv_layer = kv.d_raw_kv + static_cast<size_t>(il) * kRawKvRingSlots * cfg.head_dim_k;
+        half* comp_kv_cache = nullptr;
+        if (ratio > 0) {
+            const int src_id = kv.kv_source_id[il];
+            comp_kv_cache = kv.d_comp_kv + kv.comp_src_offset[src_id];
+            half* idx_k_cache = kv.d_idx_k + kv.idx_src_offset[src_id];
+            if (kv.is_kv_source_layer[il] && src_id >= 0 && src_id < kMaxKvSources) {
+                // 圧縮 KV ソース層の入力のみ退避し、ロールバック確定時に初めて comp_kv_update を適用する。
+                float* dst_ckv = d_async_comp_kv_ + static_cast<size_t>(src_id) * cfg.head_dim_k;
+                float* dst_csc = d_async_comp_sc_ + static_cast<size_t>(src_id) * cfg.head_dim_k;
+                launch_bf16_gemv(reinterpret_cast<const __nv_bfloat16*>(lw.comp_wkv->d_ptr),
+                                 d_cur_f32_, dst_ckv, 1, cfg.head_dim_k, H, 1.0f, stream_);
+                if (lw.comp_wgate != nullptr && ratio > 1) {
+                    launch_bf16_gemv(reinterpret_cast<const __nv_bfloat16*>(lw.comp_wgate->d_ptr),
+                                     d_cur_f32_, dst_csc, 1, cfg.head_dim_k, H, 1.0f, stream_);
+                }
+            }
+            if (kv.is_idx_src_layer[il]) {
+                const int max_vis = (pos + 1) / ratio;
+                if (max_vis > cfg.indexer_top_k) {
+                    launch_dense_gemv_multi(lw.idx_q_b->d_ptr, lw.idx_q_b->type, d_qr_q8_1_, d_idx_q_f32_,
+                                            1, cfg.indexer_heads * cfg.indexer_head_dim, cfg.q_lora_rank, stream_);
+                    launch_rope_inplace(d_idx_q_f32_, d_pos_, 1, cfg.indexer_heads, cfg.indexer_head_dim, rope_idx_, true, stream_);
+                    launch_bf16_gemv(reinterpret_cast<const __nv_bfloat16*>(lw.idx_proj->d_ptr),
+                                     d_cur_f32_, d_idx_w_f32_, 1, cfg.indexer_heads, H, idx_w_scale, stream_);
+                }
+                launch_indexer_topk(d_idx_q_f32_, d_idx_w_f32_, idx_k_cache, d_pos_,
+                                    kv.d_topk_idx, kv.d_topk_count,
+                                    1, ratio, cfg.indexer_heads, cfg.indexer_head_dim,
+                                    cfg.indexer_top_k, pos, stream_);
+            }
+        }
+
+        launch_dsv41_mqa_attn_derope_q8_1(
+            d_q_f32_, raw_kv_layer, comp_kv_cache,
+            (ratio > 0) ? kv.d_topk_idx : nullptr,
+            (ratio > 0) ? kv.d_topk_count : nullptr,
+            reinterpret_cast<const float*>(lw.attn_sinks->d_ptr),
+            d_pos_, nullptr, d_attn_out_q8_1_,
+            1, cfg.n_heads, cfg.sliding_window, ratio, rp, stream_,
+            d_kv_f16_, pos);
+
+        launch_grouped_wo_a(lw.wo_a->d_ptr, lw.wo_a->type, d_attn_out_q8_1_, d_wo_a_f32_,
+                            1, cfg.o_group_count, cfg.o_lora_rank, group_K, stream_);
+        launch_quantize_q8_1(d_wo_a_f32_, d_wo_a_q8_1_, 1, oa_dim, stream_);
+        launch_dense_gemv_multi(lw.wo_b->d_ptr, lw.wo_b->type, d_wo_a_q8_1_, d_attn_out_f32_, 1, H, oa_dim, stream_);
+        launch_hc_post(d_attn_out_f32_, d_x_cur, d_post_, d_comb_, d_x_alt, 1, H, stream_);
+        std::swap(d_x_cur, d_x_alt);
+        async_txdr_.cur_is_b = !async_txdr_.cur_is_b;
+
+        // Step D: FFN mHC mix (d_async_pre_mix_ を次層向けに更新) + Shared Expert + TXDR-TIEQ1 MoE
+        launch_hc_mix_sinkhorn(
+            d_x_cur,
+            reinterpret_cast<const float*>(lw.hc_ffn_fn->d_ptr),
+            reinterpret_cast<const float*>(lw.hc_ffn_scale->d_ptr),
+            reinterpret_cast<const float*>(lw.hc_ffn_base->d_ptr),
+            d_async_pre_mix_, d_post_, d_comb_,
+            1, H, cfg.rms_norm_eps, cfg.hc_eps, cfg.hc_sinkhorn_iters, stream_);
+        launch_hc_pre_rmsnorm_q8_1(
+            d_x_cur, d_attn_pre_, reinterpret_cast<const float*>(lw.ffn_norm->d_ptr),
+            d_cur_f32_, d_cur_q8_1_, 1, H, cfg.rms_norm_eps, stream_);
+
+        const float clamp_exp = (il < static_cast<int>(cfg.swiglu_clamp_exp.size())) ? cfg.swiglu_clamp_exp[il] : 10.0f;
+        const float clamp_sh  = (il < static_cast<int>(cfg.swiglu_clamp_shexp.size())) ? cfg.swiglu_clamp_shexp[il] : 10.0f;
+        auto run_shexp = [&]() {
+            launch_fused_shexp_glu(lw.shexp_gate->d_ptr, lw.shexp_up->d_ptr, lw.shexp_up->type,
+                                   d_cur_q8_1_, d_shexp_mid_f32_, 1, cfg.n_ff_exp, H, clamp_sh, stream_);
+            launch_quantize_q8_1(d_shexp_mid_f32_, d_shexp_mid_q8_1_, 1, cfg.n_ff_exp, stream_);
+            launch_dense_gemv_multi(lw.shexp_down->d_ptr, lw.shexp_down->type,
+                                    d_shexp_mid_q8_1_, d_shexp_out_f32_, 1, H, cfg.n_ff_exp, stream_);
+        };
+        auto no_spec_la = [](const float*, int) -> bool { return false; };
+
+        const bool prev_delta = moe_.use_delta_pass();
+        moe_.set_use_delta_pass(true);
+        const bool moe_ok = moe_.forward_layer_with_overlap_and_spec(
+            il,
+            reinterpret_cast<const __nv_bfloat16*>(lw.ffn_gate_inp->d_ptr),
+            reinterpret_cast<const float*>(lw.exp_probs_b->d_ptr),
+            d_cur_f32_, d_moe_out_f32_, 1, clamp_exp, stream_,
+            run_shexp, no_spec_la);
+        moe_.set_use_delta_pass(prev_delta);
+        if (!moe_ok) {
+            cancel_async_txdr_verify();
+            return -1;
+        }
+
+        launch_vec_add(d_moe_out_f32_, d_shexp_out_f32_, d_ffn_out_f32_, H, stream_);
+        launch_hc_post(d_ffn_out_f32_, d_x_cur, d_post_, d_comb_, d_x_alt, 1, H, stream_);
+        async_txdr_.cur_is_b = !async_txdr_.cur_is_b;
+        ++async_txdr_.cur_il;
+        ++advanced;
+
+        // 解放されたバンク (il % kTieqDeltaLaBanks) へ即座に次ウィンドウ層を補充し NVMe を 100% 飽和させる。
+        if (async_txdr_.next_la_il < L) {
+            moe_.enqueue_pass1_delta_window(async_txdr_.next_la_il, 1);
+            ++async_txdr_.next_la_il;
+        }
+    }
+    return advanced;
+}
+
+int32_t Ds41GpuModel::finish_async_txdr_verify(bool& out_matched) {
+    out_matched = true;
+    if (!async_txdr_.active) return 0;
+
+    const ModelConfig& cfg = store_.config();
+    const int L = cfg.n_layers;
+    const int H = cfg.n_embd;
+    if (async_txdr_.cur_il < L) {
+        step_async_txdr_verify(true);
+    }
+
+    float* d_x_cur = async_txdr_.cur_is_b ? d_async_x_b_ : d_async_x_a_;
+    for (size_t ei = 0; ei < extract_layers_.size(); ++ei) {
+        if (extract_layers_[ei] == L && ei < d_async_ext_.size() && d_async_ext_[ei] != nullptr) {
+            const dim3 egrid((H + 255) / 256, 1, 1);
+            kernel_hc_mean_extract<<<egrid, 256, 0, stream_>>>(d_x_cur, d_async_ext_[ei], 1, H);
+        }
+    }
+
+    // LM Head -> 正確な TXDR-TIEQ1 Top-1 トークンを算出
+    launch_hc_pre_rmsnorm_q8_1(
+        d_x_cur, d_async_pre_mix_,
+        reinterpret_cast<const float*>(output_norm_->d_ptr),
+        d_cur_f32_, d_cur_q8_1_, 1, H, cfg.rms_norm_eps, stream_);
+    launch_dense_gemv_multi(output_w_->d_ptr, output_w_->type,
+                            d_cur_q8_1_, d_logits_, 1, cfg.n_vocab, H, stream_);
+    const int32_t txdr_tok = argmax_logit(0);
+    out_matched = (txdr_tok == async_txdr_.cand_tok);
+
+    // 厳密な TXDR raw_kv (40 層 x 1 トークン = 40 KiB) をメイン KV の pos 位置へ反映する。
+    Ds41KvCache& kv = slot_kv(async_txdr_.slot_id);
+    const int pos = async_txdr_.pos;
+    const int kv_slot = pos & (kRawKvRingSlots - 1);
+    for (int il = 0; il < L; ++il) {
+        half* dst_raw = kv.d_raw_kv + (static_cast<size_t>(il) * kRawKvRingSlots + static_cast<size_t>(kv_slot)) * cfg.head_dim_k;
+        const half* src_raw = d_async_raw_kv_ + static_cast<size_t>(il) * cfg.head_dim_k;
+        cudaMemcpyAsync(dst_raw, src_raw, static_cast<size_t>(cfg.head_dim_k) * sizeof(half),
+                        cudaMemcpyDeviceToDevice, stream_);
+    }
+
+    // 不一致 (ロールバック確定) 時は圧縮 KV と DSpark 抽出バッファも厳密 TXDR 状態へ同期する。
+    if (!out_matched) {
+        cudaMemcpyAsync(d_pos_, &pos, sizeof(int32_t), cudaMemcpyHostToDevice, stream_);
+        for (int il = 0; il < L; ++il) {
+            const int ratio = kv.compress_ratio[il];
+            if (ratio <= 0 || !kv.is_kv_source_layer[il]) continue;
+            const int src_id = kv.kv_source_id[il];
+            if (src_id < 0 || src_id >= kMaxKvSources) continue;
+            const Ds41LayerWeights& lw = layers_[static_cast<size_t>(il)];
+            const float* src_ckv = d_async_comp_kv_ + static_cast<size_t>(src_id) * cfg.head_dim_k;
+            const float* src_csc = (lw.comp_wgate != nullptr && ratio > 1)
+                                 ? (d_async_comp_sc_ + static_cast<size_t>(src_id) * cfg.head_dim_k)
+                                 : src_ckv;
+            half* comp_kv_cache = kv.d_comp_kv + kv.comp_src_offset[src_id];
+            half* idx_k_cache   = kv.d_idx_k + kv.idx_src_offset[src_id];
+            float* ring_kv = kv.d_comp_state_kv + static_cast<size_t>(src_id) * kCompStateRingSlots * cfg.head_dim_k;
+            float* ring_sc = kv.d_comp_state_score + static_cast<size_t>(src_id) * kCompStateRingSlots * cfg.head_dim_k;
+            launch_comp_kv_update(
+                src_ckv, src_csc, d_pos_,
+                reinterpret_cast<const float*>(lw.comp_norm->d_ptr),
+                lw.idx_k ? reinterpret_cast<const __nv_bfloat16*>(lw.idx_k->d_ptr) : nullptr,
+                lw.idx_k_norm ? reinterpret_cast<const float*>(lw.idx_k_norm->d_ptr) : nullptr,
+                ring_kv, ring_sc, comp_kv_cache, lw.idx_k ? idx_k_cache : nullptr,
+                1, ratio, cfg.head_dim_k, cfg.indexer_head_dim,
+                cfg.rms_norm_eps, rope_comp_, rope_idx_, stream_);
+        }
+        auto& ext_dst = d_extracted_slots_[async_txdr_.slot_id];
+        for (size_t ei = 0; ei < d_async_ext_.size() && ei < ext_dst.size(); ++ei) {
+            if (d_async_ext_[ei] != nullptr && ext_dst[ei] != nullptr) {
+                cudaMemcpyAsync(ext_dst[ei], d_async_ext_[ei],
+                                static_cast<size_t>(H) * sizeof(float),
+                                cudaMemcpyDeviceToDevice, stream_);
+            }
+        }
+    }
+    cudaStreamSynchronize(stream_);
+    moe_.end_pass1_delta_prefetch();
+    async_txdr_.active = false;
+    return txdr_tok;
+}
+
+void Ds41GpuModel::cancel_async_txdr_verify() {
+    if (!async_txdr_.active) return;
+    cudaStreamSynchronize(stream_);
+    moe_.end_pass1_delta_prefetch();
+    async_txdr_.active = false;
 }
 
 }  // namespace sd_gpu

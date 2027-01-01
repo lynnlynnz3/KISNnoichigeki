@@ -1,0 +1,180 @@
+{
+  "timestamp": "2027-01-01T05:15:20+0000",
+  "arm": "orig_tieq_v1_e8_1534bpw",
+  "prompts_8": {
+    "ja_reason": {
+      "tokens": 117,
+      "finish_reason": "stop",
+      "e2e_sec": 6.463,
+      "ttft_sec": 0.393,
+      "e2e_tps": 18.1,
+      "text": "空が青く見えるのは、太陽光が大気中の分子で散乱されるためです。光の波長が短い青成分は散乱されやすく、波長の長い赤成分は散乱されにくいので、空全体では青成分が多く散乱して青く見えます。夕焼けは赤く見えるのは、太陽が地平線近くにあるとき光が長い距離を通り、赤成分が散乱されにくく残る一方、青成分は散乱されて減るためです。"
+    },
+    "ja_history": {
+      "tokens": 171,
+      "finish_reason": "stop",
+      "e2e_sec": 9.912,
+      "ttft_sec": 0.383,
+      "e2e_tps": 17.25,
+      "text": "明治維新の主な歴史的意義は次の3点です。\n\n1. **中央集権的国家体制の確立**：幕藩体制を解体し、藩閥支配を廃止して中央政府による統一的な行政・軍事・財政管理を可能にした。\n\n2. **近代化の基盤形成**：殖産興業、教育改革、徴兵制、鉄道・通信網の整備などを通じて、工業化・国民教育・近代軍隊・交通インフラの基盤を築いた。\n\n3. **社会・政治構造の再編**：武士身分の廃止と四民平等、地租改正による税制統一、議会制度の導入により、身分制社会を解体し、近代的な政治・社会制度へ移行させた。"
+    },
+    "ja_jokyu": {
+      "tokens": 320,
+      "finish_reason": "stop",
+      "e2e_sec": 17.59,
+      "ttft_sec": 0.464,
+      "e2e_tps": 18.19,
+      "text": "承久の乱（1221年）における朝廷側と幕府側の中心人物は以下の通りです。\n\n**朝廷側の中心人物**\n- **後鳥羽天皇（上皇）**：承久の乱を直接指揮し、幕府打倒を目的とした宣旨を発した中心人物。\n- **藤原氏系の朝廷勢力**：後鳥羽上皇の周囲には藤原氏系の貴族や近衛家などの朝廷勢力が関与したが、直接的な軍事指揮は上皇自身が担った。\n\n**幕府側の中心人物**\n- **北条時政**：鎌倉幕府の執権であり、承久の乱の幕府側軍事指揮の中心人物。朝廷軍への対応と幕府軍の派遣を統括した。\n- **北条義時**：時政の子であり、承久の乱後の幕府体制確立（執権体制の強化）に関与した中心人物。乱の指揮過程では時政が主導し、義時は幕府側の政治・軍事体制の整備を担った。\n- **北条泰時**：義時の子であり、承久の乱後の幕府側体制（執権体制・御成敗式目制定など）の確立に関与した人物。\n\nなお、幕府側の軍事指揮の直接的中心人物は**北条時政**であり、朝廷側の直接的中心人物は**後鳥羽上皇**です。"
+    },
+    "ja_med": {
+      "tokens": 61,
+      "finish_reason": "stop",
+      "e2e_sec": 3.791,
+      "ttft_sec": 0.379,
+      "e2e_tps": 16.09,
+      "text": "大腿骨頸部骨折の主症状は、受傷部位の疼痛、下肢の腫脹・変形、歩行困難です。治療は、骨折型に応じて保存療法（安静・固定）または手術療法（内固定、人工股関節置換術）を行います。"
+    },
+    "math_proof": {
+      "tokens": 114,
+      "finish_reason": "stop",
+      "e2e_sec": 4.518,
+      "ttft_sec": 0.287,
+      "e2e_tps": 25.23,
+      "text": "Suppose sqrt(2) were rational, so sqrt(2) = p/q with integers p,q and gcd(p,q)=1. Squaring gives 2q^2 = p^2. Hence p^2 is even, so p is even: p=2k. Then 2q^2 = 4k^2, so q^2 = 2k^2 is even, forcing q even. Thus gcd(p,q) >= 2, contradicting gcd(p,q)=1. Therefore sqrt(2) is irrational. ∎"
+    },
+    "code_py": {
+      "tokens": 71,
+      "finish_reason": "stop",
+      "e2e_sec": 2.61,
+      "ttft_sec": 0.405,
+      "e2e_tps": 27.2,
+      "text": "```python\nimport bisect\n\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        i = bisect.bisect_left(tails, x)\n        if i == len(tails):\n            tails.append(x)\n        elif tails[i] > x:\n            tails[i] = x\n    return len(tails)\n```"
+    },
+    "arith_4385": {
+      "tokens": 31,
+      "finish_reason": "stop",
+      "e2e_sec": 1.539,
+      "ttft_sec": 0.303,
+      "e2e_tps": 20.15,
+      "text": "47 × 89 = 4183. Adding 202 gives 4183 + 202 = 4385.\n\nFinal integer: **4385**."
+    },
+    "arith_32278": {
+      "tokens": 248,
+      "finish_reason": "stop",
+      "e2e_sec": 8.304,
+      "ttft_sec": 0.338,
+      "e2e_tps": 29.87,
+      "text": "Let's compute step by step:\n\n1. Multiply 137 × 249:\n   - Break 249 into 250 − 1 for easier multiplication.\n   - 137 × 250 = 137 × (25 × 10) = (137 × 25) × 10.\n   - 137 × 25 = 137 × (20 + 5) = 137 × 20 + 137 × 5.\n     * 137 × 20 = 2740.\n     * 137 × 5 = 685.\n     * Sum = 2740 + 685 = 3425.\n   - Then 137 × 250 = 3425 × 10 = 34,250.\n   - Subtract 137 × 1 = 137 to get 137 × 249 = 34,250 − 137 = 34,113.\n\n2. Subtract 1835:\n   - 34,113 − 1835 = 34,113 − (1800 + 35).\n     * 34,113 − 1800 = 32,313.\n     * 32,313 − 35 = 32,278.\n\nFinal integer: **32278**."
+    }
+  },
+  "stem_10": {
+    "aime_mod": {
+      "tokens": 130,
+      "finish_reason": "stop",
+      "e2e_sec": 5.442,
+      "ttft_sec": 0.464,
+      "e2e_tps": 23.89,
+      "text": "To find \\(2^{100} \\bmod 7\\), note that \\(2^3 \\equiv 1 \\pmod{7}\\) since \\(8 \\equiv 1\\). Thus powers repeat modulo 7 with period 3. Write \\(100 = 33 \\cdot 3 + 1\\), so \\(2^{100} \\equiv 2^{33\\cdot 3} \\cdot 2^1 \\equiv (2^3)^{33} \\cdot 2 \\equiv 1^{33} \\cdot 2 \\equiv 2 \\pmod{7}\\). Hence the remainder is 2.\n\nFINAL: 2",
+      "expected": "2",
+      "correct": true
+    },
+    "aime_sum": {
+      "tokens": 217,
+      "finish_reason": "stop",
+      "e2e_sec": 7.696,
+      "ttft_sec": 0.403,
+      "e2e_tps": 28.2,
+      "text": "Let's compute the sum of divisors of \\(360\\).\n\nStep 1: Factorize \\(360\\).\n\\[\n360 = 2^3 \\cdot 3^2 \\cdot 5\n\\]\n\nStep 2: Use the divisor-sum formula for \\(n=\\prod p_i^{a_i}\\):\n\\[\n\\sigma(n)=\\prod_{i}(1+p_i+\\cdots+p_i^{a_i})=\\prod_i \\frac{p_i^{a_i+1}-1}{p_i-1}\n\\]\n\nStep 3: Apply to each prime factor:\n- For \\(2^3\\): \\(1+2+4+8=15\\).\n- For \\(3^2\\): \\(1+3+9=13\\).\n- For \\(5^1\\): \\(1+5=6\\).\n\nStep 4: Multiply:\n\\[\n\\sigma(360)=15\\cdot 13\\cdot 6=195\\cdot 6=1170.\n\\]\n\nCheck: \\(15\\times13=195\\), \\(195\\times6=1170\\).\n\nFINAL: 1170",
+      "expected": "1170",
+      "correct": true
+    },
+    "aime_comb": {
+      "tokens": 103,
+      "finish_reason": "stop",
+      "e2e_sec": 4.18,
+      "ttft_sec": 0.528,
+      "e2e_tps": 24.64,
+      "text": "Let's solve step-by-step.\n\nLetters of \"LEVEL\": L appears 2 times, E appears 2 times, V appears 1 time. Total 5 letters.\n\nDistinct permutations count = 5! / (2! × 2! × 1!) = 120 / (2 × 2 × 1) = 120 / 4 = 30.\n\nCheck: multinomial coefficient = 5!/(2!2!1!) = 30.\n\nFINAL: 30",
+      "expected": "30",
+      "correct": true
+    },
+    "aime_geo": {
+      "tokens": 118,
+      "finish_reason": "stop",
+      "e2e_sec": 4.45,
+      "ttft_sec": 0.566,
+      "e2e_tps": 26.52,
+      "text": "Let legs be \\(a=9\\), \\(b=40\\). Hypotenuse \\(c=\\sqrt{a^2+b^2}=\\sqrt{81+1600}=\\sqrt{1681}=41\\).\n\nFor a right triangle, inradius \\(r\\) satisfies \\(r=(a+b-c)/2\\) (equivalently \\(r=(a+b-c)/2\\) from \\(r=\\frac{a+b-c}{2}\\) for right triangles).\n\nCompute \\(a+b-c=9+40-41=48\\). Then \\(r=48/2=24\\).\n\nFINAL: 24",
+      "expected": "4",
+      "correct": false
+    },
+    "aime_alg": {
+      "tokens": 237,
+      "finish_reason": "stop",
+      "e2e_sec": 7.865,
+      "ttft_sec": 0.538,
+      "e2e_tps": 30.13,
+      "text": "Let \\(x + 1/x = 5\\). Then \\(x^2 + 1/x^2 = (x + 1/x)^2 - 2 = 25 - 2 = 23\\).  \nNow \\(x^3 + 1/x^3\\) satisfies \\((x^3 + 1/x^3)(x + 1/x) = x^4 + x^2 + 1/x^2 + 1/x^4\\), but a simpler recurrence is:  \n\\(x^3 + 1/x^3 = (x^2 + 1/x^2)(x + 1/x) - (x + 1/x)\\)? Check: \\((x^2 + 1/x^2)(x + 1/x)\\) expands to \\(x^3 + x + 1/x + 1/x^3\\), so subtract \\(x + 1/x\\) gives \\(x^3 + 1/x^3\\).  \nThus \\(x^3 + 1/x^3 = 23 \\cdot 5 - 5 = 115 - 5 = 110\\).  \nFINAL: 110",
+      "expected": "110",
+      "correct": true
+    },
+    "gpqa_phys": {
+      "tokens": 94,
+      "finish_reason": "stop",
+      "e2e_sec": 4.062,
+      "ttft_sec": 0.996,
+      "e2e_tps": 23.14,
+      "text": "Let's compute gamma for \\(v/c = 0.6\\).\n\n\\[\n\\gamma = \\frac{1}{\\sqrt{1 - (0.6)^2}} = \\frac{1}{\\sqrt{1 - 0.36}} = \\frac{1}{\\sqrt{0.64}} = \\frac{1}{0.8} = 1.25.\n\\]\n\nExact decimal: \\(1.25\\).\n\nFINAL: 1.25",
+      "expected": "1.25",
+      "correct": false
+    },
+    "gpqa_chem": {
+      "tokens": 143,
+      "finish_reason": "stop",
+      "e2e_sec": 6.839,
+      "ttft_sec": 0.554,
+      "e2e_tps": 20.91,
+      "text": "Fe atomic number 26 has electron configuration [Ar] 3d^6 4s^2 for neutral Fe. Fe^3+ removes electrons; transition metal ions lose 4s electrons first, then 3d electrons. Fe^3+ configuration: [Ar] 3d^5 (since Fe neutral 3d^6 4s^2 → Fe^3+ 3d^5 4s^0). In gas phase, 3d^5 has five electrons distributed among five orbitals (degenerate d orbitals), Hund's rule: each orbital gets one electron first, so all five orbitals singly occupied → 5 unpaired electrons. FINAL: 5",
+      "expected": "5",
+      "correct": true
+    },
+    "gpqa_bio": {
+      "tokens": 37,
+      "finish_reason": "stop",
+      "e2e_sec": 2.168,
+      "ttft_sec": 0.831,
+      "e2e_tps": 17.07,
+      "text": "DNA polymerase synthesizes DNA strictly in the 5′→3′ direction along the template strand (reading the template 3′→5′). FINAL: 5->3",
+      "expected": "5->3",
+      "correct": true
+    },
+    "gpqa_cs": {
+      "tokens": 60,
+      "finish_reason": "stop",
+      "e2e_sec": 2.483,
+      "ttft_sec": 0.484,
+      "e2e_tps": 24.16,
+      "text": "A complete bipartite graph \\(K_{m,n}\\) has \\(mn\\) edges, since every vertex in one part connects to every vertex in the other part.\n\nFor \\(K_{7,11}\\), the number of edges is \\(7 \\times 11 = 77\\).\n\nFINAL: 77",
+      "expected": "77",
+      "correct": true
+    },
+    "gpqa_med": {
+      "tokens": 87,
+      "finish_reason": "stop",
+      "e2e_sec": 3.628,
+      "ttft_sec": 0.593,
+      "e2e_tps": 23.98,
+      "text": "Let's calculate step-by-step.\n\n1. Patient weight = 68 kg.\n2. Daily dose = 15 mg/kg/day × 68 kg = 15 × 68 = 1020 mg/day.\n3. Divided into 3 equal doses: single dose = 1020 / 3 = 340 mg.\n\nCheck: 340 × 3 = 1020 mg/day. Correct.\n\nFINAL: 340",
+      "expected": "340",
+      "correct": true
+    }
+  },
+  "summary": {
+    "complete_8": 8,
+    "agg8_tps": 20.7,
+    "agg6_tps": 19.03,
+    "mean6_tps": 20.34,
+    "stem_correct": 8,
+    "stem_total": 10
+  }
+}

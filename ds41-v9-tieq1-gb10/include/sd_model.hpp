@@ -228,6 +228,22 @@ public:
     void set_tail_capture_layer(int layer_id) { tail_capture_layer_ = layer_id; }
     bool forward_tail_perturb_kl(int start_layer, int perturb_mode, float perturb_strength, std::vector<float>& out_kl, std::vector<int32_t>* out_top1 = nullptr, int sub_ff = 0);
 
+    // 単一トークン非同期 OoO TXDR 検証 API (--corr-ooo 用、追加 RAM ~250 KiB、Swap=0B)
+    // - begin: Pass-1 ヒントで先読みリング (最大 6 層) を非同期投入し即座に戻る (SSD 待ち 0 ms)
+    // - step:  NVMe 読込が完了した層だけ GPU で TXDR 実行し次層を先読みリングへ補充する
+    // - finish: L39 完了後に LM Head -> argmax 判定、raw_kv 反映・不一致時のみ圧縮 KV 更新
+    // - cancel: クライアント切断時等に進行中の先読みを安全にドレインして破棄する
+    bool    begin_async_txdr_verify(int slot_id, int pos, int32_t in_tok, int32_t cand_tok,
+                                    const std::vector<int32_t>& pass1_hints);
+    int     step_async_txdr_verify(bool block_until_done);
+    bool    is_async_txdr_active() const { return async_txdr_.active; }
+    bool    is_async_txdr_ready_to_finish() const {
+        return async_txdr_.active && async_txdr_.cur_il >= store_.config().n_layers;
+    }
+    int     async_txdr_slot() const { return async_txdr_.slot_id; }
+    int32_t finish_async_txdr_verify(bool& out_matched);
+    void    cancel_async_txdr_verify();
+
     // 直近 forward のトークン idx のロジットをホストへ取得（または GPU argmax）
     int32_t argmax_logit(int tok_idx);
     bool    copy_logits_to_host(int tok_idx, std::vector<float>& out_logits);
@@ -364,6 +380,27 @@ private:
     float* d_tail_logits_       = nullptr;
     float*   d_tail_kl_           = nullptr;
     int32_t* d_tail_top1_         = nullptr;
+
+    // 単一トークン非同期 OoO TXDR 検証用バッファ (~250 KiB、所有権: Ds41GpuModel)
+    // 通常 TIEQ1 ラウンドとメイン KV を破壊せずに層単位でインタリーブ実行する。
+    struct AsyncTxdrVerifyState {
+        bool    active        = false;
+        int     slot_id       = 0;
+        int     pos           = 0;       // 検証対象 KV 位置 [tokens]
+        int     cur_il        = 0;       // 次に実行すべき層 (0..n_layers)
+        int32_t in_tok        = 0;       // 入力トークン ID
+        int32_t cand_tok      = 0;       // Pass-1 (TIEQ1) 予測候補 ID
+        bool    cur_is_b      = false;   // 隠れ状態ピンポン切替
+        int     next_la_il    = 0;       // 先読みリングへ次に投入する層番号
+    };
+    AsyncTxdrVerifyState async_txdr_{};
+    float*  d_async_x_a_      = nullptr; // [4, H]
+    float*  d_async_x_b_      = nullptr; // [4, H]
+    float*  d_async_pre_mix_  = nullptr; // [4]
+    half*   d_async_raw_kv_   = nullptr; // [n_layers, head_dim] (40 * 512 * 2B = 40 KiB)
+    float*  d_async_comp_kv_  = nullptr; // [kMaxKvSources, head_dim]
+    float*  d_async_comp_sc_  = nullptr; // [kMaxKvSources, head_dim]
+    std::vector<float*> d_async_ext_;    // DSpark 抽出層ごとの [H] バッファ
 };
 
 }  // namespace sd_gpu

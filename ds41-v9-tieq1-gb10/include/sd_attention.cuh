@@ -25,7 +25,8 @@ namespace sd_gpu {
 
 // DeepSeek-V4.1 Raw SWA リング長（SWA=128 + 投機ロールバック余裕 128 = 256）
 constexpr int kRawKvRingSlots       = 256;   // 2 のべき乗で高速マスク [slots]
-constexpr int kCompStateRingSlots   = 16;    // 未完了ブロック状態リング [slots]
+// 圧縮 KV 未完了ブロック状態リング（64 枠 = 最大 48 トークンの非同期 OoO ロールバック後も上書きされない余裕 [+384 KiB]）
+constexpr int kCompStateRingSlots   = 64;    // 2 のべき乗で高速マスク [slots]
 constexpr int kMaxKvSources         = 8;     // 共有圧縮 KV ソース上限（DS41=4）
 constexpr int kMaxIndexerTopK       = 512;   // Lightning Indexer Top-K 上限
 

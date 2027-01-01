@@ -175,18 +175,40 @@ TXDR_SECONDARY=tcp://<PEER-IP>:19895 ./scripts/run_ds41_v9_tieq1_dual.sh
 
 ## Re-Encoding from Original DS41-552B MXFP4 GGUF (`encode_ds41_v9_tieq1.sh`)
 
-All 4 offline conversion stages are bundled (`gguf_to_ds41_exact_pack`, `bench_collect_tieq1_calib`, `convert_mxfp4_to_tieq1x3` / `convert_tieq1x3_ldlq`, and `convert_txdr_tieq1` with inline 0-error GPU verification) and orchestrated by a single resumable script:
+All offline conversion stages are bundled with **zero hardcoded paths** (`gguf_to_ds41_exact_pack`, `bench_collect_tieq1_calib`, **`convert_mxfp4_to_tieq_v1_e8`** for faithful Original TIEQ v1 with on-GPU `cuSOLVER` eigendecomposition $\Sigma_L = Q_L \Lambda_L Q_L^\top$, `convert_mxfp4_to_tieq1x3` / `convert_tieq1x3_ldlq`, and `convert_txdr_tieq1` with inline 0-error GPU verification). The only external input required is a directory of `DeepSeek-V4.1-Flash-1214` MXFP4 GGUF shards ([`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)):
 
 ```bash
-# Full from-scratch conversion (GGUF -> MXFP4 -> calib40 -> TIEQ1 97.03 GiB -> Bit-Exact TXDR 183.05 GiB)
+# Option 1 (Faithful Original TIEQ v1: Q_L * blockdiag(H_64) + exact DP {4b LM, 2b E_8, 1b Sign})
+# ZERO Trellis, ZERO LDLQ, 97.25 GiB (1.534 bpp eff), auto-computes INT8 Q_L via cuSOLVER:
+./scripts/encode_ds41_v9_tieq1.sh \
+  --orig-tieq-v1 \
+  --gguf-dir  /path/to/ds41_1214_gguf \
+  --mxfp4-dir /path/to/staging_mxfp4_exact_pack \
+  --tieq1-dir /path/to/ds41_orig_tieq_v1_pack
+
+# Launch Original TIEQ v1 (100% RAM-resident, 0 B SSD I/O, TXDR_DIR optional):
+GGUF_DIR=/path/to/ds41_1214_gguf \
+TIEQ1_DIR=/path/to/ds41_orig_tieq_v1_pack \
+DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
+  ./scripts/run_ds41_v9_tieq1_local.sh
+
+# Option 2 (V9 SynapseDirect-TIEQ1x3 + Bit-Exact TXDR-TIEQ1 + PM6_Sim):
 ./scripts/encode_ds41_v9_tieq1.sh \
   --gguf-dir  /path/to/ds41_1214_gguf \
   --mxfp4-dir /path/to/staging_mxfp4_exact_pack \
   --tieq1-dir /path/to/ds41_tieq1_153b_pack \
   --txdr-dir  /path/to/ds41_txdr_tieq1_pack
-
-# Optional: use LDL-Q base encoder (--ldlq) or resume from existing MXFP4 pack (--skip-mxfp4)
-./scripts/encode_ds41_v9_tieq1.sh --help
+# Add --ldlq for Block-LDLQ base optimization, or --skip-mxfp4 to resume.
 ```
+
+### Faithful Original TIEQ v1 vs. V9 Block-LDLQ (`1× DGX Spark GB10`, `max_tokens=512`, `T=0.0`, `Swap = 0 B`)
+
+| Mode (`100%` RAM-Resident Base, Zero TXDR) | RAM Footprint | Layer SQNR (`L00` / `L20`) | 8-Prompt (`max=512`) | STEM 10Q (`AIME+GPQA`) | E2E Speed (`agg8` / `code_py`) | WikiText-2 `Base_PPL` (`N=256`) | Raw JSON |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **Original TIEQ v1** (`Q_L * H_64` + `{4b LM, 2b E_8, 1b Sign}`, **0 Trellis, 0 LDLQ**) | **`97.25 GiB`** (`1.534 bpp`) | **`7.63` / `5.69 dB`** | **`8/8` stop** *(exact `4385`, `32278`, $\sqrt{2}$, LIS)* | **`9/10`** *(note: `gpqa_phys=1.25` exact)* | **`20.70`** / `27.20 tok/s` | `5.6258` *(64t: `2.8529`)* | [`orig_tieq_v1_512_stem_audit.json`](benchmarks/orig_tieq_v1_512_stem_audit.json) |
+| **V9 `TIEQ1x3` + Block-LDLQ** (`FWHT-64` + `L=10` Trellis + `Block-LDLQ`) | `97.03 GiB` (`1.531 bpp`) | `7.54` / `5.03 dB` | `8/8` stop *(base `ja_jokyu` needs PM6+TXDR)* | **`9/10`** | **`30.07`** / `40.00 tok/s` | **`2.9983`** *(64t: `1.6762`)* | [`v9_untruncated_512_stem_audit.json`](benchmarks/v9_untruncated_512_stem_audit.json) |
+| **V9 `TIEQ1x3` + Rank-64 Eigen-Bypass** (`SD_EIGEN_BYPASS_DIR`) | `99.43 GiB` (`1.569 bpp`) | — | — | — | — | **`2.9447`** (`-0.0536`) | — |
+
+*Honest note*: Original TIEQ v1 achieves higher per-layer SQNR on calibrated activations (`+0.09 dB` on `L00`, `+0.66 dB` on `L20`), zero `藤原定家` hallucination, and matches V9 Block-LDLQ's `9/10` STEM score with **zero Trellis and zero Hessian/LDLQ**, while trading higher OOD WikiText-2 PPL (`5.6258` vs `2.9983`) due to its `62/80` 1-bit sign blocks on Gate/Up (`1.275 bpp`). `sd_server` auto-detects both formats seamlessly from `pack-dir`.
 
 Once Stage 4 finishes with `Errs=0/543640453120 PASS!`, you can delete the staging `--mxfp4-dir` (`271 GiB`) — runtime uses **0 MXFP4 weights**.

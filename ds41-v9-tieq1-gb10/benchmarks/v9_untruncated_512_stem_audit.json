@@ -1,0 +1,539 @@
+{
+  "timestamp": "2027-01-01T02:54:55+0000",
+  "arms": {
+    "base_tieq1": {
+      "prompts_8": {
+        "ja_reason": {
+          "tokens": 98,
+          "finish_reason": "stop",
+          "e2e_sec": 3.572,
+          "ttft_sec": 0.334,
+          "e2e_tps": 27.44,
+          "text": "空が青く見えるのは、太陽光のうち波長の短い青い光が大気中の分子によって散乱されやすいためです（レイリー散乱）。夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が大気中を長く通過し、波長の短い青い光が散乱で失われて、波長の長い赤い光が残るためです。"
+        },
+        "ja_history": {
+          "tokens": 145,
+          "finish_reason": "stop",
+          "e2e_sec": 5.99,
+          "ttft_sec": 0.319,
+          "e2e_tps": 24.21,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n\n2. **社会・経済の近代化**：身分制度の撤廃、殖産興業政策による工業化、近代的教育・軍事制度の導入により、社会と経済を近代化した。\n\n3. **西洋文明の導入と自主的近代化**：西洋の制度・技術・思想を広範に取り入れ、非西洋社会における自主的な近代化の先駆的事例となった。"
+        },
+        "ja_jokyu": {
+          "tokens": 268,
+          "finish_reason": "stop",
+          "e2e_sec": 11.098,
+          "ttft_sec": 0.384,
+          "e2e_tps": 24.15,
+          "text": "承久の乱（1221年）における朝廷側と幕府側の中心人物は以下の通りです。\n\n**朝廷側（京都・後鳥羽上皇側）**\n- **後鳥羽上皇**：乱の直接的な発起人・中心人物。上皇自らが朝廷軍の総指揮を執り、幕府の打倒を目指しました。\n- 補佐的な中心人物としては、上皇の近臣である**藤原定家**などが関与しましたが、主要な政治・軍事指導者は後鳥羽上皇本人です。\n\n**幕府側（鎌倉幕府）**\n- **北条義時**：幕府の実質的な最高指導者（執権）。幕府軍の総指揮を執り、朝廷軍を撃破しました。\n- 軍事指揮官としては**北条泰時**（義時の子）や**北条時房**などが前線で指揮を執りましたが、幕府側の中心人物は執権**北条義時**です。\n\nなお、乱後には幕府側の**北条義時**が朝廷側の後鳥羽上皇を退位させ、上皇の流刑（配流）を行いました。"
+        },
+        "ja_med": {
+          "tokens": 81,
+          "finish_reason": "stop",
+          "e2e_sec": 3.595,
+          "ttft_sec": 0.323,
+          "e2e_tps": 22.53,
+          "text": "大腿骨頸部骨折の主な症状は、股関節付近の強い痛み、患肢の短縮・外旋変形、歩行不能などです。治療法は、転位の程度や患者の状態に応じて、保存的治療（安静・固定）、観血的整復固定術、人工股関節置換術などが行われます。"
+        },
+        "math_proof": {
+          "tokens": 159,
+          "finish_reason": "stop",
+          "e2e_sec": 4.105,
+          "ttft_sec": 0.226,
+          "e2e_tps": 38.74,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then \\(\\sqrt{2}=p/q\\) for integers \\(p,q\\) with \\(q\\neq0\\), in lowest terms.\n\nSquaring gives \\(2q^2=p^2\\). Thus \\(2\\mid p^2\\), so \\(2\\mid p\\); write \\(p=2k\\). Then \\(p^2=4k^2\\), so \\(2q^2=4k^2\\), hence \\(q^2=2k^2\\). Thus \\(2\\mid q^2\\), so \\(2\\mid q\\).\n\nBut then \\(2\\) divides both \\(p\\) and \\(q\\), contradicting that \\(p/q\\) was in lowest terms. Therefore \\(\\sqrt{2}\\) is irrational. \\(\\square\\)"
+        },
+        "code_py": {
+          "tokens": 103,
+          "finish_reason": "stop",
+          "e2e_sec": 2.575,
+          "ttft_sec": 0.325,
+          "e2e_tps": 40.0,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 28,
+          "finish_reason": "stop",
+          "e2e_sec": 1.118,
+          "ttft_sec": 0.249,
+          "e2e_tps": 25.06,
+          "text": "47 × 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**."
+        },
+        "arith_32278": {
+          "tokens": 315,
+          "finish_reason": "stop",
+          "e2e_sec": 7.756,
+          "ttft_sec": 0.275,
+          "e2e_tps": 40.61,
+          "text": "Alright, let's compute \\(137 \\times 249 - 1835\\) step-by-step.\n\nFirst, compute \\(137 \\times 249\\).\n\nWe can break it down:\n\\[\n137 \\times 249 = 137 \\times (250 - 1) = 137 \\times 250 - 137.\n\\]\n\nNow \\(137 \\times 250\\):\n\\[\n137 \\times 250 = 137 \\times 25 \\times 10.\n\\]\nCompute \\(137 \\times 25\\):\n\\[\n137 \\times 25 = 137 \\times (20 + 5) = 137 \\times 20 + 137 \\times 5.\n\\]\n\\[\n137 \\times 20 = 2740.\n\\]\n\\[\n137 \\times 5 = 685.\n\\]\nSum: \\(2740 + 685 = 3425\\).\n\nThen multiply by 10:\n\\[\n3425 \\times 10 = 34250.\n\\]\n\nSo \\(137 \\times 250 = 34250\\).\n\nSubtract 137:\n\\[\n34250 - 137 = 34113.\n\\]\n\nThus \\(137 \\times 249 = 34113\\).\n\nNow subtract 1835:\n\\[\n34113 - 1835.\n\\]\n\nBreak 1835 into \\(1800 + 35\\):\n\\[\n34113 - 1800 = 32313.\n\\]\n\\[\n32313 - 35 = 32278.\n\\]\n\nSo the result is \\(32278\\).\n\nFinal integer clearly: **32278**."
+        }
+      },
+      "stem_10": {
+        "aime_mod": {
+          "tokens": 93,
+          "finish_reason": "stop",
+          "e2e_sec": 2.774,
+          "ttft_sec": 0.377,
+          "e2e_tps": 33.53,
+          "text": "We need 2^100 mod 7. Since 7 is prime and gcd(2,7)=1, Fermat gives 2^6 ≡ 1 mod 7. Write 100 = 6*16 + 4, so 2^100 ≡ (2^6)^16 * 2^4 ≡ 1^16 * 16 ≡ 16 mod 7 ≡ 2 mod 7. FINAL: 2",
+          "expected": "2",
+          "correct": true
+        },
+        "aime_sum": {
+          "tokens": 170,
+          "finish_reason": "stop",
+          "e2e_sec": 4.442,
+          "ttft_sec": 0.339,
+          "e2e_tps": 38.27,
+          "text": "Alright, let's find the sum of all positive divisors of 360.\n\nFirst, prime factorization of 360:\n360 = 2^3 × 3^2 × 5^1.\n\nFormula for sum of divisors:  \nσ(n) = (1 + p + p^2 + ... + p^a) multiplied across all prime factors.\n\nFor 2^3: sum = 1 + 2 + 4 + 8 = 15.  \nFor 3^2: sum = 1 + 3 + 9 = 13.  \nFor 5^1: sum = 1 + 5 = 6.\n\nMultiply: 15 × 13 × 6 = 15 × 78 = 1170.\n\nSo sum of divisors = 1170.\n\nFINAL: 1170",
+          "expected": "1170",
+          "correct": true
+        },
+        "aime_comb": {
+          "tokens": 73,
+          "finish_reason": "stop",
+          "e2e_sec": 2.432,
+          "ttft_sec": 0.427,
+          "e2e_tps": 30.02,
+          "text": "The word LEVEL has letters: L, E, V, E, L. Counts: L=2, E=2, V=1. Total permutations = 5!/(2!·2!·1!) = 120/(2·2·1)=120/4=30. Distinct strings = 30.\n\nFINAL: 30",
+          "expected": "30",
+          "correct": true
+        },
+        "aime_geo": {
+          "tokens": 68,
+          "finish_reason": "stop",
+          "e2e_sec": 2.23,
+          "ttft_sec": 0.468,
+          "e2e_tps": 30.49,
+          "text": "The hypotenuse is \\( \\sqrt{9^2+40^2}=\\sqrt{1681}=41 \\).  \nFor a right triangle, the inradius is \\( r=\\frac{a+b-c}{2}=\\frac{9+40-41}{2}=\\frac{8}{2}=4 \\).  \nFINAL: 4",
+          "expected": "4",
+          "correct": true
+        },
+        "aime_alg": {
+          "tokens": 75,
+          "finish_reason": "stop",
+          "e2e_sec": 2.16,
+          "ttft_sec": 0.447,
+          "e2e_tps": 34.72,
+          "text": "Let \\(x + 1/x = 5\\). Then \\((x + 1/x)^3 = 125\\). Expanding gives \\(x^3 + 1/x^3 + 3(x + 1/x) = 125\\), so \\(x^3 + 1/x^3 = 125 - 15 = 110\\). FINAL: 110",
+          "expected": "110",
+          "correct": true
+        },
+        "gpqa_phys": {
+          "tokens": 89,
+          "finish_reason": "stop",
+          "e2e_sec": 3.111,
+          "ttft_sec": 0.902,
+          "e2e_tps": 28.6,
+          "text": "We need compute gamma for v=0.6c. v/c=0.6. v^2/c^2=0.36. 1 - 0.36 = 0.64. sqrt(0.64)=0.8. gamma=1/0.8=1.25. Exact decimal 1.25. End with FINAL: 1.25.\n\nFINAL: 1.25",
+          "expected": "1.25",
+          "correct": false
+        },
+        "gpqa_chem": {
+          "tokens": 95,
+          "finish_reason": "stop",
+          "e2e_sec": 3.827,
+          "ttft_sec": 0.452,
+          "e2e_tps": 24.82,
+          "text": "Fe atomic number 26 has electron configuration [Ar] 3d^6 4s^2 for neutral Fe. Fe^3+ loses the two 4s electrons and one 3d electron, leaving [Ar] 3d^5. In a ground-state d^5 configuration (high-spin Hund's rule), the five d electrons occupy five orbitals singly with parallel spins, so there are 5 unpaired electrons.\n\nFINAL: 5",
+          "expected": "5",
+          "correct": true
+        },
+        "gpqa_bio": {
+          "tokens": 28,
+          "finish_reason": "stop",
+          "e2e_sec": 1.459,
+          "ttft_sec": 0.677,
+          "e2e_tps": 19.19,
+          "text": "DNA polymerase synthesizes the new strand strictly in the 5-prime to 3-prime direction.\n\nFINAL: 5->3",
+          "expected": "5->3",
+          "correct": true
+        },
+        "gpqa_cs": {
+          "tokens": 54,
+          "finish_reason": "stop",
+          "e2e_sec": 1.643,
+          "ttft_sec": 0.394,
+          "e2e_tps": 32.86,
+          "text": "For a complete bipartite graph \\(K_{m,n}\\), the number of edges is \\(m \\times n\\).\n\nHere \\(m=7\\) and \\(n=11\\), so:\n\n\\[\n7 \\times 11 = 77\n\\]\n\nFINAL: 77",
+          "expected": "77",
+          "correct": true
+        },
+        "gpqa_med": {
+          "tokens": 56,
+          "finish_reason": "stop",
+          "e2e_sec": 2.028,
+          "ttft_sec": 0.492,
+          "e2e_tps": 27.61,
+          "text": "The patient weighs 68 kg.  \nDaily dose = 15 mg/kg/day × 68 kg = 1020 mg/day.  \nDivided into 3 equal doses: 1020 mg / 3 = 340 mg per dose.  \nFINAL: 340",
+          "expected": "340",
+          "correct": true
+        }
+      },
+      "summary": {
+        "complete_8": 8,
+        "agg8_tps": 30.07,
+        "agg6_tps": 27.61,
+        "mean6_tps": 29.51,
+        "stem_correct": 9,
+        "stem_total": 10
+      }
+    },
+    "v9_pm060_full_local": {
+      "prompts_8": {
+        "ja_reason": {
+          "tokens": 94,
+          "finish_reason": "stop",
+          "e2e_sec": 9.301,
+          "ttft_sec": 0.336,
+          "e2e_tps": 10.11,
+          "text": "空が青く見えるのは、大気中の分子によるレイリー散乱で、波長の短い青い光が赤い光より強く散乱されるためです。夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が大気中を長く通過し、散乱されやすい青い光が途中で失われ、残った赤い光が届くためです。"
+        },
+        "ja_history": {
+          "tokens": 144,
+          "finish_reason": "stop",
+          "e2e_sec": 17.574,
+          "ttft_sec": 0.327,
+          "e2e_tps": 8.19,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n2. **社会・身分制度の近代化**：士農工商の身分制を撤廃し、職業選択の自由や平等原則を導入して社会構造を近代化した。\n3. **産業・軍事・教育の近代化による国力向上**：殖産興業、近代軍隊、義務教育制度などを導入し、日本を近代産業社会・近代軍事国家へ転換させた。"
+        },
+        "ja_jokyu": {
+          "tokens": 58,
+          "finish_reason": "stop",
+          "e2e_sec": 6.975,
+          "ttft_sec": 0.393,
+          "e2e_tps": 8.32,
+          "text": "承久の乱（1221年）における朝廷側の中心人物は**後鳥羽上皇**（上皇方の指導者）です。幕府側の中心人物は**北条義時**（鎌倉幕府の執権）です。"
+        },
+        "ja_med": {
+          "tokens": 80,
+          "finish_reason": "stop",
+          "e2e_sec": 12.98,
+          "ttft_sec": 0.326,
+          "e2e_tps": 6.16,
+          "text": "大腿骨頸部骨折の主な症状は、股関節部の痛み、患肢の短縮・外旋変形、起立や歩行困難です。治療法は、転位の程度や患者背景に応じて、保存療法（牽引・安静）、観血的整復固定術、人工股関節置換術などが選択されます。"
+        },
+        "math_proof": {
+          "tokens": 171,
+          "finish_reason": "stop",
+          "e2e_sec": 10.478,
+          "ttft_sec": 0.234,
+          "e2e_tps": 16.32,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then write\n\\[\n\\sqrt{2}=\\frac{p}{q}\n\\]\nin lowest terms, with integers \\(p,q\\), \\(q\\neq 0\\), and \\(\\gcd(p,q)=1\\).\n\nSquaring gives\n\\[\n2q^2=p^2.\n\\]\nThus \\(2\\mid p^2\\), so \\(2\\mid p\\). Write \\(p=2k\\). Then\n\\[\n2q^2=(2k)^2=4k^2,\n\\]\nso \\(q^2=2k^2\\). Hence \\(2\\mid q^2\\), so \\(2\\mid q\\).\n\nTherefore \\(2\\mid p\\) and \\(2\\mid q\\), contradicting \\(\\gcd(p,q)=1\\). Hence \\(\\sqrt{2}\\) is irrational. \\(\\square\\)"
+        },
+        "code_py": {
+          "tokens": 103,
+          "finish_reason": "stop",
+          "e2e_sec": 3.741,
+          "ttft_sec": 0.326,
+          "e2e_tps": 27.53,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(x)\n        else:\n            tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 28,
+          "finish_reason": "stop",
+          "e2e_sec": 2.614,
+          "ttft_sec": 0.243,
+          "e2e_tps": 10.71,
+          "text": "47 × 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**."
+        },
+        "arith_32278": {
+          "tokens": 269,
+          "finish_reason": "stop",
+          "e2e_sec": 15.678,
+          "ttft_sec": 0.27,
+          "e2e_tps": 17.16,
+          "text": "Alright, let's compute \\(137 \\times 249 - 1835\\) step by step.\n\nFirst, multiply \\(137\\) and \\(249\\).\n\nWe can break it down:\n\\[\n137 \\times 249 = 137 \\times (250 - 1)\n\\]\n\\[\n= 137 \\times 250 - 137\n\\]\n\nNow \\(137 \\times 250\\):\n\\[\n137 \\times 250 = 137 \\times (1000 / 4) = (137 \\times 1000) / 4\n\\]\n\\[\n137 \\times 1000 = 137000\n\\]\n\\[\n137000 / 4 = 34250\n\\]\n\nSo:\n\\[\n137 \\times 250 = 34250\n\\]\n\nThen subtract \\(137\\):\n\\[\n34250 - 137 = 34113\n\\]\n\nThus:\n\\[\n137 \\times 249 = 34113\n\\]\n\nNow subtract \\(1835\\):\n\\[\n34113 - 1835\n\\]\n\nBreak \\(1835\\) into \\(1800 + 35\\):\n\\[\n34113 - 1800 = 32313\n\\]\n\\[\n32313 - 35 = 32278\n\\]\n\nSo the final result is:\n\\[\n32278\n\\]\n\nFinal integer clearly: **32278**."
+        }
+      },
+      "stem_10": {
+        "aime_mod": {
+          "tokens": 116,
+          "finish_reason": "stop",
+          "e2e_sec": 9.515,
+          "ttft_sec": 0.386,
+          "e2e_tps": 12.19,
+          "text": "We need \\(2^{100} \\bmod 7\\). By Fermat’s little theorem, since \\(7\\) is prime and \\(2\\) is not divisible by \\(7\\), \\(2^{6} \\equiv 1 \\pmod{7}\\). Now \\(100 = 6 \\cdot 16 + 4\\), so \\(2^{100} \\equiv 2^{4} \\pmod{7}\\). And \\(2^{4} = 16 \\equiv 2 \\pmod{7}\\). Thus remainder is \\(2\\).\n\nFINAL: 2",
+          "expected": "2",
+          "correct": true
+        },
+        "aime_sum": {
+          "tokens": 62,
+          "finish_reason": "stop",
+          "e2e_sec": 3.548,
+          "ttft_sec": 0.339,
+          "e2e_tps": 17.48,
+          "text": "360 = 2^3 × 3^2 × 5^1.  \nSum of divisors = (1+2+4+8)(1+3+9)(1+5) = 15 × 13 × 6 = 1170.  \nFINAL: 1170",
+          "expected": "1170",
+          "correct": true
+        },
+        "aime_comb": {
+          "tokens": 66,
+          "finish_reason": "stop",
+          "e2e_sec": 4.863,
+          "ttft_sec": 0.421,
+          "e2e_tps": 13.57,
+          "text": "The word LEVEL has letters: L, E, V, E, L. Counts: L=2, E=2, V=1. Total permutations = 5!/(2!2!1!) = 120/(2*2*1)=120/4=30.  \nFINAL: 30",
+          "expected": "30",
+          "correct": true
+        },
+        "aime_geo": {
+          "tokens": 68,
+          "finish_reason": "stop",
+          "e2e_sec": 3.828,
+          "ttft_sec": 0.473,
+          "e2e_tps": 17.77,
+          "text": "The hypotenuse is \\( \\sqrt{9^2+40^2}=\\sqrt{1681}=41 \\).  \nFor a right triangle, the inradius is \\( r=\\frac{a+b-c}{2}=\\frac{9+40-41}{2}=\\frac{8}{2}=4 \\).  \nFINAL: 4",
+          "expected": "4",
+          "correct": true
+        },
+        "aime_alg": {
+          "tokens": 115,
+          "finish_reason": "stop",
+          "e2e_sec": 6.181,
+          "ttft_sec": 0.462,
+          "e2e_tps": 18.61,
+          "text": "Let's solve step by step.\n\nGiven:  \nx + 1/x = 5.\n\nWe know the identity:  \n(x + 1/x)^3 = x^3 + 1/x^3 + 3(x + 1/x).\n\nSo:  \n5^3 = x^3 + 1/x^3 + 3(5).\n\n125 = x^3 + 1/x^3 + 15.\n\nThus:  \nx^3 + 1/x^3 = 125 - 15 = 110.\n\nFINAL: 110",
+          "expected": "110",
+          "correct": true
+        },
+        "gpqa_phys": {
+          "tokens": 125,
+          "finish_reason": "stop",
+          "e2e_sec": 7.843,
+          "ttft_sec": 0.86,
+          "e2e_tps": 15.94,
+          "text": "We have \\( v = 0.6c \\), so \\( v/c = 0.6 \\).  \n\nThe Lorentz factor is:\n\n\\[\n\\gamma = \\frac{1}{\\sqrt{1 - (v/c)^2}} = \\frac{1}{\\sqrt{1 - 0.6^2}} = \\frac{1}{\\sqrt{1 - 0.36}} = \\frac{1}{\\sqrt{0.64}} = \\frac{1}{0.8} = 1.25\n\\]\n\nExact decimal: 1.25  \n\nFINAL: 1.25",
+          "expected": "1.25",
+          "correct": false
+        },
+        "gpqa_chem": {
+          "tokens": 95,
+          "finish_reason": "stop",
+          "e2e_sec": 9.344,
+          "ttft_sec": 0.46,
+          "e2e_tps": 10.17,
+          "text": "Fe atomic number 26 has electron configuration [Ar] 3d^6 4s^2 for neutral Fe. Fe^3+ removes 4s^2 and one 3d electron, leaving [Ar] 3d^5. In an octahedral-ish free ion gas phase, d^5 high-spin configuration has 5 unpaired electrons (one in each of five d orbitals). So answer 5.\n\nFINAL: 5",
+          "expected": "5",
+          "correct": true
+        },
+        "gpqa_bio": {
+          "tokens": 28,
+          "finish_reason": "stop",
+          "e2e_sec": 2.293,
+          "ttft_sec": 0.681,
+          "e2e_tps": 12.21,
+          "text": "DNA polymerase synthesizes the new strand strictly in the 5-prime to 3-prime direction.\n\nFINAL: 5->3",
+          "expected": "5->3",
+          "correct": true
+        },
+        "gpqa_cs": {
+          "tokens": 54,
+          "finish_reason": "stop",
+          "e2e_sec": 2.491,
+          "ttft_sec": 0.395,
+          "e2e_tps": 21.68,
+          "text": "For a complete bipartite graph \\(K_{m,n}\\), the number of edges is \\(m \\times n\\).\n\nHere \\(m=7\\) and \\(n=11\\), so:\n\n\\[\n7 \\times 11 = 77\n\\]\n\nFINAL: 77",
+          "expected": "77",
+          "correct": true
+        },
+        "gpqa_med": {
+          "tokens": 56,
+          "finish_reason": "stop",
+          "e2e_sec": 3.14,
+          "ttft_sec": 0.488,
+          "e2e_tps": 17.84,
+          "text": "The patient weighs 68 kg.  \nDaily dose = 15 mg/kg/day × 68 kg = 1020 mg/day.  \nDivided into 3 equal doses: 1020 mg / 3 = 340 mg per dose.  \nFINAL: 340",
+          "expected": "340",
+          "correct": true
+        }
+      },
+      "summary": {
+        "complete_8": 8,
+        "agg8_tps": 11.94,
+        "agg6_tps": 10.65,
+        "mean6_tps": 12.77,
+        "stem_correct": 9,
+        "stem_total": 10
+      }
+    },
+    "v9_sub1152_pref1_local": {
+      "prompts_8": {
+        "ja_reason": {
+          "tokens": 100,
+          "finish_reason": "stop",
+          "e2e_sec": 7.533,
+          "ttft_sec": 0.348,
+          "e2e_tps": 13.27,
+          "text": "空が青く見えるのは、太陽光が大気中の分子によって散乱され、波長の短い青い光が波長の長い赤い光より強く散乱されるためです（レイリー散乱）。夕焼けが赤く見えるのは、太陽が地平線近くにあるとき光が大気中を長く通過し、散乱で青い光が失われて赤い光が残るためです。"
+        },
+        "ja_history": {
+          "tokens": 140,
+          "finish_reason": "stop",
+          "e2e_sec": 12.514,
+          "ttft_sec": 0.326,
+          "e2e_tps": 11.19,
+          "text": "明治維新の主な歴史的意義は以下の3点です。\n\n1. **封建体制の解体と近代国家の形成**：幕藩体制を廃止し、中央集権的な近代国家（立憲君主制）を確立した。\n2. **社会・経済の近代化**：身分制度を撤廃して社会の流動性を高め、殖産興業政策により資本主義経済への移行を進めた。\n3. **軍事・外交の近代化と国際的地位の向上**：近代的な軍隊を整備し、不平等条約の改正などを通じて国際社会における日本の地位を高めた。"
+        },
+        "ja_jokyu": {
+          "tokens": 275,
+          "finish_reason": "stop",
+          "e2e_sec": 22.58,
+          "ttft_sec": 0.393,
+          "e2e_tps": 12.18,
+          "text": "承久の乱（1221年）における朝廷側と幕府側の中心人物は以下の通りです。\n\n**朝廷側（京都・後鳥羽上皇側）**\n- **後鳥羽上皇**：乱の主導者。上皇自身が朝廷軍の総指揮を執り、京都から幕府勢力の排除を目的とした討伐軍を派遣しました。\n- 朝廷軍の実質的な指揮官としては、**藤原忠信**（京都守護）や**藤原忠綱**などが派遣されましたが、中心人物は後鳥羽上皇です。\n\n**幕府側（鎌倉幕府）**\n- **北条義時**：幕府の執権（実質的最高責任者）であり、幕府軍の総指揮を執りました。\n- 幕府軍の前線指揮官としては、**北条泰時**（義時の嫡子）が宇治川方面の指揮を執り、**北条時房**（義時の弟）が東山道方面を指揮しました。また、**北条時氏**なども派遣されました。\n\nつまり、朝廷側の中心人物は**後鳥羽上皇**、幕府側の中心人物は**北条義時**です。"
+        },
+        "ja_med": {
+          "tokens": 81,
+          "finish_reason": "stop",
+          "e2e_sec": 8.255,
+          "ttft_sec": 0.323,
+          "e2e_tps": 9.81,
+          "text": "大腿骨頸部骨折の主な症状は、股関節付近の強い痛み、患肢の短縮・外旋変形、歩行不能などです。治療法は、転位の程度や患者の状態に応じて、保存的治療（安静・固定）、観血的整復固定術、人工股関節置換術などが行われます。"
+        },
+        "math_proof": {
+          "tokens": 160,
+          "finish_reason": "stop",
+          "e2e_sec": 5.73,
+          "ttft_sec": 0.229,
+          "e2e_tps": 27.92,
+          "text": "Assume, for contradiction, that \\(\\sqrt{2}\\) is rational. Then \\(\\sqrt{2}=p/q\\) for integers \\(p,q\\) with \\(q\\neq 0\\), in lowest terms.\n\nSquaring gives \\(2q^2=p^2\\). Thus \\(2\\mid p^2\\), so \\(2\\mid p\\); write \\(p=2k\\). Then \\(p^2=4k^2\\), so \\(2q^2=4k^2\\), hence \\(q^2=2k^2\\). Thus \\(2\\mid q^2\\), so \\(2\\mid q\\).\n\nBut then \\(2\\) divides both \\(p\\) and \\(q\\), contradicting that \\(p/q\\) was in lowest terms. Therefore \\(\\sqrt{2}\\) is irrational. \\(\\square\\)"
+        },
+        "code_py": {
+          "tokens": 108,
+          "finish_reason": "stop",
+          "e2e_sec": 3.739,
+          "ttft_sec": 0.33,
+          "e2e_tps": 28.88,
+          "text": "```python\ndef lis_length(nums):\n    tails = []\n    for x in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < x:\n                lo = mid + 1\n            else:\n                hi = mid\n        tails[lo:] = [x] if lo == len(tails) else tails[lo:]\n        tails[lo] = x\n    return len(tails)\n```"
+        },
+        "arith_4385": {
+          "tokens": 28,
+          "finish_reason": "stop",
+          "e2e_sec": 2.299,
+          "ttft_sec": 0.249,
+          "e2e_tps": 12.18,
+          "text": "47 * 89 = 4183.  \n4183 + 202 = 4385.  \nFinal integer: **4385**."
+        },
+        "arith_32278": {
+          "tokens": 288,
+          "finish_reason": "stop",
+          "e2e_sec": 11.855,
+          "ttft_sec": 0.27,
+          "e2e_tps": 24.29,
+          "text": "Alright, let's compute step-by-step.\n\nFirst, multiply 137 by 249.\n\nWe can break it down:\n137 × 249 = 137 × (250 - 1) = 137 × 250 - 137 × 1.\n\n137 × 250 = 137 × 25 × 10.\n137 × 25 = 137 × (20 + 5) = 137 × 20 + 137 × 5 = 2740 + 685 = 3425.\nThen × 10 gives 34250.\n\n137 × 1 = 137.\n\nSo 137 × 249 = 34250 - 137 = 34113.\n\nNow subtract 1835:\n34113 - 1835 = ?\n\n34113 - 1800 = 32313.\n32313 - 35 = 32278.\n\nSo final result is 32278.\n\nLet me double-check quickly:\n137 × 249:\n249 × 100 = 24900\n249 × 30 = 7470\n249 × 7 = 1743\nSum: 24900 + 7470 = 32370; +1743 = 34113. Correct.\n\n34113 - 1835:\n34113 - 1835 = 34113 - 1800 - 35 = 32313 - 35 = 32278. Correct.\n\nFinal integer: **32278**."
+        }
+      },
+      "stem_10": {
+        "aime_mod": {
+          "tokens": 98,
+          "finish_reason": "stop",
+          "e2e_sec": 4.405,
+          "ttft_sec": 0.383,
+          "e2e_tps": 22.25,
+          "text": "We need 2^100 mod 7. By Fermat’s little theorem, since 7 is prime and gcd(2,7)=1, 2^6 ≡ 1 mod 7. Write 100 = 6*16 + 4. Then 2^100 ≡ (2^6)^16 * 2^4 ≡ 1^16 * 16 ≡ 16 mod 7 ≡ 2 mod 7. FINAL: 2",
+          "expected": "2",
+          "correct": true
+        },
+        "aime_sum": {
+          "tokens": 62,
+          "finish_reason": "stop",
+          "e2e_sec": 2.754,
+          "ttft_sec": 0.334,
+          "e2e_tps": 22.51,
+          "text": "360 = 2^3 × 3^2 × 5^1.  \nSum of divisors = (1+2+4+8)(1+3+9)(1+5) = 15 × 13 × 6 = 1170.  \nFINAL: 1170",
+          "expected": "1170",
+          "correct": true
+        },
+        "aime_comb": {
+          "tokens": 67,
+          "finish_reason": "stop",
+          "e2e_sec": 3.757,
+          "ttft_sec": 0.429,
+          "e2e_tps": 17.83,
+          "text": "The word LEVEL has letters: L, E, V, E, L. Counts: L=2, E=2, V=1. Total permutations = 5!/(2!·2!·1!) = 120/(2·2·1)=120/4=30. FINAL: 30",
+          "expected": "30",
+          "correct": true
+        },
+        "aime_geo": {
+          "tokens": 68,
+          "finish_reason": "stop",
+          "e2e_sec": 3.619,
+          "ttft_sec": 0.479,
+          "e2e_tps": 18.79,
+          "text": "The hypotenuse is \\( \\sqrt{9^2+40^2}=\\sqrt{1681}=41 \\).  \nFor a right triangle, the inradius is \\( r=\\frac{a+b-c}{2}=\\frac{9+40-41}{2}=\\frac{8}{2}=4 \\).  \nFINAL: 4",
+          "expected": "4",
+          "correct": true
+        },
+        "aime_alg": {
+          "tokens": 109,
+          "finish_reason": "stop",
+          "e2e_sec": 5.032,
+          "ttft_sec": 0.448,
+          "e2e_tps": 21.66,
+          "text": "Let \\(x + 1/x = 5\\).  \nThen \\((x + 1/x)^3 = x^3 + 1/x^3 + 3(x + 1/x)\\).  \nSo \\(5^3 = x^3 + 1/x^3 + 3\\cdot 5\\).  \nThus \\(125 = x^3 + 1/x^3 + 15\\).  \nHence \\(x^3 + 1/x^3 = 125 - 15 = 110\\).  \nFINAL: 110",
+          "expected": "110",
+          "correct": true
+        },
+        "gpqa_phys": {
+          "tokens": 89,
+          "finish_reason": "stop",
+          "e2e_sec": 4.537,
+          "ttft_sec": 0.859,
+          "e2e_tps": 19.61,
+          "text": "We need compute gamma for v=0.6c. v/c=0.6. v^2/c^2=0.36. 1 - 0.36 = 0.64. sqrt(0.64)=0.8. gamma=1/0.8=1.25. Exact decimal 1.25. End with FINAL: 1.25.\n\nFINAL: 1.25",
+          "expected": "1.25",
+          "correct": false
+        },
+        "gpqa_chem": {
+          "tokens": 134,
+          "finish_reason": "stop",
+          "e2e_sec": 8.951,
+          "ttft_sec": 0.454,
+          "e2e_tps": 14.97,
+          "text": "Fe atomic number 26 has electron configuration [Ar] 3d^6 4s^2 for neutral Fe. Fe^3+ removes 4s^2 and one 3d electron, leaving [Ar] 3d^5. In an octahedral-ish gas-phase ion, the 3d^5 configuration has 5 electrons distributed among orbitals; Hund's rule gives maximum unpaired spins: for d^5, one electron in each of the five d orbitals (ml = -2,-1,0,+1,+2), all spin-up → 5 unpaired electrons. So answer 5.\n\nFINAL: 5",
+          "expected": "5",
+          "correct": true
+        },
+        "gpqa_bio": {
+          "tokens": 28,
+          "finish_reason": "stop",
+          "e2e_sec": 1.819,
+          "ttft_sec": 0.683,
+          "e2e_tps": 15.4,
+          "text": "DNA polymerase synthesizes the new strand strictly in the 5-prime to 3-prime direction.\n\nFINAL: 5->3",
+          "expected": "5->3",
+          "correct": true
+        },
+        "gpqa_cs": {
+          "tokens": 54,
+          "finish_reason": "stop",
+          "e2e_sec": 2.031,
+          "ttft_sec": 0.394,
+          "e2e_tps": 26.59,
+          "text": "For a complete bipartite graph \\(K_{m,n}\\), the number of edges is \\(m \\times n\\).\n\nHere \\(m=7\\) and \\(n=11\\), so:\n\n\\[\n7 \\times 11 = 77\n\\]\n\nFINAL: 77",
+          "expected": "77",
+          "correct": true
+        },
+        "gpqa_med": {
+          "tokens": 56,
+          "finish_reason": "stop",
+          "e2e_sec": 2.534,
+          "ttft_sec": 0.491,
+          "e2e_tps": 22.1,
+          "text": "The patient weighs 68 kg.  \nDaily dose = 15 mg/kg/day × 68 kg = 1020 mg/day.  \nDivided into 3 equal doses: 1020 mg / 3 = 340 mg per dose.  \nFINAL: 340",
+          "expected": "340",
+          "correct": true
+        }
+      },
+      "summary": {
+        "complete_8": 8,
+        "agg8_tps": 15.84,
+        "agg6_tps": 14.32,
+        "mean6_tps": 17.21,
+        "stem_correct": 9,
+        "stem_total": 10
+      }
+    }
+  }
+}

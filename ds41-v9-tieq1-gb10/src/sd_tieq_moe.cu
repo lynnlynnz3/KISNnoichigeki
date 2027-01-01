@@ -172,6 +172,258 @@ constexpr int kTieqSvq8ActiveUint4 = 270;  // 4320 B (3 * 1440 B) / 16 B = 270 u
 struct TieqPerturbCfg { int mode; float strength; int sub_ff; };
 __constant__ TieqPerturbCfg c_tieq_perturb = {0, 0.0f, 0};
 
+// 非回転 (TXDR / MXFP4 原モデル) 向けの厳密同一 PM6_Sim 相似位相回転 (H64 * R_{+-theta} * H64)
+// 対照実験専用: 原モデル自体の回転非同変性と TIEQ1 量子化誤差由来の検出信号を同一演算子で分離計測する。
+template <bool kEmitH2>
+__global__ void kernel_sd_raw_pm6_sim(
+    const float* __restrict__ src,
+    float* __restrict__ dst_f32,
+    __half2* __restrict__ dst_h2,
+    int n_rows, int n_embd) {
+
+    const int n_blks_per_row = n_embd >> 6;
+    const int g_warp = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
+    if (g_warp >= n_rows * n_blks_per_row) return;
+    const int lane = threadIdx.x & 31;
+    const size_t base = static_cast<size_t>(g_warp) * 64u;
+
+    float v0 = src[base + lane];
+    float v1 = src[base + lane + 32];
+
+    // 1) Forward FWHT-64 -> 周波数空間へ写像
+#pragma unroll
+    for (int s = 1; s < 32; s <<= 1) {
+        const float o0 = __shfl_xor_sync(0xFFFFFFFFu, v0, s);
+        const float o1 = __shfl_xor_sync(0xFFFFFFFFu, v1, s);
+        v0 = (lane & s) ? (o0 - v0) : (v0 + o0);
+        v1 = (lane & s) ? (o1 - v1) : (v1 + o1);
+    }
+    float f0 = (v0 + v1) * kTieqSvq8InvSqrt64;
+    float f1 = (v0 - v1) * kTieqSvq8InvSqrt64;
+
+    // 2) kernel_sd_fwht64 と完全同一の隣接ペア Givens 位相回転 (+theta on input, -theta on output)
+    const int pm = c_tieq_perturb.mode;
+    const bool do_rot = kEmitH2 ? (pm == 4 || pm == 6) : (pm == 5 || pm == 6);
+    if (do_rot) {
+        const float f0_pair = __shfl_xor_sync(0xFFFFFFFFu, f0, 1);
+        const float f1_pair = __shfl_xor_sync(0xFFFFFFFFu, f1, 1);
+        const int blk_idx = g_warp % n_blks_per_row;
+        const int pair_k  = lane >> 1;
+        const float dir   = (!kEmitH2 && pm == 6) ? -1.0f : 1.0f;
+        const float sgn0  = (((blk_idx * 13 + pair_k) & 1) == 0) ? dir : -dir;
+        const float sgn1  = (((blk_idx * 13 + pair_k + 16) & 1) == 0) ? dir : -dir;
+        const float c0 = __cosf(c_tieq_perturb.strength * sgn0);
+        const float s0 = __sinf(c_tieq_perturb.strength * sgn0);
+        const float c1 = __cosf(c_tieq_perturb.strength * sgn1);
+        const float s1 = __sinf(c_tieq_perturb.strength * sgn1);
+        if ((lane & 1) == 0) {
+            f0 = c0 * f0 - s0 * f0_pair;
+            f1 = c1 * f1 - s1 * f1_pair;
+        } else {
+            f0 = s0 * f0_pair + c0 * f0;
+            f1 = s1 * f1_pair + c1 * f1;
+        }
+    }
+
+    // 3) Inverse FWHT-64 (= H64) -> 原モデルの非回転座標系へ戻す
+#pragma unroll
+    for (int s = 1; s < 32; s <<= 1) {
+        const float o0 = __shfl_xor_sync(0xFFFFFFFFu, f0, s);
+        const float o1 = __shfl_xor_sync(0xFFFFFFFFu, f1, s);
+        f0 = (lane & s) ? (o0 - f0) : (f0 + o0);
+        f1 = (lane & s) ? (o1 - f1) : (f1 + o1);
+    }
+    const float y0 = (f0 + f1) * kTieqSvq8InvSqrt64;
+    const float y1 = (f0 - f1) * kTieqSvq8InvSqrt64;
+
+    if (dst_f32 != nullptr) {
+        dst_f32[base + lane]      = y0;
+        dst_f32[base + lane + 32] = y1;
+    }
+    if constexpr (kEmitH2) {
+        if (dst_h2 != nullptr) {
+            const float y0_b = __shfl_xor_sync(0xFFFFFFFFu, y0, 1);
+            const float y1_b = __shfl_xor_sync(0xFFFFFFFFu, y1, 1);
+            if ((lane & 1) == 0) {
+                const size_t h2_base = static_cast<size_t>(g_warp) * 32u + static_cast<size_t>(lane >> 1);
+                dst_h2[h2_base]       = __floats2half2_rn(y0, y0_b);
+                dst_h2[h2_base + 16u] = __floats2half2_rn(y1, y1_b);
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Full TIEQ-Q (Q_L * blockdiag(H_512)) 入力変換カーネル:
+//   1) kernel_sd_ql_int8_gemv: y_ql = Q_L^T @ x (INT8 Q_L^T + FP16 行スケール, 25 MiB/層 = 0.09 ms)
+//   2) kernel_sd_fwht512_to_h2: 512 要素ブロック単位の高速アダマール変換 (Block-0 スパイク 22.6x 抑制)
+// ============================================================================
+__global__ void kernel_sd_ql_int8_gemv(
+    const float*    __restrict__ d_x_f32,      // [M, H]
+    const int8_t*   __restrict__ d_qt_i8,      // [H, H] row-major (row r = eigenvector r of Q_L)
+    const uint16_t* __restrict__ d_sc_f16,     // [H] FP16 per-row scale
+    float*          __restrict__ d_y_ql_f32,   // [M, H]
+    int M, int H) {
+
+    const int wid  = threadIdx.x >> 5; // 0..3 (4 warps/CTA)
+    const int lane = threadIdx.x & 31;
+    const int r    = blockIdx.x * 4 + wid;
+    const int m    = blockIdx.y;
+    if (r >= H || m >= M) return;
+
+    const float*  x_row = d_x_f32 + static_cast<size_t>(m) * static_cast<size_t>(H);
+    const int8_t* q_row = d_qt_i8 + static_cast<size_t>(r) * static_cast<size_t>(H);
+
+    float acc = 0.0f;
+    for (int k = lane * 16; k < H; k += 512) {
+        const uint4 qv = *reinterpret_cast<const uint4*>(q_row + k);
+        const float4 x0 = *reinterpret_cast<const float4*>(x_row + k + 0);
+        const float4 x1 = *reinterpret_cast<const float4*>(x_row + k + 4);
+        const float4 x2 = *reinterpret_cast<const float4*>(x_row + k + 8);
+        const float4 x3 = *reinterpret_cast<const float4*>(x_row + k + 12);
+
+        const int8_t* qb = reinterpret_cast<const int8_t*>(&qv);
+        acc = fmaf(static_cast<float>(qb[0]),  x0.x, acc);
+        acc = fmaf(static_cast<float>(qb[1]),  x0.y, acc);
+        acc = fmaf(static_cast<float>(qb[2]),  x0.z, acc);
+        acc = fmaf(static_cast<float>(qb[3]),  x0.w, acc);
+        acc = fmaf(static_cast<float>(qb[4]),  x1.x, acc);
+        acc = fmaf(static_cast<float>(qb[5]),  x1.y, acc);
+        acc = fmaf(static_cast<float>(qb[6]),  x1.z, acc);
+        acc = fmaf(static_cast<float>(qb[7]),  x1.w, acc);
+        acc = fmaf(static_cast<float>(qb[8]),  x2.x, acc);
+        acc = fmaf(static_cast<float>(qb[9]),  x2.y, acc);
+        acc = fmaf(static_cast<float>(qb[10]), x2.z, acc);
+        acc = fmaf(static_cast<float>(qb[11]), x2.w, acc);
+        acc = fmaf(static_cast<float>(qb[12]), x3.x, acc);
+        acc = fmaf(static_cast<float>(qb[13]), x3.y, acc);
+        acc = fmaf(static_cast<float>(qb[14]), x3.z, acc);
+        acc = fmaf(static_cast<float>(qb[15]), x3.w, acc);
+    }
+    for (int off = 16; off > 0; off >>= 1) {
+        acc += __shfl_down_sync(0xFFFFFFFFu, acc, off);
+    }
+    if (lane == 0) {
+        const float sc = __half2float(__ushort_as_half(d_sc_f16[r]));
+        d_y_ql_f32[static_cast<size_t>(m) * static_cast<size_t>(H) + r] = acc * sc;
+    }
+}
+
+__global__ void kernel_sd_fwht512_to_h2(
+    const float* __restrict__ src_f32, // [M, H]
+    __half2*     __restrict__ dst_h2,  // [M, H/2]
+    int M, int H) {
+
+    const int blk = blockIdx.x;  // 0..(H/512 - 1)
+    const int m   = blockIdx.y;
+    const int t   = threadIdx.x; // 0..511
+    if (m >= M) return;
+
+    __shared__ float s[512];
+    const size_t row_off = static_cast<size_t>(m) * static_cast<size_t>(H) + static_cast<size_t>(blk) * 512u;
+    s[t] = src_f32[row_off + t];
+    __syncthreads();
+
+#pragma unroll
+    for (int stride = 1; stride < 512; stride <<= 1) {
+        const float a = s[t];
+        const float b = s[t ^ stride];
+        __syncthreads();
+        s[t] = (t & stride) ? (b - a) : (a + b);
+        __syncthreads();
+    }
+    if ((t & 1) == 0) {
+        constexpr float kInvSqrt512 = 0.04419417382415922f;
+        const size_t h2_idx = static_cast<size_t>(m) * static_cast<size_t>(H >> 1) +
+                              static_cast<size_t>(blk) * 256u + static_cast<size_t>(t >> 1);
+        dst_h2[h2_idx] = __floats2half2_rn(s[t] * kInvSqrt512, s[t + 1] * kInvSqrt512);
+    }
+}
+
+// ============================================================================
+// Rank-64 Gate/Up Eigen-Residual Bypass: z = U_64^T @ x  ([M, H] -> [M, 64])
+//   16 CTAs x 4 warps = 64 warps -> 1 warp per top-64 eigenvector r (2.5 us/layer)
+// ============================================================================
+__global__ void kernel_sd_eb64_proj_z(
+    const float*    __restrict__ d_x_f32,  // [M, H]
+    const uint16_t* __restrict__ d_u_f16,  // [64, H] row-major (row r = eigenvector r)
+    float*          __restrict__ d_z_out,  // [M, 64]
+    int M, int H) {
+
+    const int wid  = threadIdx.x >> 5; // 0..3
+    const int lane = threadIdx.x & 31;
+    const int r    = blockIdx.x * 4 + wid;
+    const int m    = blockIdx.y;
+    if (r >= kTieqEb64Rank || m >= M) return;
+
+    const float*    x_row = d_x_f32 + static_cast<size_t>(m) * static_cast<size_t>(H);
+    const uint16_t* u_row = d_u_f16 + static_cast<size_t>(r) * static_cast<size_t>(H);
+
+    float acc = 0.0f;
+    for (int k = lane * 8; k < H; k += 256) {
+        const uint4 uv = *reinterpret_cast<const uint4*>(u_row + k);
+        const float4 x0 = *reinterpret_cast<const float4*>(x_row + k);
+        const float4 x1 = *reinterpret_cast<const float4*>(x_row + k + 4);
+        const __half2* uh = reinterpret_cast<const __half2*>(&uv);
+        const float2 f0 = __half22float2(uh[0]);
+        const float2 f1 = __half22float2(uh[1]);
+        const float2 f2 = __half22float2(uh[2]);
+        const float2 f3 = __half22float2(uh[3]);
+        acc = fmaf(f0.x, x0.x, acc);
+        acc = fmaf(f0.y, x0.y, acc);
+        acc = fmaf(f1.x, x0.z, acc);
+        acc = fmaf(f1.y, x0.w, acc);
+        acc = fmaf(f2.x, x1.x, acc);
+        acc = fmaf(f2.y, x1.y, acc);
+        acc = fmaf(f3.x, x1.z, acc);
+        acc = fmaf(f3.y, x1.w, acc);
+    }
+    for (int off = 16; off > 0; off >>= 1) {
+        acc += __shfl_down_sync(0xFFFFFFFFu, acc, off);
+    }
+    if (lane == 0) {
+        d_z_out[static_cast<size_t>(m) * kTieqEb64Rank + r] = acc;
+    }
+}
+
+// ============================================================================
+// Original TIEQ v1 (Q_L * blockdiag(H_64) + exact DP {4b LM, 2b E8, 1b Sign})
+// Constant tables + perturbation-free FWHT-64 helper
+// ============================================================================
+__constant__ float c_tieq_v1_lm16[16];
+__constant__ float c_tieq_v1_u8_scale[256];
+
+__global__ void kernel_sd_fwht64_noperturb_h2(
+    const float* __restrict__ src,
+    __half2*     __restrict__ dst_h2,
+    int n_rows, int n_cols) {
+
+    const int n_blks_per_row = n_cols >> 6;
+    const int g_warp = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
+    if (g_warp >= n_rows * n_blks_per_row) return;
+    const int lane = threadIdx.x & 31;
+    const size_t base = static_cast<size_t>(g_warp) * 64u;
+
+    float v0 = src[base + lane];
+    float v1 = src[base + lane + 32];
+#pragma unroll
+    for (int s = 1; s < 32; s <<= 1) {
+        const float o0 = __shfl_xor_sync(0xFFFFFFFFu, v0, s);
+        const float o1 = __shfl_xor_sync(0xFFFFFFFFu, v1, s);
+        v0 = (lane & s) ? (o0 - v0) : (v0 + o0);
+        v1 = (lane & s) ? (o1 - v1) : (v1 + o1);
+    }
+    const float y0 = (v0 + v1) * kTieqSvq8InvSqrt64;
+    const float y1 = (v0 - v1) * kTieqSvq8InvSqrt64;
+    const float y0_b = __shfl_xor_sync(0xFFFFFFFFu, y0, 1);
+    const float y1_b = __shfl_xor_sync(0xFFFFFFFFu, y1, 1);
+    if ((lane & 1) == 0) {
+        const size_t hbase = static_cast<size_t>(g_warp) * 32u + (lane >> 1);
+        dst_h2[hbase]      = __floats2half2_rn(y0, y0_b);
+        dst_h2[hbase + 16] = __floats2half2_rn(y1, y1_b);
+    }
+}
+
 template <bool kEmitH2>
 __global__ void kernel_sd_fwht64(
     const float* __restrict__ src,
@@ -441,9 +693,11 @@ __global__ void kernel_sd_svq8_expert_fused(
 
     const GpuFusedExpertJob job = jobs[ji];
     const uint8_t* exp_base = pool_base + static_cast<size_t>(job.slot) * slot_bytes;
-    const int units_per_cta = (n_ff + ctas_per_exp - 1) / ctas_per_exp;
+    const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
+                       ? c_tieq_perturb.sub_ff : n_ff;
+    const int units_per_cta = (eff_n_ff + ctas_per_exp - 1) / ctas_per_exp;
     const int u_begin = c_id * units_per_cta;
-    const int u_end   = min(n_ff, u_begin + units_per_cta);
+    const int u_end   = min(eff_n_ff, u_begin + units_per_cta);
     if (u_begin >= u_end) return;
 
     __shared__ uint64_t s_cb_lo[256], s_cb_hi[256];
@@ -739,6 +993,7 @@ __global__ void kernel_sd_svq8_expert_fused(
 }
 
 
+
 // ============================================================================
 // 3B. Blackwell sm_121a TIEQ-v3 (1.531 bpw, L=10, k=2, r=3) 融合エキスパートカーネル
 //    - 1 ニューロン = 2944 B (= 184 uint4, V2 より 32% 省帯域、スピル 0 B)
@@ -775,9 +1030,11 @@ __global__ void kernel_sd_tieqv3_expert_fused(
 
     const GpuFusedExpertJob job = jobs[ji];
     const uint8_t* exp_base = pool_base + static_cast<size_t>(job.slot) * slot_bytes;
-    const int units_per_cta = (n_ff + ctas_per_exp - 1) / ctas_per_exp;
+    const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
+                       ? c_tieq_perturb.sub_ff : n_ff;
+    const int units_per_cta = (eff_n_ff + ctas_per_exp - 1) / ctas_per_exp;
     const int u_begin = c_id * units_per_cta;
-    const int u_end   = min(n_ff, u_begin + units_per_cta);
+    const int u_end   = min(eff_n_ff, u_begin + units_per_cta);
     if (u_begin >= u_end) return;
 
     // 2.0 KiB Sign-Folded L=10 LUT を共有メモリへロード（全ニューロンで共有）
@@ -1023,6 +1280,7 @@ __global__ void kernel_sd_tieqv3_expert_fused(
     }
 }
 
+
 // ============================================================================
 // ============================================================================
 // 3B2. 2 段残差 TIEQ-v3 (1.531 + 1.531 = 3.062 bpw, W_Cos ~0.989) 融合 SwiGLU カーネル
@@ -1262,6 +1520,7 @@ __global__ void kernel_sd_tieqv3_2stage_expert_fused(
     }
 }
 
+
 template <int kM, bool kUseAtomic, bool kHfma2Down>
 __global__ void kernel_sd_tieqv3_2stage_paired_fused(
     const uint8_t* __restrict__ pool_base,
@@ -1490,6 +1749,7 @@ __global__ void kernel_sd_tieqv3_2stage_paired_fused(
     }
 }
 
+
 template <int kM>
 void launch_tieqv3_2stage_bucket(
     const uint8_t* base_pool, const uint8_t* delta_pool,
@@ -1658,9 +1918,11 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_txdr_tieq1_expert_fused(
                        : (prefix_mode == 2) ? (n_hi + n_mid)
                        : n_ff;
 
-    const int units_per_cta = (n_ff + ctas_per_exp - 1) / ctas_per_exp;
+    const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
+                       ? c_tieq_perturb.sub_ff : n_ff;
+    const int units_per_cta = (eff_n_ff + ctas_per_exp - 1) / ctas_per_exp;
     const int u_begin = c_id * units_per_cta;
-    const int u_end   = min(n_ff, u_begin + units_per_cta);
+    const int u_end   = min(eff_n_ff, u_begin + units_per_cta);
     if (u_begin >= u_end) return;
 
     extern __shared__ float s_dyn[];
@@ -2301,6 +2563,41 @@ __device__ __forceinline__ uint32_t tieq1x3_tier0_extract_24bits(
 
 // TieqPerturbCfg moved above kernel_sd_fwht64 for PM-1 phase modulation.
 
+// Warp-0 Rank-64 INT4 Eigen-Residual Bypass accumulation into s_wg/s_wu[sb][st_i][c][0].
+// Called ONLY by wid == 0 right before the existing __syncthreads() (zero extra barriers!).
+template <int kM>
+__device__ __forceinline__ void eb64_warp0_add(
+    const uint8_t* __restrict__ eb_exp_base,
+    int u_idx,
+    const float s_eb_z[kM][kTieqEb64Rank],
+    int lane, int sb, int st_i,
+    float s_wg[2][2][kM][16],
+    float s_wu[2][2][kM][16]) {
+    const uint8_t* eb_row = eb_exp_base + static_cast<size_t>(u_idx) * static_cast<size_t>(kTieqEb64NeuronBytes);
+    const uint8_t bg_b = __ldg(eb_row + lane);
+    const uint8_t bu_b = __ldg(eb_row + 32 + lane);
+    const uint16_t* sc16 = reinterpret_cast<const uint16_t*>(eb_row + 64);
+    const int half_blk = lane >> 4; // 0 for r=0..31, 1 for r=32..63
+    const float sc_g = __half2float(__ushort_as_half(__ldg(sc16 + half_blk)));
+    const float sc_u = __half2float(__ushort_as_half(__ldg(sc16 + 2 + half_blk)));
+    const float g_lo = static_cast<float>(static_cast<int>(bg_b & 0x0Fu) - 8) * sc_g;
+    const float g_hi = static_cast<float>(static_cast<int>(bg_b >> 4)    - 8) * sc_g;
+    const float u_lo = static_cast<float>(static_cast<int>(bu_b & 0x0Fu) - 8) * sc_u;
+    const float u_hi = static_cast<float>(static_cast<int>(bu_b >> 4)    - 8) * sc_u;
+    const int r0 = lane * 2;
+#pragma unroll
+    for (int c = 0; c < kM; ++c) {
+        const float z0 = s_eb_z[c][r0];
+        const float z1 = s_eb_z[c][r0 + 1];
+        const float eg = warp_sum(fmaf(g_lo, z0, g_hi * z1));
+        const float eu = warp_sum(fmaf(u_lo, z0, u_hi * z1));
+        if (lane == 0) {
+            s_wg[sb][st_i][c][0] += eg;
+            s_wu[sb][st_i][c][0] += eu;
+        }
+    }
+}
+
 template <int kM, bool kUseAtomic, bool kHfma2Down>
 __global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_expert_fused(
     const uint8_t* __restrict__ pool_base,
@@ -2314,7 +2611,10 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_expert_fused(
     int ctas_per_exp,
     const __half2* __restrict__ d_x_rot_h2,
     float* __restrict__ d_out_rot,
-    const uint8_t* __restrict__ d_slot_m) {
+    const uint8_t* __restrict__ d_slot_m,
+    const uint8_t* __restrict__ d_eb64_pool = nullptr,
+    const int32_t* __restrict__ d_slot_exp_id = nullptr,
+    const float* __restrict__ d_eb64_z = nullptr) {
 
     const int n_jobs = (n_jobs_dev_ptr != nullptr) ? (*n_jobs_dev_ptr) : n_jobs_imm;
     const int ji = blockIdx.x;
@@ -2339,6 +2639,14 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_expert_fused(
     const uint8_t* base_mid = base_hi  + static_cast<size_t>(n_hi)  * static_cast<size_t>(kTieq1x3Tier2Bytes);
     const uint8_t* base_lo  = base_mid + static_cast<size_t>(n_mid) * static_cast<size_t>(kTieq1x3Tier1Bytes);
 
+    const uint8_t* eb_exp_base = nullptr;
+    if (d_eb64_pool != nullptr && d_slot_exp_id != nullptr && d_eb64_z != nullptr) {
+        const int32_t flat_exp = d_slot_exp_id[job.slot];
+        if (flat_exp >= 0) {
+            eb_exp_base = d_eb64_pool + static_cast<size_t>(flat_exp) * static_cast<size_t>(kTieqEb64ExpBytes);
+        }
+    }
+
     // 縮退行列プローブ (sub_ff > 0): 重要度順に並んだ先頭 eff_n_ff ニューロンのみを読み込み・演算し、
     // エラー検出のメモリ帯域と計算量を eff_n_ff / n_ff 倍へ削減する (追加 RAM 0 GiB, 0 B スピル)。
     const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
@@ -2349,6 +2657,14 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_expert_fused(
     if (u_begin >= u_end) return;
 
     __shared__ uint32_t s_v3_lut[512];
+    __shared__ float    s_eb_z[kM][kTieqEb64Rank];
+    if (eb_exp_base != nullptr) {
+        for (int idx = t; idx < kM * kTieqEb64Rank; idx += blockDim.x) {
+            const int c = idx >> 6;
+            const int r = idx & 63;
+            s_eb_z[c][r] = d_eb64_z[static_cast<size_t>(job.tok_idx[c]) * kTieqEb64Rank + r];
+        }
+    }
     if (t < 256) {
         uint32_t u0 = kDevTieqV3LutL10[t];
         uint32_t u1 = kDevTieqV3LutL10[t + 256];
@@ -2496,6 +2812,9 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_expert_fused(
                 const float wu = warp_sum(ubf.x + ubf.y) * du_sb + warp_sum(udf.x + udf.y) * du_sd;
                 if (lane == 0) { s_wg[sb][0][c][wid] = wg; s_wu[sb][0][c][wid] = wu; }
             }
+            if (eb_exp_base != nullptr && wid == 0) {
+                eb64_warp0_add<kM>(eb_exp_base, u, s_eb_z, lane, sb, 0, s_wg, s_wu);
+            }
             __syncthreads();
 
             if (t < kM) {
@@ -2638,6 +2957,10 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_expert_fused(
                     const float wu1 = warp_sum(u1f.x + u1f.y) * du_s1;
                     if (lane == 0) { s_wg[sb][1][c][wid] = wg1; s_wu[sb][1][c][wid] = wu1; }
                 }
+            }
+            if (eb_exp_base != nullptr && wid == 0) {
+                eb64_warp0_add<kM>(eb_exp_base, u, s_eb_z, lane, sb, 0, s_wg, s_wu);
+                if (n_tile == 2) eb64_warp0_add<kM>(eb_exp_base, u + 1, s_eb_z, lane, sb, 1, s_wg, s_wu);
             }
             __syncthreads();
 
@@ -2796,6 +3119,10 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_expert_fused(
                     if (lane == 0) { s_wg[sb][1][c][wid] = wg1; s_wu[sb][1][c][wid] = wu1; }
                 }
             }
+            if (eb_exp_base != nullptr && wid == 0) {
+                eb64_warp0_add<kM>(eb_exp_base, u, s_eb_z, lane, sb, 0, s_wg, s_wu);
+                if (n_tile == 2) eb64_warp0_add<kM>(eb_exp_base, u + 1, s_eb_z, lane, sb, 1, s_wg, s_wu);
+            }
             __syncthreads();
 
             if (t < n_tile * kM) {
@@ -2880,6 +3207,691 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_expert_fused(
 
 
 // ============================================================================
+// 3B4-Q. Full TIEQ-Q (Q_L * blockdiag(H_512) + 10-Block Eigen-Tier + 3-Tier DP)
+//        Exact 6,782,976 B/expert (0 B extra weight RAM), warp-uniform block stages:
+//          - Tier 2 (5,888 B): gate/up = (3,3,3,3,2,2,1,1,1,1), down = 2-stage
+//          - Tier 1 (2,944 B): gate/up = (2,1,1,1,1,1,1,0,0,0), down = 1-stage
+//          - Tier 0 (1,984 B): gate/up/down = 1-bit L=10 Trellis
+// ============================================================================
+template <int kM, bool kUseAtomic, bool kHfma2Down>
+__global__ void __launch_bounds__(320, 1) kernel_sd_tieq1x3_ql_expert_fused(
+    const uint8_t* __restrict__ pool_base,
+    size_t slot_bytes,
+    int n_ff,
+    int n_embd,
+    float clamp_limit,
+    const GpuFusedExpertJob* __restrict__ jobs,
+    const int32_t* __restrict__ n_jobs_dev_ptr,
+    int n_jobs_imm,
+    int ctas_per_exp,
+    const __half2* __restrict__ d_x_rot_h2,
+    float* __restrict__ d_out_rot,
+    const uint8_t* __restrict__ d_slot_m) {
+
+    const int n_jobs = (n_jobs_dev_ptr != nullptr) ? (*n_jobs_dev_ptr) : n_jobs_imm;
+    const int ji = blockIdx.x;
+    const int c_id = blockIdx.y;
+    if (ji >= n_jobs) return;
+
+    const int t = threadIdx.x;
+    const int n_thr = n_embd >> 4; // 320 threads = 10 warps
+    if (t >= n_thr) return;
+
+    const int lane    = t & 31;
+    const int wid     = t >> 5;     // 0..9 = eigen-block index
+    const int n_warps = n_thr >> 5; // 10
+
+    const GpuFusedExpertJob job = jobs[ji];
+    const uint8_t* exp_base = pool_base + static_cast<size_t>(job.slot) * slot_bytes;
+    const int m_e   = static_cast<int>(d_slot_m[job.slot]);
+    const int n_hi  = 15 * m_e;
+    const int n_mid = n_ff - 61 * m_e;
+
+    const uint8_t* base_hi  = exp_base;
+    const uint8_t* base_mid = base_hi  + static_cast<size_t>(n_hi)  * static_cast<size_t>(kTieq1x3Tier2Bytes);
+    const uint8_t* base_lo  = base_mid + static_cast<size_t>(n_mid) * static_cast<size_t>(kTieq1x3Tier1Bytes);
+
+    const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
+                       ? c_tieq_perturb.sub_ff : n_ff;
+    const int units_per_cta = (eff_n_ff + ctas_per_exp - 1) / ctas_per_exp;
+    const int u_begin = c_id * units_per_cta;
+    const int u_end   = min(eff_n_ff, u_begin + units_per_cta);
+    if (u_begin >= u_end) return;
+
+    __shared__ uint32_t s_v3_lut[512];
+    if (t < 256) {
+        s_v3_lut[t]       = kDevTieqV3LutL10[t];
+        s_v3_lut[t + 256] = kDevTieqV3LutL10[t + 256];
+    }
+    __syncthreads();
+
+    uint4 xh_reg[kM][2];
+#pragma unroll
+    for (int c = 0; c < kM; ++c) {
+        const uint4* xp = reinterpret_cast<const uint4*>(
+            d_x_rot_h2 + static_cast<size_t>(job.tok_idx[c]) * static_cast<size_t>(n_embd >> 1) + t * 8);
+        xh_reg[c][0] = __ldg(&xp[0]);
+        xh_reg[c][1] = __ldg(&xp[1]);
+    }
+
+    float   acc_f32[kHfma2Down ? 1 : kM][kHfma2Down ? 1 : 16];
+    __half2 acc_h2[kHfma2Down ? kM : 1][kHfma2Down ? 8 : 1];
+    if constexpr (kHfma2Down) {
+#pragma unroll
+        for (int c = 0; c < kM; ++c)
+#pragma unroll
+            for (int i = 0; i < 8; ++i) acc_h2[c][i] = __float2half2_rn(0.0f);
+    } else {
+#pragma unroll
+        for (int c = 0; c < kM; ++c)
+#pragma unroll
+            for (int i = 0; i < 16; ++i) acc_f32[c][i] = 0.0f;
+    }
+
+    __shared__ __align__(16) uint4 s_rec[2][kTieqV3ActiveUint4 + 2];
+    __shared__ float s_wg[2][2][kM][16];
+    __shared__ float s_wu[2][2][kM][16];
+    __shared__ float s_act[2][2][kM];
+
+    bool flushed_once = false;
+    int h2_iters = 0;
+    auto flush_h2 = [&]() {
+        if constexpr (kHfma2Down) {
+#pragma unroll
+            for (int c = 0; c < kM; ++c) {
+                float* ob = d_out_rot + static_cast<size_t>(job.pair_idx[c]) * static_cast<size_t>(n_embd) + t * 16;
+#pragma unroll
+                for (int i = 0; i < 8; ++i) {
+                    const float2 fv = __half22float2(acc_h2[c][i]);
+                    if constexpr (kUseAtomic) {
+                        atomicAdd(&ob[i * 2 + 0], fv.x);
+                        atomicAdd(&ob[i * 2 + 1], fv.y);
+                    } else {
+                        if (flushed_once) { ob[i * 2 + 0] += fv.x; ob[i * 2 + 1] += fv.y; }
+                        else { ob[i * 2 + 0] = fv.x; ob[i * 2 + 1] = fv.y; }
+                    }
+                    acc_h2[c][i] = __float2half2_rn(0.0f);
+                }
+            }
+            flushed_once = true;
+        }
+    };
+
+    const uint8_t* rec0 = reinterpret_cast<const uint8_t*>(s_rec[0]);
+    const uint8_t* rec1 = reinterpret_cast<const uint8_t*>(s_rec[1]);
+    const int blk_byte_off = wid * kTieqV3PayloadBytes;
+
+    // ------------------------------------------------------------------------
+    // Loop 1: Tier 2 (5,888 B/neuron)
+    //   gate/up: (3,3,3,3,2,2,1,1,1,1) -> Stage0 in rec0[wid], Stage1 in rec1[wid<6], Stage2 in rec1[6+wid<4]
+    //   down:    exact 2-stage
+    // ------------------------------------------------------------------------
+    const int u2_b = u_begin;
+    const int u2_e = min(u_end, n_hi);
+    if (u2_b < u2_e) {
+        uint4 pf0 = make_uint4(0, 0, 0, 0);
+        uint4 pf1 = make_uint4(0, 0, 0, 0);
+        if (t < kTieqV3ActiveUint4) {
+            const uint8_t* p0 = base_hi + static_cast<size_t>(u2_b) * static_cast<size_t>(kTieq1x3Tier2Bytes);
+            pf0 = ld_cs_u4(reinterpret_cast<const uint4*>(p0) + t);
+            pf1 = ld_cs_u4(reinterpret_cast<const uint4*>(p0 + kTieq1x3Tier1Bytes) + t);
+        }
+        for (int u = u2_b, ti = 0; u < u2_e; ++u, ++ti) {
+            const int sb = ti & 1;
+            if (ti > 0) __syncthreads();
+            if (t < kTieqV3ActiveUint4) {
+                s_rec[0][t] = pf0;
+                s_rec[1][t] = pf1;
+            }
+            __syncthreads();
+            if (u + 1 < u2_e && t < kTieqV3ActiveUint4) {
+                const uint8_t* np = base_hi + static_cast<size_t>(u + 1) * static_cast<size_t>(kTieq1x3Tier2Bytes);
+                pf0 = ld_cs_u4(reinterpret_cast<const uint4*>(np) + t);
+                pf1 = ld_cs_u4(reinterpret_cast<const uint4*>(np + kTieq1x3Tier1Bytes) + t);
+            }
+
+            const uint16_t* sc_b = reinterpret_cast<const uint16_t*>(rec0 + 2880);
+            const uint16_t* sc_d = reinterpret_cast<const uint16_t*>(rec1 + 2880);
+
+            // Stage 0 (all wid 0..9)
+            const float dg_s0 = __half2float(__ushort_as_half(sc_b[0 * 10 + wid]));
+            const float du_s0 = __half2float(__ushort_as_half(sc_b[1 * 10 + wid]));
+            const uint32_t g0_bits = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec0 + blk_byte_off), lane);
+            const uint32_t u0_bits = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec0 + 960 + blk_byte_off), lane);
+
+            __half2 dg2_0[kM], du2_0[kM];
+#pragma unroll
+            for (int c = 0; c < kM; ++c) { dg2_0[c] = __float2half2_rn(0.0f); du2_0[c] = __float2half2_rn(0.0f); }
+#pragma unroll
+            for (int p = 0; p < 8; ++p) {
+                const int sh = (7 - p) * 3;
+                const __half2 gw = tieqv3_decode_pair(s_v3_lut, (g0_bits >> sh) & 0x3FFu);
+                const __half2 uw = tieqv3_decode_pair(s_v3_lut, (u0_bits >> sh) & 0x3FFu);
+                const int sv = p >> 2, idx_in_sv = p & 3;
+#pragma unroll
+                for (int c = 0; c < kM; ++c) {
+                    const __half2 xh = reinterpret_cast<const __half2*>(&xh_reg[c][sv])[idx_in_sv];
+                    dg2_0[c] = __hfma2(gw, xh, dg2_0[c]);
+                    du2_0[c] = __hfma2(uw, xh, du2_0[c]);
+                }
+            }
+            float wg_acc[kM], wu_acc[kM];
+#pragma unroll
+            for (int c = 0; c < kM; ++c) {
+                const float2 gf = __half22float2(dg2_0[c]), uf = __half22float2(du2_0[c]);
+                wg_acc[c] = warp_sum(gf.x + gf.y) * dg_s0;
+                wu_acc[c] = warp_sum(uf.x + uf.y) * du_s0;
+            }
+
+            // Stage 1 (wid < 6)
+            if (wid < 6) {
+                const float dg_s1 = __half2float(__ushort_as_half(sc_d[0 * 10 + wid]));
+                const float du_s1 = __half2float(__ushort_as_half(sc_d[1 * 10 + wid]));
+                const uint32_t g1_bits = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec1 + blk_byte_off), lane);
+                const uint32_t u1_bits = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec1 + 960 + blk_byte_off), lane);
+                __half2 dg2_1[kM], du2_1[kM];
+#pragma unroll
+                for (int c = 0; c < kM; ++c) { dg2_1[c] = __float2half2_rn(0.0f); du2_1[c] = __float2half2_rn(0.0f); }
+#pragma unroll
+                for (int p = 0; p < 8; ++p) {
+                    const int sh = (7 - p) * 3;
+                    const __half2 gw = tieqv3_decode_pair(s_v3_lut, (g1_bits >> sh) & 0x3FFu);
+                    const __half2 uw = tieqv3_decode_pair(s_v3_lut, (u1_bits >> sh) & 0x3FFu);
+                    const int sv = p >> 2, idx_in_sv = p & 3;
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const __half2 xh = reinterpret_cast<const __half2*>(&xh_reg[c][sv])[idx_in_sv];
+                        dg2_1[c] = __hfma2(gw, xh, dg2_1[c]);
+                        du2_1[c] = __hfma2(uw, xh, du2_1[c]);
+                    }
+                }
+#pragma unroll
+                for (int c = 0; c < kM; ++c) {
+                    const float2 gf = __half22float2(dg2_1[c]), uf = __half22float2(du2_1[c]);
+                    wg_acc[c] += warp_sum(gf.x + gf.y) * dg_s1;
+                    wu_acc[c] += warp_sum(uf.x + uf.y) * du_s1;
+                }
+            }
+
+            // Stage 2 (wid < 4)
+            if (wid < 4) {
+                const int s2_slot = 6 + wid;
+                const int s2_off  = s2_slot * kTieqV3PayloadBytes;
+                const float dg_s2 = __half2float(__ushort_as_half(sc_d[0 * 10 + s2_slot]));
+                const float du_s2 = __half2float(__ushort_as_half(sc_d[1 * 10 + s2_slot]));
+                const uint32_t g2_bits = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec1 + s2_off), lane);
+                const uint32_t u2_bits = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec1 + 960 + s2_off), lane);
+                __half2 dg2_2[kM], du2_2[kM];
+#pragma unroll
+                for (int c = 0; c < kM; ++c) { dg2_2[c] = __float2half2_rn(0.0f); du2_2[c] = __float2half2_rn(0.0f); }
+#pragma unroll
+                for (int p = 0; p < 8; ++p) {
+                    const int sh = (7 - p) * 3;
+                    const __half2 gw = tieqv3_decode_pair(s_v3_lut, (g2_bits >> sh) & 0x3FFu);
+                    const __half2 uw = tieqv3_decode_pair(s_v3_lut, (u2_bits >> sh) & 0x3FFu);
+                    const int sv = p >> 2, idx_in_sv = p & 3;
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const __half2 xh = reinterpret_cast<const __half2*>(&xh_reg[c][sv])[idx_in_sv];
+                        dg2_2[c] = __hfma2(gw, xh, dg2_2[c]);
+                        du2_2[c] = __hfma2(uw, xh, du2_2[c]);
+                    }
+                }
+#pragma unroll
+                for (int c = 0; c < kM; ++c) {
+                    const float2 gf = __half22float2(dg2_2[c]), uf = __half22float2(du2_2[c]);
+                    wg_acc[c] += warp_sum(gf.x + gf.y) * dg_s2;
+                    wu_acc[c] += warp_sum(uf.x + uf.y) * du_s2;
+                }
+            }
+
+#pragma unroll
+            for (int c = 0; c < kM; ++c) {
+                if (lane == 0) { s_wg[sb][0][c][wid] = wg_acc[c]; s_wu[sb][0][c][wid] = wu_acc[c]; }
+            }
+            __syncthreads();
+
+            if (t < kM) {
+                float gt = 0.0f, ut = 0.0f;
+                for (int w = 0; w < n_warps; ++w) { gt += s_wg[sb][0][t][w]; ut += s_wu[sb][0][t][w]; }
+                const float gg = fminf(gt, clamp_limit);
+                const float uu = fmaxf(-clamp_limit, fminf(ut, clamp_limit));
+                s_act[sb][0][t] = (gg / (1.0f + __expf(-gg))) * uu;
+            }
+            __syncthreads();
+
+            // W_down: unchanged exact 2-stage FWHT-64
+            const float dd_sb = __half2float(__ushort_as_half(sc_b[2 * 10 + wid]));
+            const float dd_sd = __half2float(__ushort_as_half(sc_d[2 * 10 + wid]));
+            const uint32_t db_bits = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec0 + 1920 + blk_byte_off), lane);
+            const uint32_t dd_bits = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec1 + 1920 + blk_byte_off), lane);
+
+            bool nz = false;
+            float ab[kM], ad[kM];
+#pragma unroll
+            for (int c = 0; c < kM; ++c) {
+                const float a = s_act[sb][0][c];
+                if (a != 0.0f) nz = true;
+                ab[c] = a * dd_sb;
+                ad[c] = a * dd_sd;
+            }
+            if (nz) {
+#pragma unroll
+                for (int p = 0; p < 8; ++p) {
+                    const int sh = (7 - p) * 3;
+                    const __half2 dwb = tieqv3_decode_pair(s_v3_lut, (db_bits >> sh) & 0x3FFu);
+                    const __half2 dwd = tieqv3_decode_pair(s_v3_lut, (dd_bits >> sh) & 0x3FFu);
+                    if constexpr (kHfma2Down) {
+#pragma unroll
+                        for (int c = 0; c < kM; ++c) {
+                            acc_h2[c][p] = __hfma2(dwb, __float2half2_rn(ab[c]), acc_h2[c][p]);
+                            acc_h2[c][p] = __hfma2(dwd, __float2half2_rn(ad[c]), acc_h2[c][p]);
+                        }
+                    } else {
+                        const float2 fb = __half22float2(dwb), fd = __half22float2(dwd);
+#pragma unroll
+                        for (int c = 0; c < kM; ++c) {
+                            acc_f32[c][p * 2 + 0] = fmaf(fb.x, ab[c], fmaf(fd.x, ad[c], acc_f32[c][p * 2 + 0]));
+                            acc_f32[c][p * 2 + 1] = fmaf(fb.y, ab[c], fmaf(fd.y, ad[c], acc_f32[c][p * 2 + 1]));
+                        }
+                    }
+                }
+            }
+            if constexpr (kHfma2Down) {
+                if ((++h2_iters & 31) == 0) flush_h2();
+            }
+        }
+        __syncthreads();
+    }
+
+    // ------------------------------------------------------------------------
+    // Loop 2: Tier 1 (2,944 B/neuron, 2 neurons/tile)
+    //   gate/up: (2,1,1,1,1,1,1,0,0,0) = 192 + 6*96 + 3*64 = 960 B EXACT!
+    //     wid == 0:    2-stage at [0..191],   scales sc[proj*10+0] & sc[30+proj]
+    //     wid == 1..6: 1-stage at 192+(wid-1)*96, scale sc[proj*10+wid]
+    //     wid == 7..9: 1-bit   at 768+(wid-7)*64, scale sc[proj*10+wid]
+    //   down: exact 1-stage FWHT-64
+    // ------------------------------------------------------------------------
+    const int u1_b = max(u_begin, n_hi);
+    const int u1_e = min(u_end, n_hi + n_mid);
+    if (u1_b < u1_e) {
+        uint4 pf0 = make_uint4(0, 0, 0, 0);
+        uint4 pf1 = make_uint4(0, 0, 0, 0);
+        if (t < kTieqV3ActiveUint4) {
+            const int l0 = u1_b - n_hi;
+            pf0 = ld_cs_u4(reinterpret_cast<const uint4*>(base_mid + static_cast<size_t>(l0) * kTieq1x3Tier1Bytes) + t);
+            if (u1_b + 1 < u1_e) {
+                pf1 = ld_cs_u4(reinterpret_cast<const uint4*>(base_mid + static_cast<size_t>(l0 + 1) * kTieq1x3Tier1Bytes) + t);
+            }
+        }
+        for (int u = u1_b, ti = 0; u < u1_e; u += 2, ++ti) {
+            const int sb = ti & 1;
+            const int n_tile = (u + 1 < u1_e) ? 2 : 1;
+            if (ti > 0) __syncthreads();
+            if (t < kTieqV3ActiveUint4) {
+                s_rec[0][t] = pf0;
+                if (n_tile == 2) s_rec[1][t] = pf1;
+            }
+            __syncthreads();
+            if (u + 2 < u1_e && t < kTieqV3ActiveUint4) {
+                const int nl = (u + 2) - n_hi;
+                pf0 = ld_cs_u4(reinterpret_cast<const uint4*>(base_mid + static_cast<size_t>(nl) * kTieq1x3Tier1Bytes) + t);
+                if (u + 3 < u1_e) {
+                    pf1 = ld_cs_u4(reinterpret_cast<const uint4*>(base_mid + static_cast<size_t>(nl + 1) * kTieq1x3Tier1Bytes) + t);
+                }
+            }
+
+            const uint16_t* sc0 = reinterpret_cast<const uint16_t*>(rec0 + 2880);
+            const uint16_t* sc1 = reinterpret_cast<const uint16_t*>(rec1 + 2880);
+
+            auto eval_tier1_gu = [&](const uint8_t* rec, const uint16_t* sc, int st_i) {
+                if (wid == 0) {
+                    // 2-stage L=10 Trellis
+                    const float dg_s0 = __half2float(__ushort_as_half(sc[0]));
+                    const float du_s0 = __half2float(__ushort_as_half(sc[10]));
+                    const float dg_s1 = __half2float(__ushort_as_half(sc[30]));
+                    const float du_s1 = __half2float(__ushort_as_half(sc[31]));
+                    const uint32_t g0_b = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec + 0), lane);
+                    const uint32_t g1_b = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec + 96), lane);
+                    const uint32_t u0_b = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec + 960), lane);
+                    const uint32_t u1_b_bits = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec + 960 + 96), lane);
+                    __half2 dg0[kM], du0[kM], dg1[kM], du1[kM];
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        dg0[c] = __float2half2_rn(0.0f); du0[c] = __float2half2_rn(0.0f);
+                        dg1[c] = __float2half2_rn(0.0f); du1[c] = __float2half2_rn(0.0f);
+                    }
+#pragma unroll
+                    for (int p = 0; p < 8; ++p) {
+                        const int sh = (7 - p) * 3;
+                        const __half2 gw0 = tieqv3_decode_pair(s_v3_lut, (g0_b >> sh) & 0x3FFu);
+                        const __half2 gw1 = tieqv3_decode_pair(s_v3_lut, (g1_b >> sh) & 0x3FFu);
+                        const __half2 uw0 = tieqv3_decode_pair(s_v3_lut, (u0_b >> sh) & 0x3FFu);
+                        const __half2 uw1 = tieqv3_decode_pair(s_v3_lut, (u1_b_bits >> sh) & 0x3FFu);
+                        const int sv = p >> 2, idx_in_sv = p & 3;
+#pragma unroll
+                        for (int c = 0; c < kM; ++c) {
+                            const __half2 xh = reinterpret_cast<const __half2*>(&xh_reg[c][sv])[idx_in_sv];
+                            dg0[c] = __hfma2(gw0, xh, dg0[c]);
+                            dg1[c] = __hfma2(gw1, xh, dg1[c]);
+                            du0[c] = __hfma2(uw0, xh, du0[c]);
+                            du1[c] = __hfma2(uw1, xh, du1[c]);
+                        }
+                    }
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float2 g0f = __half22float2(dg0[c]), g1f = __half22float2(dg1[c]);
+                        const float2 u0f = __half22float2(du0[c]), u1f = __half22float2(du1[c]);
+                        const float wg = warp_sum(g0f.x + g0f.y) * dg_s0 + warp_sum(g1f.x + g1f.y) * dg_s1;
+                        const float wu = warp_sum(u0f.x + u0f.y) * du_s0 + warp_sum(u1f.x + u1f.y) * du_s1;
+                        if (lane == 0) { s_wg[sb][st_i][c][wid] = wg; s_wu[sb][st_i][c][wid] = wu; }
+                    }
+                } else if (wid <= 6) {
+                    // 1-stage L=10 Trellis
+                    const int off = 192 + (wid - 1) * 96;
+                    const float dg_s = __half2float(__ushort_as_half(sc[0 * 10 + wid]));
+                    const float du_s = __half2float(__ushort_as_half(sc[1 * 10 + wid]));
+                    const uint32_t g_b = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec + off), lane);
+                    const uint32_t u_b = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec + 960 + off), lane);
+                    __half2 dg[kM], du[kM];
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) { dg[c] = __float2half2_rn(0.0f); du[c] = __float2half2_rn(0.0f); }
+#pragma unroll
+                    for (int p = 0; p < 8; ++p) {
+                        const int sh = (7 - p) * 3;
+                        const __half2 gw = tieqv3_decode_pair(s_v3_lut, (g_b >> sh) & 0x3FFu);
+                        const __half2 uw = tieqv3_decode_pair(s_v3_lut, (u_b >> sh) & 0x3FFu);
+                        const int sv = p >> 2, idx_in_sv = p & 3;
+#pragma unroll
+                        for (int c = 0; c < kM; ++c) {
+                            const __half2 xh = reinterpret_cast<const __half2*>(&xh_reg[c][sv])[idx_in_sv];
+                            dg[c] = __hfma2(gw, xh, dg[c]);
+                            du[c] = __hfma2(uw, xh, du[c]);
+                        }
+                    }
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float2 gf = __half22float2(dg[c]), uf = __half22float2(du[c]);
+                        const float wg = warp_sum(gf.x + gf.y) * dg_s;
+                        const float wu = warp_sum(uf.x + uf.y) * du_s;
+                        if (lane == 0) { s_wg[sb][st_i][c][wid] = wg; s_wu[sb][st_i][c][wid] = wu; }
+                    }
+                } else {
+                    // 1-bit L=10 Trellis (wid = 7, 8, 9)
+                    const int off = 768 + (wid - 7) * 64;
+                    const float dg_s = __half2float(__ushort_as_half(sc[0 * 10 + wid]));
+                    const float du_s = __half2float(__ushort_as_half(sc[1 * 10 + wid]));
+                    const uint32_t g_b = tieq1x3_tier0_extract_24bits(rec + off, lane);
+                    const uint32_t u_b = tieq1x3_tier0_extract_24bits(rec + 960 + off, lane);
+                    __half2 dg[kM], du[kM];
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) { dg[c] = __float2half2_rn(0.0f); du[c] = __float2half2_rn(0.0f); }
+#pragma unroll
+                    for (int p = 0; p < 8; ++p) {
+                        const int sh = (7 - p) * 2;
+                        const __half2 gw = tieqv3_decode_pair(s_v3_lut, (g_b >> sh) & 0x3FFu);
+                        const __half2 uw = tieqv3_decode_pair(s_v3_lut, (u_b >> sh) & 0x3FFu);
+                        const int sv = p >> 2, idx_in_sv = p & 3;
+#pragma unroll
+                        for (int c = 0; c < kM; ++c) {
+                            const __half2 xh = reinterpret_cast<const __half2*>(&xh_reg[c][sv])[idx_in_sv];
+                            dg[c] = __hfma2(gw, xh, dg[c]);
+                            du[c] = __hfma2(uw, xh, du[c]);
+                        }
+                    }
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float2 gf = __half22float2(dg[c]), uf = __half22float2(du[c]);
+                        const float wg = warp_sum(gf.x + gf.y) * dg_s;
+                        const float wu = warp_sum(uf.x + uf.y) * du_s;
+                        if (lane == 0) { s_wg[sb][st_i][c][wid] = wg; s_wu[sb][st_i][c][wid] = wu; }
+                    }
+                }
+            };
+
+            eval_tier1_gu(rec0, sc0, 0);
+            if (n_tile == 2) eval_tier1_gu(rec1, sc1, 1);
+            __syncthreads();
+
+            if (t < n_tile * kM) {
+                const int st_i = t / kM, ci = t % kM;
+                float gt = 0.0f, ut = 0.0f;
+                for (int w = 0; w < n_warps; ++w) { gt += s_wg[sb][st_i][ci][w]; ut += s_wu[sb][st_i][ci][w]; }
+                const float gg = fminf(gt, clamp_limit);
+                const float uu = fmaxf(-clamp_limit, fminf(ut, clamp_limit));
+                s_act[sb][st_i][ci] = (gg / (1.0f + __expf(-gg))) * uu;
+            }
+            __syncthreads();
+
+            // W_down: unchanged exact 1-stage FWHT-64
+            const float dd_s0 = __half2float(__ushort_as_half(sc0[2 * 10 + wid]));
+            const uint32_t d_bits0 = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec0 + 1920 + blk_byte_off), lane);
+            float dd_s1 = 0.0f; uint32_t d_bits1 = 0u;
+            if (n_tile == 2) {
+                dd_s1 = __half2float(__ushort_as_half(sc1[2 * 10 + wid]));
+                d_bits1 = tieqv3_extract_lane_31bits(reinterpret_cast<const uint32_t*>(rec1 + 1920 + blk_byte_off), lane);
+            }
+
+            auto do_down1 = [&](uint32_t d_bits, float dd_s, int st_i) {
+                if constexpr (kHfma2Down) {
+                    __half2 ah2[kM];
+                    bool nz = false;
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float a = s_act[sb][st_i][c] * dd_s;
+                        if (a != 0.0f) nz = true;
+                        ah2[c] = __float2half2_rn(a);
+                    }
+                    if (!nz) return;
+#pragma unroll
+                    for (int p = 0; p < 8; ++p) {
+                        const __half2 dw = tieqv3_decode_pair(s_v3_lut, (d_bits >> ((7 - p) * 3)) & 0x3FFu);
+#pragma unroll
+                        for (int c = 0; c < kM; ++c) acc_h2[c][p] = __hfma2(dw, ah2[c], acc_h2[c][p]);
+                    }
+                } else {
+                    float asd[kM];
+                    bool nz = false;
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float a = s_act[sb][st_i][c] * dd_s;
+                        if (a != 0.0f) nz = true;
+                        asd[c] = a;
+                    }
+                    if (!nz) return;
+#pragma unroll
+                    for (int p = 0; p < 8; ++p) {
+                        const float2 fv = __half22float2(tieqv3_decode_pair(s_v3_lut, (d_bits >> ((7 - p) * 3)) & 0x3FFu));
+#pragma unroll
+                        for (int c = 0; c < kM; ++c) {
+                            acc_f32[c][p * 2 + 0] = fmaf(fv.x, asd[c], acc_f32[c][p * 2 + 0]);
+                            acc_f32[c][p * 2 + 1] = fmaf(fv.y, asd[c], acc_f32[c][p * 2 + 1]);
+                        }
+                    }
+                }
+            };
+            do_down1(d_bits0, dd_s0, 0);
+            if (n_tile == 2) do_down1(d_bits1, dd_s1, 1);
+            if constexpr (kHfma2Down) {
+                if ((++h2_iters & 31) == 0) flush_h2();
+            }
+        }
+        __syncthreads();
+    }
+
+    // ------------------------------------------------------------------------
+    // Loop 3: Tier 0 (1-bit L=10 Trellis, 1,984 B/neuron, unchanged!)
+    // ------------------------------------------------------------------------
+    const int u0_b = max(u_begin, n_hi + n_mid);
+    const int u0_e = u_end;
+    if (u0_b < u0_e && !(c_tieq_perturb.mode == 3 && c_tieq_perturb.strength <= -0.99f)) {
+        const int blk0_off = wid * 64;
+        uint4 pf0 = make_uint4(0, 0, 0, 0);
+        uint4 pf1 = make_uint4(0, 0, 0, 0);
+        if (t < kTieq1x3Tier0Uint4) {
+            const int l0 = u0_b - (n_hi + n_mid);
+            pf0 = ld_cs_u4(reinterpret_cast<const uint4*>(base_lo + static_cast<size_t>(l0) * kTieq1x3Tier0Bytes) + t);
+            if (u0_b + 1 < u0_e) {
+                pf1 = ld_cs_u4(reinterpret_cast<const uint4*>(base_lo + static_cast<size_t>(l0 + 1) * kTieq1x3Tier0Bytes) + t);
+            }
+        }
+        for (int u = u0_b, ti = 0; u < u0_e; u += 2, ++ti) {
+            const int sb = ti & 1;
+            const int n_tile = (u + 1 < u0_e) ? 2 : 1;
+            if (ti > 0) __syncthreads();
+            if (t < kTieq1x3Tier0Uint4) {
+                s_rec[0][t] = pf0;
+                if (n_tile == 2) s_rec[1][t] = pf1;
+            }
+            __syncthreads();
+            if (u + 2 < u0_e && t < kTieq1x3Tier0Uint4) {
+                const int nl = (u + 2) - (n_hi + n_mid);
+                pf0 = ld_cs_u4(reinterpret_cast<const uint4*>(base_lo + static_cast<size_t>(nl) * kTieq1x3Tier0Bytes) + t);
+                if (u + 3 < u0_e) {
+                    pf1 = ld_cs_u4(reinterpret_cast<const uint4*>(base_lo + static_cast<size_t>(nl + 1) * kTieq1x3Tier0Bytes) + t);
+                }
+            }
+
+            const uint16_t* sc0 = reinterpret_cast<const uint16_t*>(rec0 + 1920);
+            const float dg_s0 = __half2float(__ushort_as_half(sc0[0 * 10 + wid]));
+            const float du_s0 = __half2float(__ushort_as_half(sc0[1 * 10 + wid]));
+            const uint32_t g_bits0 = tieq1x3_tier0_extract_24bits(rec0 + blk0_off, lane);
+            const uint32_t u_bits0 = tieq1x3_tier0_extract_24bits(rec0 + 640 + blk0_off, lane);
+
+            float dg_s1 = 0.0f, du_s1 = 0.0f;
+            uint32_t g_bits1 = 0u, u_bits1 = 0u;
+            if (n_tile == 2) {
+                const uint16_t* sc1 = reinterpret_cast<const uint16_t*>(rec1 + 1920);
+                dg_s1 = __half2float(__ushort_as_half(sc1[0 * 10 + wid]));
+                du_s1 = __half2float(__ushort_as_half(sc1[1 * 10 + wid]));
+                g_bits1 = tieq1x3_tier0_extract_24bits(rec1 + blk0_off, lane);
+                u_bits1 = tieq1x3_tier0_extract_24bits(rec1 + 640 + blk0_off, lane);
+            }
+
+            __half2 dg2_0[kM], du2_0[kM], dg2_1[kM], du2_1[kM];
+#pragma unroll
+            for (int c = 0; c < kM; ++c) {
+                dg2_0[c] = __float2half2_rn(0.0f); du2_0[c] = __float2half2_rn(0.0f);
+                dg2_1[c] = __float2half2_rn(0.0f); du2_1[c] = __float2half2_rn(0.0f);
+            }
+#pragma unroll
+            for (int p = 0; p < 8; ++p) {
+                const int sh = (7 - p) * 2;
+                const __half2 gw0 = tieqv3_decode_pair(s_v3_lut, (g_bits0 >> sh) & 0x3FFu);
+                const __half2 uw0 = tieqv3_decode_pair(s_v3_lut, (u_bits0 >> sh) & 0x3FFu);
+                __half2 gw1 = __float2half2_rn(0.0f), uw1 = __float2half2_rn(0.0f);
+                if (n_tile == 2) {
+                    gw1 = tieqv3_decode_pair(s_v3_lut, (g_bits1 >> sh) & 0x3FFu);
+                    uw1 = tieqv3_decode_pair(s_v3_lut, (u_bits1 >> sh) & 0x3FFu);
+                }
+                const int sv = p >> 2, idx_in_sv = p & 3;
+#pragma unroll
+                for (int c = 0; c < kM; ++c) {
+                    const __half2 xh = reinterpret_cast<const __half2*>(&xh_reg[c][sv])[idx_in_sv];
+                    dg2_0[c] = __hfma2(gw0, xh, dg2_0[c]);
+                    du2_0[c] = __hfma2(uw0, xh, du2_0[c]);
+                    if (n_tile == 2) {
+                        dg2_1[c] = __hfma2(gw1, xh, dg2_1[c]);
+                        du2_1[c] = __hfma2(uw1, xh, du2_1[c]);
+                    }
+                }
+            }
+#pragma unroll
+            for (int c = 0; c < kM; ++c) {
+                const float2 g0f = __half22float2(dg2_0[c]), u0f = __half22float2(du2_0[c]);
+                const float wg0 = warp_sum(g0f.x + g0f.y) * dg_s0;
+                const float wu0 = warp_sum(u0f.x + u0f.y) * du_s0;
+                if (lane == 0) { s_wg[sb][0][c][wid] = wg0; s_wu[sb][0][c][wid] = wu0; }
+                if (n_tile == 2) {
+                    const float2 g1f = __half22float2(dg2_1[c]), u1f = __half22float2(du2_1[c]);
+                    const float wg1 = warp_sum(g1f.x + g1f.y) * dg_s1;
+                    const float wu1 = warp_sum(u1f.x + u1f.y) * du_s1;
+                    if (lane == 0) { s_wg[sb][1][c][wid] = wg1; s_wu[sb][1][c][wid] = wu1; }
+                }
+            }
+            __syncthreads();
+
+            if (t < n_tile * kM) {
+                const int st_i = t / kM, ci = t % kM;
+                float gt = 0.0f, ut = 0.0f;
+                for (int w = 0; w < n_warps; ++w) { gt += s_wg[sb][st_i][ci][w]; ut += s_wu[sb][st_i][ci][w]; }
+                const float gg = fminf(gt, clamp_limit);
+                const float uu = fmaxf(-clamp_limit, fminf(ut, clamp_limit));
+                s_act[sb][st_i][ci] = (gg / (1.0f + __expf(-gg))) * uu;
+            }
+            __syncthreads();
+
+            const float dd_s0 = __half2float(__ushort_as_half(sc0[2 * 10 + wid]));
+            const uint32_t d_bits0 = tieq1x3_tier0_extract_24bits(rec0 + 1280 + blk0_off, lane);
+            float dd_s1 = 0.0f; uint32_t d_bits1 = 0u;
+            if (n_tile == 2) {
+                const uint16_t* sc1 = reinterpret_cast<const uint16_t*>(rec1 + 1920);
+                dd_s1 = __half2float(__ushort_as_half(sc1[2 * 10 + wid]));
+                d_bits1 = tieq1x3_tier0_extract_24bits(rec1 + 1280 + blk0_off, lane);
+            }
+
+            auto do_down0 = [&](uint32_t d_bits, float dd_s, int st_i) {
+                if constexpr (kHfma2Down) {
+                    __half2 ah2[kM];
+                    bool nz = false;
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float a = s_act[sb][st_i][c] * dd_s;
+                        if (a != 0.0f) nz = true;
+                        ah2[c] = __float2half2_rn(a);
+                    }
+                    if (!nz) return;
+#pragma unroll
+                    for (int p = 0; p < 8; ++p) {
+                        const __half2 dw = tieqv3_decode_pair(s_v3_lut, (d_bits >> ((7 - p) * 2)) & 0x3FFu);
+#pragma unroll
+                        for (int c = 0; c < kM; ++c) acc_h2[c][p] = __hfma2(dw, ah2[c], acc_h2[c][p]);
+                    }
+                } else {
+                    float asd[kM];
+                    bool nz = false;
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float a = s_act[sb][st_i][c] * dd_s;
+                        if (a != 0.0f) nz = true;
+                        asd[c] = a;
+                    }
+                    if (!nz) return;
+#pragma unroll
+                    for (int p = 0; p < 8; ++p) {
+                        const float2 fv = __half22float2(tieqv3_decode_pair(s_v3_lut, (d_bits >> ((7 - p) * 2)) & 0x3FFu));
+#pragma unroll
+                        for (int c = 0; c < kM; ++c) {
+                            acc_f32[c][p * 2 + 0] = fmaf(fv.x, asd[c], acc_f32[c][p * 2 + 0]);
+                            acc_f32[c][p * 2 + 1] = fmaf(fv.y, asd[c], acc_f32[c][p * 2 + 1]);
+                        }
+                    }
+                }
+            };
+            do_down0(d_bits0, dd_s0, 0);
+            if (n_tile == 2) do_down0(d_bits1, dd_s1, 1);
+            if constexpr (kHfma2Down) {
+                if ((++h2_iters & 31) == 0) flush_h2();
+            }
+        }
+    }
+
+    if constexpr (kHfma2Down) {
+        flush_h2();
+    } else {
+#pragma unroll
+        for (int c = 0; c < kM; ++c) {
+            float* ob = d_out_rot + static_cast<size_t>(job.pair_idx[c]) * static_cast<size_t>(n_embd) + t * 16;
+#pragma unroll
+            for (int i = 0; i < 16; ++i) {
+                if constexpr (kUseAtomic) atomicAdd(&ob[i], acc_f32[c][i]);
+                else ob[i] = acc_f32[c][i];
+            }
+        }
+    }
+}
+
+// ============================================================================
 // 3B5. SynapseDirect-TIEQ-2S Single-File Interleaved (2-Stage L=10, 3.062 bpw)
 //      12.94 MiB/expert (5,888 B/neuron = Stage-1 2944B + Stage-2 2944B)
 //      Zero-branch Tier-2-only fused megakernel, full io_uring + HOTM streaming
@@ -2914,9 +3926,11 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq2s_expert_fused(
     const GpuFusedExpertJob job = jobs[ji];
     const uint8_t* exp_base = pool_base + static_cast<size_t>(job.slot) * slot_bytes;
 
-    const int units_per_cta = (n_ff + ctas_per_exp - 1) / ctas_per_exp;
+    const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
+                       ? c_tieq_perturb.sub_ff : n_ff;
+    const int units_per_cta = (eff_n_ff + ctas_per_exp - 1) / ctas_per_exp;
     const int u_begin = c_id * units_per_cta;
-    const int u_end   = min(n_ff, u_begin + units_per_cta);
+    const int u_end   = min(eff_n_ff, u_begin + units_per_cta);
     if (u_begin >= u_end) return;
 
     __shared__ uint32_t s_v3_lut[512];
@@ -3116,12 +4130,395 @@ __global__ void __launch_bounds__(320, 1) kernel_sd_tieq2s_expert_fused(
     }
 }
 
+
+// ============================================================================
+// 3B6. Original TIEQ v1 (Q_L * blockdiag(H_64) + exact DP {4b LM, 2b E8, 1b Sign})
+//      Zero-Trellis, Zero-Atomics, Zero-Sync-In-Loop GPU Kernels!
+// ============================================================================
+template <int kM>
+__global__ void __launch_bounds__(256, 2) kernel_sd_tieq_v1_gu_swiglu(
+    const uint8_t*  __restrict__ pool_base,
+    size_t slot_bytes,
+    int n_ff,
+    int n_embd,
+    float clamp_limit,
+    int gu_sched,
+    const uint32_t* __restrict__ d_e8_lut,
+    const GpuFusedExpertJob* __restrict__ jobs,
+    const int32_t*  __restrict__ n_jobs_dev_ptr,
+    int max_jobs,
+    int ctas_per_exp,
+    const __half2*  __restrict__ d_x_rot_h2,
+    float*          __restrict__ d_h_f32) {
+
+    const int active_jobs = (n_jobs_dev_ptr != nullptr) ? (*n_jobs_dev_ptr) : max_jobs;
+    const int ji = blockIdx.x;
+    if (ji >= active_jobs || ji >= max_jobs) return;
+
+    const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
+                       ? c_tieq_perturb.sub_ff : n_ff;
+    const int units_per_cta = (eff_n_ff + ctas_per_exp - 1) / ctas_per_exp;
+    const int u_begin = blockIdx.y * units_per_cta;
+    const int u_end   = min(eff_n_ff, u_begin + units_per_cta);
+    if (u_begin >= u_end) return;
+
+    const int t    = threadIdx.x;
+    const int wid  = t >> 5;   // 0..7
+    const int lane = t & 31;   // 0..31
+
+    const GpuFusedExpertJob job = jobs[ji];
+    const uint8_t* exp_base = pool_base + static_cast<size_t>(job.slot) * slot_bytes;
+    const uint8_t* g_pay_base = exp_base + sd_tieq_v1::kTieqV1GatePayOff;
+    const uint8_t* u_pay_base = exp_base + sd_tieq_v1::kTieqV1UpPayOff;
+    const uint8_t* g_sc_base  = exp_base + sd_tieq_v1::kTieqV1GateScOff;
+    const uint8_t* u_sc_base  = exp_base + sd_tieq_v1::kTieqV1UpScOff;
+
+    const int n4 = gu_sched & 0xFF;
+    const int n2 = (gu_sched >> 8) & 0xFF;
+    const int n1 = sd_tieq_v1::kTieqV1GuBlocks - n4 - n2;
+
+    // kM <= 2: preload x_tilde [kM, 2560] half2 into SMEM (10-20 KiB, zero L2/DRAM re-reads!)
+    __shared__ __half2 s_x[(kM <= 2) ? kM : 1][(kM <= 2) ? 2560 : 1];
+    const __half2* x_ptrs[kM];
+#pragma unroll
+    for (int c = 0; c < kM; ++c) {
+        x_ptrs[c] = d_x_rot_h2 + static_cast<size_t>(job.tok_idx[c]) * static_cast<size_t>(n_embd >> 1);
+        if constexpr (kM <= 2) {
+            for (int idx = t; idx < 2560; idx += 256) {
+                s_x[c][idx] = __ldg(x_ptrs[c] + idx);
+            }
+        }
+    }
+    if constexpr (kM <= 2) __syncthreads();
+
+    auto load_xh2 = [&](int c, int h2_idx) -> __half2 {
+        if constexpr (kM <= 2) return s_x[c][h2_idx];
+        else return __ldg(x_ptrs[c] + h2_idx);
+    };
+
+    const int off_2b = n4 * 32;
+    const int off_1b = off_2b + n2 * 16;
+    const int sub_b  = lane >> 3; // 0..3
+    const int sub_v  = lane & 7;  // 0..7
+
+    for (int u = u_begin + wid; u < u_end; u += 8) {
+        const uint8_t* gp  = g_pay_base + static_cast<size_t>(u) * sd_tieq_v1::kTieqV1GuRowBytes;
+        const uint8_t* up  = u_pay_base + static_cast<size_t>(u) * sd_tieq_v1::kTieqV1GuRowBytes;
+        const uint8_t* gsc = g_sc_base  + static_cast<size_t>(u) * sd_tieq_v1::kTieqV1GuBlocks;
+        const uint8_t* usc = u_sc_base  + static_cast<size_t>(u) * sd_tieq_v1::kTieqV1GuBlocks;
+
+        float dg[kM], du[kM];
+#pragma unroll
+        for (int c = 0; c < kM; ++c) { dg[c] = 0.0f; du[c] = 0.0f; }
+
+        // Tier 1: 4-bit Lloyd-Max (32 B/block, 1 byte per lane)
+        for (int b = 0; b < n4; ++b) {
+            const uint8_t gb = __ldg(gp + b * 32 + lane);
+            const uint8_t ub = __ldg(up + b * 32 + lane);
+            const float sg = c_tieq_v1_u8_scale[__ldg(gsc + b)];
+            const float su = c_tieq_v1_u8_scale[__ldg(usc + b)];
+            const float gw0 = c_tieq_v1_lm16[gb & 0x0Fu] * sg;
+            const float gw1 = c_tieq_v1_lm16[gb >> 4]    * sg;
+            const float uw0 = c_tieq_v1_lm16[ub & 0x0Fu] * su;
+            const float uw1 = c_tieq_v1_lm16[ub >> 4]    * su;
+            const int h2_idx = b * 32 + lane;
+#pragma unroll
+            for (int c = 0; c < kM; ++c) {
+                const float2 xf = __half22float2(load_xh2(c, h2_idx));
+                dg[c] = fmaf(gw0, xf.x, fmaf(gw1, xf.y, dg[c]));
+                du[c] = fmaf(uw0, xf.x, fmaf(uw1, xf.y, du[c]));
+            }
+        }
+
+        // Tier 2: 2-bit Conway-Sloane E_8 (16 B/block, 4 blocks per warp step!)
+        for (int b0 = 0; b0 < n2; b0 += 4) {
+            const int bi = b0 + sub_b;
+            if (bi < n2) {
+                const int blk = n4 + bi;
+                const uint16_t gi = __ldg(reinterpret_cast<const uint16_t*>(gp + off_2b + bi * 16) + sub_v);
+                const uint16_t ui = __ldg(reinterpret_cast<const uint16_t*>(up + off_2b + bi * 16) + sub_v);
+                const uint32_t gpk = __ldg(d_e8_lut + gi);
+                const uint32_t upk = __ldg(d_e8_lut + ui);
+                const float sg = c_tieq_v1_u8_scale[__ldg(gsc + blk)];
+                const float su = c_tieq_v1_u8_scale[__ldg(usc + blk)];
+                const int base_h2 = blk * 32 + sub_v * 4;
+                float ag[kM], au[kM];
+#pragma unroll
+                for (int c = 0; c < kM; ++c) { ag[c] = 0.0f; au[c] = 0.0f; }
+#pragma unroll
+                for (int p = 0; p < 4; ++p) {
+                    const float g0 = static_cast<float>(static_cast<int>((gpk >> (p * 8))     & 0x0Fu) - 8);
+                    const float g1 = static_cast<float>(static_cast<int>((gpk >> (p * 8 + 4)) & 0x0Fu) - 8);
+                    const float u0 = static_cast<float>(static_cast<int>((upk >> (p * 8))     & 0x0Fu) - 8);
+                    const float u1 = static_cast<float>(static_cast<int>((upk >> (p * 8 + 4)) & 0x0Fu) - 8);
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float2 xf = __half22float2(load_xh2(c, base_h2 + p));
+                        ag[c] = fmaf(g0, xf.x, fmaf(g1, xf.y, ag[c]));
+                        au[c] = fmaf(u0, xf.x, fmaf(u1, xf.y, au[c]));
+                    }
+                }
+#pragma unroll
+                for (int c = 0; c < kM; ++c) {
+                    dg[c] = fmaf(ag[c], sg, dg[c]);
+                    du[c] = fmaf(au[c], su, du[c]);
+                }
+            }
+        }
+
+        // Tier 3: 1-bit Sign-Preserving Floor (8 B/block, 4 blocks per warp step!)
+        for (int b0 = 0; b0 < n1; b0 += 4) {
+            const int bi = b0 + sub_b;
+            if (bi < n1) {
+                const int blk = n4 + n2 + bi;
+                const uint32_t gb = __ldg(gp + off_1b + bi * 8 + sub_v);
+                const uint32_t ub = __ldg(up + off_1b + bi * 8 + sub_v);
+                const float sg = c_tieq_v1_u8_scale[__ldg(gsc + blk)];
+                const float su = c_tieq_v1_u8_scale[__ldg(usc + blk)];
+                const int base_h2 = blk * 32 + sub_v * 4;
+                float ag[kM], au[kM];
+#pragma unroll
+                for (int c = 0; c < kM; ++c) { ag[c] = 0.0f; au[c] = 0.0f; }
+#pragma unroll
+                for (int p = 0; p < 4; ++p) {
+                    const float gs0 = (gb & (1u << (p * 2)))     ? 1.0f : -1.0f;
+                    const float gs1 = (gb & (1u << (p * 2 + 1))) ? 1.0f : -1.0f;
+                    const float us0 = (ub & (1u << (p * 2)))     ? 1.0f : -1.0f;
+                    const float us1 = (ub & (1u << (p * 2 + 1))) ? 1.0f : -1.0f;
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float2 xf = __half22float2(load_xh2(c, base_h2 + p));
+                        ag[c] = fmaf(gs0, xf.x, fmaf(gs1, xf.y, ag[c]));
+                        au[c] = fmaf(us0, xf.x, fmaf(us1, xf.y, au[c]));
+                    }
+                }
+#pragma unroll
+                for (int c = 0; c < kM; ++c) {
+                    dg[c] = fmaf(ag[c], sg, dg[c]);
+                    du[c] = fmaf(au[c], su, du[c]);
+                }
+            }
+        }
+
+#pragma unroll
+        for (int c = 0; c < kM; ++c) {
+            const float gt = warp_sum(dg[c]);
+            const float ut = warp_sum(du[c]);
+            if (lane == 0) {
+                const float gg = fminf(gt, clamp_limit);
+                const float uu = fmaxf(-clamp_limit, fminf(ut, clamp_limit));
+                d_h_f32[static_cast<size_t>(job.pair_idx[c]) * static_cast<size_t>(n_ff) + u] =
+                    (gg / (1.0f + __expf(-gg))) * uu;
+            }
+        }
+    }
+}
+
+template <int kM>
+__global__ void kernel_sd_tieq_v1_h64_for_jobs(
+    const GpuFusedExpertJob* __restrict__ jobs,
+    const int32_t* __restrict__ n_jobs_dev_ptr,
+    int max_jobs,
+    int n_ff,
+    const float* __restrict__ d_h_f32,
+    __half2*     __restrict__ d_h_rot_h2) {
+
+    const int active_jobs = (n_jobs_dev_ptr != nullptr) ? (*n_jobs_dev_ptr) : max_jobs;
+    const int ji  = blockIdx.x;
+    const int blk = blockIdx.y; // 0..35
+    if (ji >= active_jobs || ji >= max_jobs) return;
+
+    const int lane = threadIdx.x & 31;
+    const GpuFusedExpertJob job = jobs[ji];
+    const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
+                       ? c_tieq_perturb.sub_ff : n_ff;
+    const bool zero_blk = (blk * 64 >= eff_n_ff);
+
+#pragma unroll
+    for (int c = 0; c < kM; ++c) {
+        const size_t p = static_cast<size_t>(job.pair_idx[c]);
+        __half2* dst = d_h_rot_h2 + p * static_cast<size_t>(n_ff >> 1) + blk * 32;
+        if (zero_blk) {
+            dst[lane] = __float2half2_rn(0.0f);
+            continue;
+        }
+        const float* src = d_h_f32 + p * static_cast<size_t>(n_ff) + blk * 64;
+        float v0 = src[lane];
+        float v1 = src[lane + 32];
+#pragma unroll
+        for (int s = 1; s < 32; s <<= 1) {
+            const float o0 = __shfl_xor_sync(0xFFFFFFFFu, v0, s);
+            const float o1 = __shfl_xor_sync(0xFFFFFFFFu, v1, s);
+            v0 = (lane & s) ? (o0 - v0) : (v0 + o0);
+            v1 = (lane & s) ? (o1 - v1) : (v1 + o1);
+        }
+        const float y0   = (v0 + v1) * kTieqSvq8InvSqrt64;
+        const float y1   = (v0 - v1) * kTieqSvq8InvSqrt64;
+        const float y0_b = __shfl_xor_sync(0xFFFFFFFFu, y0, 1);
+        const float y1_b = __shfl_xor_sync(0xFFFFFFFFu, y1, 1);
+        if ((lane & 1) == 0) {
+            dst[lane >> 1]        = __floats2half2_rn(y0, y0_b);
+            dst[(lane >> 1) + 16] = __floats2half2_rn(y1, y1_b);
+        }
+    }
+}
+
+template <int kM>
+__global__ void __launch_bounds__(256, 2) kernel_sd_tieq_v1_down(
+    const uint8_t*  __restrict__ pool_base,
+    size_t slot_bytes,
+    int n_ff,
+    int n_embd,
+    const uint32_t* __restrict__ d_e8_lut,
+    const int32_t*  __restrict__ d_slot_exp_id,
+    const uint16_t* __restrict__ d_dn_sched,
+    const GpuFusedExpertJob* __restrict__ jobs,
+    const int32_t*  __restrict__ n_jobs_dev_ptr,
+    int max_jobs,
+    int ctas_per_exp,
+    const __half2*  __restrict__ d_h_rot_h2,
+    float*          __restrict__ d_out_raw) {
+
+    const int active_jobs = (n_jobs_dev_ptr != nullptr) ? (*n_jobs_dev_ptr) : max_jobs;
+    const int ji = blockIdx.x;
+    if (ji >= active_jobs || ji >= max_jobs) return;
+
+    const int rows_per_cta = (n_embd + ctas_per_exp - 1) / ctas_per_exp;
+    const int k_begin = blockIdx.y * rows_per_cta;
+    const int k_end   = min(n_embd, k_begin + rows_per_cta);
+    if (k_begin >= k_end) return;
+
+    const int t    = threadIdx.x;
+    const int wid  = t >> 5;
+    const int lane = t & 31;
+
+    const GpuFusedExpertJob job = jobs[ji];
+    const uint8_t* exp_base   = pool_base + static_cast<size_t>(job.slot) * slot_bytes;
+    const uint8_t* d_pay_base = exp_base + sd_tieq_v1::kTieqV1DownPayOff;
+    const uint8_t* d_sc_base  = exp_base + sd_tieq_v1::kTieqV1DownScOff;
+
+    const int32_t flat_exp = d_slot_exp_id[job.slot];
+    const uint16_t dn_pack = (flat_exp >= 0) ? d_dn_sched[flat_exp] : 0u;
+    const int n4 = static_cast<int>(dn_pack & 0xFFu);
+    const int n2 = static_cast<int>((dn_pack >> 8) & 0xFFu);
+    const int n1 = sd_tieq_v1::kTieqV1DnBlocks - n4 - n2;
+
+    const int eff_n_ff = (c_tieq_perturb.sub_ff > 0 && c_tieq_perturb.sub_ff < n_ff)
+                       ? c_tieq_perturb.sub_ff : n_ff;
+    const int eff_blks = eff_n_ff >> 6; // 36 normally, 18 for Sub1152
+
+    // Preload s_h [kM, 1152] half2 into SMEM (4.5 KiB * kM <= 27 KiB for kM <= 6!)
+    __shared__ __half2 s_h[kM][1152];
+#pragma unroll
+    for (int c = 0; c < kM; ++c) {
+        const __half2* hp = d_h_rot_h2 + static_cast<size_t>(job.pair_idx[c]) * static_cast<size_t>(n_ff >> 1);
+        for (int idx = t; idx < 1152; idx += 256) {
+            s_h[c][idx] = __ldg(hp + idx);
+        }
+    }
+    __syncthreads();
+
+    const int off_2b = n4 * 32;
+    const int off_1b = off_2b + n2 * 16;
+    const int sub_b  = lane >> 3;
+    const int sub_v  = lane & 7;
+    const int n4_eff = min(n4, eff_blks);
+    const int n2_eff = max(0, min(n2, eff_blks - n4));
+    const int n1_eff = max(0, min(n1, eff_blks - n4 - n2));
+
+    for (int k = k_begin + wid; k < k_end; k += 8) {
+        const uint8_t* dp  = d_pay_base + static_cast<size_t>(k) * sd_tieq_v1::kTieqV1DnRowBytes;
+        const uint8_t* dsc = d_sc_base  + static_cast<size_t>(k) * sd_tieq_v1::kTieqV1DnBlocks;
+
+        float acc[kM];
+#pragma unroll
+        for (int c = 0; c < kM; ++c) acc[c] = 0.0f;
+
+        // Tier 1: 4-bit Lloyd-Max
+        for (int b = 0; b < n4_eff; ++b) {
+            const uint8_t db = __ldg(dp + b * 32 + lane);
+            const float sd = c_tieq_v1_u8_scale[__ldg(dsc + b)];
+            const float w0 = c_tieq_v1_lm16[db & 0x0Fu] * sd;
+            const float w1 = c_tieq_v1_lm16[db >> 4]    * sd;
+            const int h2_idx = b * 32 + lane;
+#pragma unroll
+            for (int c = 0; c < kM; ++c) {
+                const float2 hf = __half22float2(s_h[c][h2_idx]);
+                acc[c] = fmaf(w0, hf.x, fmaf(w1, hf.y, acc[c]));
+            }
+        }
+
+        // Tier 2: 2-bit Conway-Sloane E_8
+        for (int b0 = 0; b0 < n2_eff; b0 += 4) {
+            const int bi = b0 + sub_b;
+            if (bi < n2_eff) {
+                const int blk = n4 + bi;
+                const uint16_t di = __ldg(reinterpret_cast<const uint16_t*>(dp + off_2b + bi * 16) + sub_v);
+                const uint32_t dpk = __ldg(d_e8_lut + di);
+                const float sd = c_tieq_v1_u8_scale[__ldg(dsc + blk)];
+                const int base_h2 = blk * 32 + sub_v * 4;
+                float loc[kM];
+#pragma unroll
+                for (int c = 0; c < kM; ++c) loc[c] = 0.0f;
+#pragma unroll
+                for (int p = 0; p < 4; ++p) {
+                    const float w0 = static_cast<float>(static_cast<int>((dpk >> (p * 8))     & 0x0Fu) - 8);
+                    const float w1 = static_cast<float>(static_cast<int>((dpk >> (p * 8 + 4)) & 0x0Fu) - 8);
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float2 hf = __half22float2(s_h[c][base_h2 + p]);
+                        loc[c] = fmaf(w0, hf.x, fmaf(w1, hf.y, loc[c]));
+                    }
+                }
+#pragma unroll
+                for (int c = 0; c < kM; ++c) acc[c] = fmaf(loc[c], sd, acc[c]);
+            }
+        }
+
+        // Tier 3: 1-bit Sign-Preserving Floor
+        for (int b0 = 0; b0 < n1_eff; b0 += 4) {
+            const int bi = b0 + sub_b;
+            if (bi < n1_eff) {
+                const int blk = n4 + n2 + bi;
+                const uint32_t db = __ldg(dp + off_1b + bi * 8 + sub_v);
+                const float sd = c_tieq_v1_u8_scale[__ldg(dsc + blk)];
+                const int base_h2 = blk * 32 + sub_v * 4;
+                float loc[kM];
+#pragma unroll
+                for (int c = 0; c < kM; ++c) loc[c] = 0.0f;
+#pragma unroll
+                for (int p = 0; p < 4; ++p) {
+                    const float s0 = (db & (1u << (p * 2)))     ? 1.0f : -1.0f;
+                    const float s1 = (db & (1u << (p * 2 + 1))) ? 1.0f : -1.0f;
+#pragma unroll
+                    for (int c = 0; c < kM; ++c) {
+                        const float2 hf = __half22float2(s_h[c][base_h2 + p]);
+                        loc[c] = fmaf(s0, hf.x, fmaf(s1, hf.y, loc[c]));
+                    }
+                }
+#pragma unroll
+                for (int c = 0; c < kM; ++c) acc[c] = fmaf(loc[c], sd, acc[c]);
+            }
+        }
+
+#pragma unroll
+        for (int c = 0; c < kM; ++c) {
+            const float v = warp_sum(acc[c]);
+            if (lane == 0) {
+                d_out_raw[static_cast<size_t>(job.pair_idx[c]) * static_cast<size_t>(n_embd) + k] = v;
+            }
+        }
+    }
+}
+
 template <int kM>
 void launch_svq8_bucket(
     const uint8_t* pool_base, size_t slot_bytes, int n_ff, int n_embd, float clamp_limit,
     const GpuFusedExpertJob* jobs, const int32_t* n_jobs_dev_ptr, int max_grid_x,
     int ctas_per_exp, const __half2* d_x_rot_h2, float* d_out_rot, cudaStream_t stream,
-    const uint8_t* d_slot_m = nullptr, int fmt_override = -1) {
+    const uint8_t* d_slot_m = nullptr, int fmt_override = -1,
+    const uint8_t* d_eb64_pool = nullptr, const int32_t* d_slot_exp_id = nullptr,
+    const float* d_eb64_z = nullptr, const TieqV1RuntimeArgs* tqv1 = nullptr) {
 
     if (max_grid_x <= 0) return;
     const dim3 grid(max_grid_x, ctas_per_exp, 1);
@@ -3130,7 +4527,28 @@ void launch_svq8_bucket(
     const bool is_2stage = (fmt_override < 0) && (slot_bytes == 2u * static_cast<size_t>(n_ff) * static_cast<size_t>(kTieqV3NeuronBytes));
     const bool is_mxfp4  = (fmt_override == 2) || ((fmt_override < 0) && (slot_bytes == static_cast<size_t>(n_ff) * static_cast<size_t>(kMxfp4NeuronBytes)));
     const bool is_v3     = (fmt_override == 4) || ((fmt_override < 0) && (slot_bytes == static_cast<size_t>(n_ff) * static_cast<size_t>(kTieqV3NeuronBytes)));
-    if (fmt_override == 5) {
+    if (fmt_override == 7 && tqv1 != nullptr && tqv1->d_e8_lut != nullptr) {
+        kernel_sd_tieq_v1_gu_swiglu<kM><<<grid, 256, 0, stream>>>(
+            pool_base, slot_bytes, n_ff, n_embd, clamp_limit, tqv1->gu_sched,
+            tqv1->d_e8_lut, jobs, n_jobs_dev_ptr, max_grid_x, ctas_per_exp,
+            d_x_rot_h2, tqv1->d_h_f32);
+        kernel_sd_tieq_v1_h64_for_jobs<kM><<<dim3(max_grid_x, sd_tieq_v1::kTieqV1DnBlocks, 1), 32, 0, stream>>>(
+            jobs, n_jobs_dev_ptr, max_grid_x, n_ff, tqv1->d_h_f32, tqv1->d_h_rot_h2);
+        kernel_sd_tieq_v1_down<kM><<<grid, 256, 0, stream>>>(
+            pool_base, slot_bytes, n_ff, n_embd, tqv1->d_e8_lut, tqv1->d_slot_exp_id,
+            tqv1->d_dn_sched, jobs, n_jobs_dev_ptr, max_grid_x, ctas_per_exp,
+            tqv1->d_h_rot_h2, d_out_rot);
+    } else if (fmt_override == 6 && d_slot_m != nullptr) {
+        if (ctas_per_exp > 1) {
+            kernel_sd_tieq1x3_ql_expert_fused<kM, true, kHfma2Down><<<grid, n_thr, 0, stream>>>(
+                pool_base, slot_bytes, n_ff, n_embd, clamp_limit,
+                jobs, n_jobs_dev_ptr, max_grid_x, ctas_per_exp, d_x_rot_h2, d_out_rot, d_slot_m);
+        } else {
+            kernel_sd_tieq1x3_ql_expert_fused<kM, false, kHfma2Down><<<grid, n_thr, 0, stream>>>(
+                pool_base, slot_bytes, n_ff, n_embd, clamp_limit,
+                jobs, n_jobs_dev_ptr, max_grid_x, 1, d_x_rot_h2, d_out_rot, d_slot_m);
+        }
+    } else if (fmt_override == 5) {
         if (ctas_per_exp > 1) {
             kernel_sd_tieq2s_expert_fused<kM, true, false><<<grid, n_thr, 0, stream>>>(
                 pool_base, slot_bytes, n_ff, n_embd, clamp_limit,
@@ -3166,11 +4584,13 @@ void launch_svq8_bucket(
         if (ctas_per_exp > 1) {
             kernel_sd_tieq1x3_expert_fused<kM, true, kHfma2Down><<<grid, n_thr, 0, stream>>>(
                 pool_base, slot_bytes, n_ff, n_embd, clamp_limit,
-                jobs, n_jobs_dev_ptr, max_grid_x, ctas_per_exp, d_x_rot_h2, d_out_rot, d_slot_m);
+                jobs, n_jobs_dev_ptr, max_grid_x, ctas_per_exp, d_x_rot_h2, d_out_rot, d_slot_m,
+                d_eb64_pool, d_slot_exp_id, d_eb64_z);
         } else {
             kernel_sd_tieq1x3_expert_fused<kM, false, kHfma2Down><<<grid, n_thr, 0, stream>>>(
                 pool_base, slot_bytes, n_ff, n_embd, clamp_limit,
-                jobs, n_jobs_dev_ptr, max_grid_x, 1, d_x_rot_h2, d_out_rot, d_slot_m);
+                jobs, n_jobs_dev_ptr, max_grid_x, 1, d_x_rot_h2, d_out_rot, d_slot_m,
+                d_eb64_pool, d_slot_exp_id, d_eb64_z);
         }
     } else if (is_v3) {
         if (ctas_per_exp > 1) {
@@ -3345,9 +4765,20 @@ TieqSvq8MoeEngine::~TieqSvq8MoeEngine() {
     if (d_spec_hit_moe_   != nullptr) cudaFree(d_spec_hit_moe_);
     if (d_top_ids_     != nullptr) cudaFree(d_top_ids_);
     if (d_top_weights_ != nullptr) cudaFree(d_top_weights_);
-    if (d_x_rot_h2_    != nullptr) cudaFree(d_x_rot_h2_);
-    if (d_out_rot_     != nullptr) cudaFree(d_out_rot_);
-    if (d_reduced_rot_ != nullptr) cudaFree(d_reduced_rot_);
+    if (d_x_rot_h2_     != nullptr) cudaFree(d_x_rot_h2_);
+    if (d_out_rot_      != nullptr) cudaFree(d_out_rot_);
+    if (d_reduced_rot_  != nullptr) cudaFree(d_reduced_rot_);
+    if (d_ql_int8_base_ != nullptr) cudaFree(d_ql_int8_base_);
+    if (d_x_ql_f32_     != nullptr) cudaFree(d_x_ql_f32_);
+    if (d_x_pm_raw_f32_ != nullptr) cudaFree(d_x_pm_raw_f32_);
+    if (d_eb64_u_f16_   != nullptr) { cudaFree(d_eb64_u_f16_); d_eb64_u_f16_ = nullptr; }
+    if (d_eb64_pool_    != nullptr) { cudaFree(d_eb64_pool_);  d_eb64_pool_  = nullptr; }
+    if (m_slot_exp_id_  != nullptr) { cudaFreeHost(m_slot_exp_id_); m_slot_exp_id_ = nullptr; d_slot_exp_id_ = nullptr; }
+    if (d_eb64_z_       != nullptr) { cudaFree(d_eb64_z_);     d_eb64_z_     = nullptr; }
+    if (d_tqv1_e8_lut_   != nullptr) { cudaFree(d_tqv1_e8_lut_);   d_tqv1_e8_lut_   = nullptr; }
+    if (d_tqv1_dn_sched_ != nullptr) { cudaFree(d_tqv1_dn_sched_); d_tqv1_dn_sched_ = nullptr; }
+    if (d_tqv1_h_f32_    != nullptr) { cudaFree(d_tqv1_h_f32_);    d_tqv1_h_f32_    = nullptr; }
+    if (d_tqv1_h_rot_h2_ != nullptr) { cudaFree(d_tqv1_h_rot_h2_); d_tqv1_h_rot_h2_ = nullptr; }
     if (early_la_pred_ != nullptr) {
         delete static_cast<EarlyLookaheadPredictor*>(early_la_pred_);
         early_la_pred_ = nullptr;
@@ -3360,6 +4791,7 @@ TieqSvq8MoeEngine::~TieqSvq8MoeEngine() {
         if (d_ooo_top_weights_[s] != nullptr) cudaFree(d_ooo_top_weights_[s]);
         if (d_ooo_x_rot_h2_[s]    != nullptr) cudaFree(d_ooo_x_rot_h2_[s]);
         if (d_ooo_out_rot_[s]     != nullptr) cudaFree(d_ooo_out_rot_[s]);
+        if (d_ooo_eb64_z_[s]      != nullptr) { cudaFree(d_ooo_eb64_z_[s]); d_ooo_eb64_z_[s] = nullptr; }
     }
 }
 
@@ -3521,7 +4953,96 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
     }
     const size_t mxfp4_layer_bytes = static_cast<size_t>(cfg_.n_experts) * static_cast<size_t>(cfg_.n_ff_exp) * static_cast<size_t>(kMxfp4NeuronBytes);
     const size_t v3_layer_bytes    = static_cast<size_t>(cfg_.n_experts) * static_cast<size_t>(cfg_.n_ff_exp) * static_cast<size_t>(kTieqV3NeuronBytes);
-    if (hybrid_mode_) {
+    const size_t tqv1_layer_bytes  = static_cast<size_t>(cfg_.n_experts) * sd_tieq_v1::kTieqV1ExpBytes;
+    if (!hybrid_mode_ && layer0_size == tqv1_layer_bytes) {
+        pack_format_      = MoePackFormat::kTieqV1Orig;
+        is_tieq_v3_       = false;
+        use_tieq_v1_orig_ = true;
+        slot_bytes_       = sd_tieq_v1::kTieqV1ExpBytes;
+
+        // 1) Load tieq_v1_meta.bin (GU & Down DP schedules)
+        const std::string meta_path = pack_dir + "/tieq_v1_meta.bin";
+        FILE* fmeta = std::fopen(meta_path.c_str(), "rb");
+        if (fmeta == nullptr) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: missing %s for Original TIEQ v1 pack\n", meta_path.c_str());
+            return false;
+        }
+        sd_tieq_v1::TieqV1MetaHeader mhdr{};
+        const size_t n_tot_exp = static_cast<size_t>(cfg_.n_layers) * static_cast<size_t>(cfg_.n_experts);
+        std::vector<uint8_t> h_dn_raw(n_tot_exp * 2u);
+        if (std::fread(&mhdr, sizeof(mhdr), 1, fmeta) != 1 ||
+            mhdr.magic != sd_tieq_v1::kTieqV1MetaMagic ||
+            mhdr.n_layers != cfg_.n_layers || mhdr.n_experts != cfg_.n_experts ||
+            std::fread(h_tqv1_gu_sched_, 1, static_cast<size_t>(cfg_.n_layers) * 2u, fmeta) != static_cast<size_t>(cfg_.n_layers) * 2u ||
+            std::fread(h_dn_raw.data(), 1, h_dn_raw.size(), fmeta) != h_dn_raw.size()) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: invalid %s\n", meta_path.c_str());
+            std::fclose(fmeta);
+            return false;
+        }
+        std::fclose(fmeta);
+        std::vector<uint16_t> h_dn_pack(n_tot_exp);
+        for (size_t i = 0; i < n_tot_exp; ++i) {
+            h_dn_pack[i] = static_cast<uint16_t>(h_dn_raw[i * 2u]) |
+                           (static_cast<uint16_t>(h_dn_raw[i * 2u + 1u]) << 8);
+        }
+        if (cudaMalloc(&d_tqv1_dn_sched_, n_tot_exp * sizeof(uint16_t)) != cudaSuccess ||
+            cudaMemcpy(d_tqv1_dn_sched_, h_dn_pack.data(), n_tot_exp * sizeof(uint16_t), cudaMemcpyHostToDevice) != cudaSuccess) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: failed uploading d_tqv1_dn_sched_\n");
+            return false;
+        }
+
+        // 2) Build & upload exact 56,881-entry Conway-Sloane E_8 LUT + LM16 + u8 scale LUT
+        std::vector<uint32_t> e8_lut;
+        sd_tieq_v1::build_e8_sphere10_lut(e8_lut);
+        float h_u8_sc[256];
+        sd_tieq_v1::build_u8_scale_table(h_u8_sc);
+        if (e8_lut.size() != sd_tieq_v1::kTieqV1E8Count ||
+            cudaMalloc(&d_tqv1_e8_lut_, e8_lut.size() * sizeof(uint32_t)) != cudaSuccess ||
+            cudaMemcpy(d_tqv1_e8_lut_, e8_lut.data(), e8_lut.size() * sizeof(uint32_t), cudaMemcpyHostToDevice) != cudaSuccess ||
+            cudaMemcpyToSymbol(c_tieq_v1_lm16, sd_tieq_v1::kTieqV1Lm16Host, sizeof(sd_tieq_v1::kTieqV1Lm16Host)) != cudaSuccess ||
+            cudaMemcpyToSymbol(c_tieq_v1_u8_scale, h_u8_sc, sizeof(h_u8_sc)) != cudaSuccess) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: failed initializing Original TIEQ v1 E_8/LM16 tables\n");
+            return false;
+        }
+
+        // 3) Load 40-layer INT8 Q_L eigenbasis (1.00 GiB)
+        const std::string ql_path = pack_dir + "/ql_int8.bin";
+        FILE* fql = std::fopen(ql_path.c_str(), "rb");
+        if (fql == nullptr) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: missing %s for Original TIEQ v1\n", ql_path.c_str());
+            return false;
+        }
+        uint32_t ql_hdr[8] = {};
+        if (std::fread(ql_hdr, sizeof(uint32_t), 8, fql) != 8 ||
+            ql_hdr[0] != kTieqQlFileMagic ||
+            static_cast<int>(ql_hdr[2]) != cfg_.n_layers ||
+            static_cast<int>(ql_hdr[3]) != cfg_.n_embd) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: invalid ql_int8.bin header in %s\n", ql_path.c_str());
+            std::fclose(fql);
+            return false;
+        }
+        ql_layer_stride_ = static_cast<size_t>(cfg_.n_embd) * static_cast<size_t>(cfg_.n_embd) +
+                           static_cast<size_t>(cfg_.n_embd) * sizeof(uint16_t);
+        const size_t total_ql_bytes = static_cast<size_t>(cfg_.n_layers) * ql_layer_stride_;
+        if (cudaMalloc(&d_ql_int8_base_, total_ql_bytes) != cudaSuccess) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaMalloc failed for ql_int8.bin\n");
+            std::fclose(fql);
+            return false;
+        }
+        std::vector<uint8_t> h_ql_buf(ql_layer_stride_);
+        for (int il = 0; il < cfg_.n_layers; ++il) {
+            if (std::fread(h_ql_buf.data(), 1, ql_layer_stride_, fql) != ql_layer_stride_ ||
+                cudaMemcpy(d_ql_int8_base_ + static_cast<size_t>(il) * ql_layer_stride_,
+                           h_ql_buf.data(), ql_layer_stride_, cudaMemcpyHostToDevice) != cudaSuccess) {
+                std::fprintf(stderr, "[sd_tieq_moe] ERROR: failed reading/uploading ql_int8.bin layer %d\n", il);
+                std::fclose(fql);
+                return false;
+            }
+        }
+        std::fclose(fql);
+        std::printf("[sd_tieq_moe] Auto-detected ORIGINAL TIEQ v1 (Q_L * blkdiag(H_64) + exact DP {4b LM, 2b E_8, 1b Sign}, ZERO Trellis, 1.534 bpp eff, slot=%.3f MiB + 1.00 GiB INT8 Q_L + 222 KiB E_8 LUT)\n",
+                    static_cast<double>(slot_bytes_) / (1024.0 * 1024.0));
+    } else if (hybrid_mode_) {
         pack_format_ = MoePackFormat::kTieq1x3Adaptive;
         is_tieq_v3_  = true;
         slot_bytes_  = static_cast<size_t>(cfg_.n_ff_exp) * static_cast<size_t>(kMxfp4NeuronBytes);
@@ -3581,12 +5102,63 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
             const size_t got_m = std::fread(h_exp_m_.data(), 1, exp_m_sz, fm);
             std::fclose(fm);
             if (got_m == exp_m_sz) {
-                pack_format_ = MoePackFormat::kTieq1x3Adaptive;
+                // Check for Full TIEQ-Q eigenbasis pack (ql_int8.bin)
+                std::string ql_path = pack_dir + "/ql_int8.bin";
+                FILE* fql = (!use_tcp_pack_) ? std::fopen(ql_path.c_str(), "rb") : nullptr;
                 double sum_m = 0.0;
                 for (uint8_t mv : h_exp_m_) sum_m += mv;
-                std::printf("[sd_tieq_moe] Auto-detected SynapseDirect-TIEQ1 (TIEQ1 pi_e + 3-Tier DP L=10, 1.531 bpw, avg_m=%.2f, slot=%.2f MiB, 2.0 KiB LUT)\n",
-                            sum_m / static_cast<double>(exp_m_sz),
-                            static_cast<double>(slot_bytes_) / (1024.0 * 1024.0));
+                if (fql != nullptr) {
+                    struct {
+                        uint32_t magic, version;
+                        int32_t  n_layers, n_embd, dtype, total_toks;
+                        uint32_t reserved[2];
+                    } qhdr{};
+                    const bool ok_hdr = (std::fread(&qhdr, sizeof(qhdr), 1, fql) == 1 &&
+                                         qhdr.magic == kTieqQlFileMagic &&
+                                         qhdr.n_layers == cfg_.n_layers &&
+                                         qhdr.n_embd == cfg_.n_embd &&
+                                         qhdr.dtype == 2);
+                    if (ok_hdr) {
+                        ql_layer_stride_ = static_cast<size_t>(cfg_.n_embd) * static_cast<size_t>(cfg_.n_embd) +
+                                           static_cast<size_t>(cfg_.n_embd) * sizeof(uint16_t);
+                        const size_t total_ql_bytes = static_cast<size_t>(cfg_.n_layers) * ql_layer_stride_;
+                        if (cudaMalloc(&d_ql_int8_base_, total_ql_bytes) == cudaSuccess) {
+                            std::vector<uint8_t> h_ql_tmp(ql_layer_stride_);
+                            bool read_ok = true;
+                            for (int il = 0; il < cfg_.n_layers; ++il) {
+                                if (std::fread(h_ql_tmp.data(), 1, ql_layer_stride_, fql) != ql_layer_stride_) {
+                                    read_ok = false; break;
+                                }
+                                cudaMemcpy(d_ql_int8_base_ + static_cast<size_t>(il) * ql_layer_stride_,
+                                           h_ql_tmp.data(), ql_layer_stride_, cudaMemcpyHostToDevice);
+                            }
+                            if (read_ok) {
+                                use_tieq1x3_ql_ = true;
+                                pack_format_ = MoePackFormat::kTieq1x3Ql;
+                                std::printf("[sd_tieq_moe] Auto-detected Full TIEQ-Q (Q_L*H_512 INT8 %.2f MiB + 10-blk Eigen-Tier + 3-Tier DP L=10, 1.531 bpw, avg_m=%.2f, T_calib=%d)\n",
+                                            static_cast<double>(total_ql_bytes) / (1024.0 * 1024.0),
+                                            sum_m / static_cast<double>(exp_m_sz), qhdr.total_toks);
+                            } else {
+                                cudaFree(d_ql_int8_base_); d_ql_int8_base_ = nullptr;
+                                std::fprintf(stderr, "[sd_tieq_moe] ERROR: short read in %s\n", ql_path.c_str());
+                                std::fclose(fql);
+                                return false;
+                            }
+                        } else {
+                            std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaMalloc failed for ql_int8.bin (%.2f MiB)\n",
+                                         static_cast<double>(total_ql_bytes) / (1024.0 * 1024.0));
+                            std::fclose(fql);
+                            return false;
+                        }
+                    }
+                    std::fclose(fql);
+                }
+                if (!use_tieq1x3_ql_) {
+                    pack_format_ = MoePackFormat::kTieq1x3Adaptive;
+                    std::printf("[sd_tieq_moe] Auto-detected SynapseDirect-TIEQ1 (TIEQ1 pi_e + 3-Tier DP L=10, 1.531 bpw, avg_m=%.2f, slot=%.2f MiB, 2.0 KiB LUT)\n",
+                                sum_m / static_cast<double>(exp_m_sz),
+                                static_cast<double>(slot_bytes_) / (1024.0 * 1024.0));
+                }
             } else {
                 h_exp_m_.clear();
                 pack_format_ = MoePackFormat::kTieqV3Trellis;
@@ -3636,13 +5208,104 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
     // GB10 ATS では MADV_NOHUGEPAGE (4 KiB) の方が THP ページ移動・帯域低下を回避できる
     (void)::madvise(raw_pool, pool_bytes_, MADV_NOHUGEPAGE);
     d_pool_base_ = static_cast<uint8_t*>(raw_pool);
-    if (pack_format_ == MoePackFormat::kTieq1x3Adaptive) {
-        if (cudaHostAlloc(&m_slot_m_, static_cast<size_t>(n_total_slots_), cudaHostAllocMapped) != cudaSuccess ||
-            cudaHostGetDevicePointer(&d_slot_m_, m_slot_m_, 0) != cudaSuccess) {
-            std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaHostAlloc m_slot_m_ failed\n");
+    if (pack_format_ == MoePackFormat::kTieq1x3Adaptive || pack_format_ == MoePackFormat::kTieq1x3Ql ||
+        pack_format_ == MoePackFormat::kTieqV1Orig) {
+        if (pack_format_ != MoePackFormat::kTieqV1Orig) {
+            if (cudaHostAlloc(&m_slot_m_, static_cast<size_t>(n_total_slots_), cudaHostAllocMapped) != cudaSuccess ||
+                cudaHostGetDevicePointer(&d_slot_m_, m_slot_m_, 0) != cudaSuccess) {
+                std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaHostAlloc m_slot_m_ failed\n");
+                return false;
+            }
+            std::memset(m_slot_m_, 0, static_cast<size_t>(n_total_slots_));
+        }
+        if (cudaHostAlloc(&m_slot_exp_id_, static_cast<size_t>(n_total_slots_) * sizeof(int32_t), cudaHostAllocMapped) != cudaSuccess ||
+            cudaHostGetDevicePointer(&d_slot_exp_id_, m_slot_exp_id_, 0) != cudaSuccess) {
+            std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaHostAlloc m_slot_exp_id_ failed\n");
             return false;
         }
-        std::memset(m_slot_m_, 0, static_cast<size_t>(n_total_slots_));
+        for (int s = 0; s < n_total_slots_; ++s) m_slot_exp_id_[s] = -1;
+    }
+
+    // Optional Rank-64 Gate/Up INT4 Eigen-Residual Bypass (SD_EIGEN_BYPASS_DIR or <pack_dir>/eb64_u.bin)
+    // Opt-in toggle: set SD_EIGEN_BYPASS_DIR=0 or off to explicitly disable even if file exists in pack_dir.
+    if (pack_format_ == MoePackFormat::kTieq1x3Adaptive) {
+        std::string eb_dir;
+        const char* eb_env = std::getenv("SD_EIGEN_BYPASS_DIR");
+        if (eb_env != nullptr && eb_env[0] != '\0') {
+            if (std::strcmp(eb_env, "0") != 0 && std::strcmp(eb_env, "off") != 0 && std::strcmp(eb_env, "OFF") != 0) {
+                eb_dir = eb_env;
+            }
+        } else if (!use_tcp_pack_) {
+            const std::string probe = pack_dir + "/eb64_u.bin";
+            if (FILE* fp_probe = std::fopen(probe.c_str(), "rb")) {
+                std::fclose(fp_probe);
+                eb_dir = pack_dir;
+            }
+        }
+        if (!eb_dir.empty()) {
+            const std::string u_path = eb_dir + "/eb64_u.bin";
+            FILE* fu = std::fopen(u_path.c_str(), "rb");
+            if (fu == nullptr) {
+                std::fprintf(stderr, "[sd_tieq_moe] ERROR: SD_EIGEN_BYPASS_DIR set but cannot open %s\n", u_path.c_str());
+                return false;
+            }
+            struct EbHdr {
+                uint32_t magic, ver;
+                int32_t  n_layers, n_embd, rank, n_experts, n_ff;
+                uint32_t reserved;
+            } hdr{};
+            if (std::fread(&hdr, sizeof(hdr), 1, fu) != 1 ||
+                hdr.magic != kTieqEb64FileMagic ||
+                hdr.n_layers != cfg_.n_layers || hdr.n_embd != cfg_.n_embd ||
+                hdr.rank != kTieqEb64Rank || hdr.n_experts != cfg_.n_experts || hdr.n_ff != cfg_.n_ff_exp) {
+                std::fprintf(stderr, "[sd_tieq_moe] ERROR: invalid eb64_u.bin header in %s\n", u_path.c_str());
+                std::fclose(fu);
+                return false;
+            }
+            const size_t u_elems = static_cast<size_t>(cfg_.n_layers) * static_cast<size_t>(kTieqEb64Rank) * static_cast<size_t>(cfg_.n_embd);
+            std::vector<uint16_t> h_u(u_elems);
+            if (std::fread(h_u.data(), sizeof(uint16_t), u_elems, fu) != u_elems) {
+                std::fprintf(stderr, "[sd_tieq_moe] ERROR: short read in %s\n", u_path.c_str());
+                std::fclose(fu);
+                return false;
+            }
+            std::fclose(fu);
+
+            const size_t eb_layer_bytes = static_cast<size_t>(cfg_.n_experts) * static_cast<size_t>(kTieqEb64ExpBytes);
+            const size_t eb_total_bytes = static_cast<size_t>(cfg_.n_layers) * eb_layer_bytes;
+            if (cudaMalloc(&d_eb64_u_f16_, u_elems * sizeof(uint16_t)) != cudaSuccess ||
+                cudaMemcpy(d_eb64_u_f16_, h_u.data(), u_elems * sizeof(uint16_t), cudaMemcpyHostToDevice) != cudaSuccess ||
+                cudaMalloc(&d_eb64_pool_, eb_total_bytes) != cudaSuccess) {
+                std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaMalloc failed for Rank-64 Eigen-Bypass (%.2f GiB)\n",
+                             static_cast<double>(eb_total_bytes) / (1024.0 * 1024.0 * 1024.0));
+                return false;
+            }
+            std::vector<uint8_t> h_layer_buf(eb_layer_bytes);
+            const auto teb0 = std::chrono::steady_clock::now();
+            for (int il = 0; il < cfg_.n_layers; ++il) {
+                char eb_path[1024];
+                std::snprintf(eb_path, sizeof(eb_path), "%s/eb64-%02d.bin", eb_dir.c_str(), il);
+                FILE* fe = std::fopen(eb_path, "rb");
+                if (fe == nullptr || std::fread(h_layer_buf.data(), 1, eb_layer_bytes, fe) != eb_layer_bytes) {
+                    std::fprintf(stderr, "[sd_tieq_moe] ERROR: failed reading %s\n", eb_path);
+                    if (fe != nullptr) std::fclose(fe);
+                    return false;
+                }
+                std::fclose(fe);
+                if (cudaMemcpy(d_eb64_pool_ + static_cast<size_t>(il) * eb_layer_bytes,
+                               h_layer_buf.data(), eb_layer_bytes, cudaMemcpyHostToDevice) != cudaSuccess) {
+                    std::fprintf(stderr, "[sd_tieq_moe] ERROR: cudaMemcpy failed for eb64 layer %d\n", il);
+                    return false;
+                }
+            }
+            const double eb_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - teb0).count();
+            use_eb64_ = true;
+            std::printf("[sd_tieq_moe] Loaded Rank-64 Gate/Up INT4 Eigen-Bypass from %s (%.2f GiB + %.2f MiB U_64 = +0.038 bpp in %.2f s)\n",
+                        eb_dir.c_str(),
+                        static_cast<double>(eb_total_bytes) / (1024.0 * 1024.0 * 1024.0),
+                        static_cast<double>(u_elems * sizeof(uint16_t)) / (1024.0 * 1024.0),
+                        eb_sec);
+        }
     }
     // 全スロット (常駐 + スクラッチ) を起動時に 8 スレッド並列プレフォールト (実行時フォールト 0 & Zero-Copy O_DIRECT 対応)
     {
@@ -3704,6 +5367,11 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
         cudaMalloc(&d_x_rot_h2_, static_cast<size_t>(max_batch_) * (cfg_.n_embd / 2) * sizeof(__half2)) != cudaSuccess ||
         cudaMalloc(&d_out_rot_, static_cast<size_t>(max_batch_) * cfg_.n_experts_used * cfg_.n_embd * sizeof(float)) != cudaSuccess ||
         cudaMalloc(&d_reduced_rot_, static_cast<size_t>(max_batch_) * cfg_.n_embd * sizeof(float)) != cudaSuccess ||
+        ((use_tieq1x3_ql_ || use_tieq_v1_orig_) && cudaMalloc(&d_x_ql_f32_, static_cast<size_t>(max_batch_) * cfg_.n_embd * sizeof(float)) != cudaSuccess) ||
+        ((use_tieq1x3_ql_ || use_tieq_v1_orig_ || use_eb64_) && cudaMalloc(&d_x_pm_raw_f32_, static_cast<size_t>(max_batch_) * cfg_.n_embd * sizeof(float)) != cudaSuccess) ||
+        (use_tieq_v1_orig_ && (cudaMalloc(&d_tqv1_h_f32_, static_cast<size_t>(max_batch_) * cfg_.n_experts_used * cfg_.n_ff_exp * sizeof(float)) != cudaSuccess ||
+                               cudaMalloc(&d_tqv1_h_rot_h2_, static_cast<size_t>(max_batch_) * cfg_.n_experts_used * (cfg_.n_ff_exp / 2) * sizeof(__half2)) != cudaSuccess)) ||
+        (use_eb64_ && cudaMalloc(&d_eb64_z_, static_cast<size_t>(max_batch_) * kTieqEb64Rank * sizeof(float)) != cudaSuccess) ||
         cudaEventCreateWithFlags(&ev_doorbell_, cudaEventDisableTiming) != cudaSuccess ||
         cudaEventCreateWithFlags(&ev_spec_la_, cudaEventDisableTiming) != cudaSuccess ||
         cudaEventCreate(&ev_prof_a_) != cudaSuccess ||
@@ -3723,6 +5391,7 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
             cudaMalloc(&d_ooo_top_weights_[s], static_cast<size_t>(kGpuFusedMaxM) * cfg_.n_experts_used * sizeof(float)) != cudaSuccess ||
             cudaMalloc(&d_ooo_x_rot_h2_[s], static_cast<size_t>(kGpuFusedMaxM) * (cfg_.n_embd / 2) * sizeof(__half2)) != cudaSuccess ||
             cudaMalloc(&d_ooo_out_rot_[s], static_cast<size_t>(kGpuFusedMaxM) * cfg_.n_experts_used * cfg_.n_embd * sizeof(float)) != cudaSuccess ||
+            (use_eb64_ && cudaMalloc(&d_ooo_eb64_z_[s], static_cast<size_t>(kGpuFusedMaxM) * kTieqEb64Rank * sizeof(float)) != cudaSuccess) ||
             cudaEventCreateWithFlags(&ev_ooo_doorbell_[s], cudaEventDisableTiming) != cudaSuccess) {
             std::fprintf(stderr, "[sd_tieq_moe] ERROR: OOO slot %d allocation failed\n", s);
             return false;
@@ -3805,9 +5474,11 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
 
     const auto t0 = std::chrono::steady_clock::now();
     bool load_ok = true;
-    if (m_slot_m_ != nullptr) {
+    if (m_slot_m_ != nullptr || m_slot_exp_id_ != nullptr) {
         for (const auto& it : items) {
-            m_slot_m_[it.slot] = h_exp_m_[static_cast<size_t>(it.il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(it.eid)];
+            const size_t flat_id = static_cast<size_t>(it.il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(it.eid);
+            if (m_slot_m_ != nullptr) m_slot_m_[it.slot] = h_exp_m_[flat_id];
+            if (m_slot_exp_id_ != nullptr) m_slot_exp_id_[it.slot] = static_cast<int32_t>(flat_id);
         }
     }
 #if SD_HAS_LIBURING
@@ -3993,7 +5664,9 @@ bool TieqSvq8MoeEngine::init(const ModelConfig& cfg,
 }
 
 bool TieqSvq8MoeEngine::pread_expert_to_slot(int il, int eid, int slot_idx) {
-    if (m_slot_m_ != nullptr) m_slot_m_[slot_idx] = h_exp_m_[static_cast<size_t>(il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(eid)];
+    const size_t flat_id = static_cast<size_t>(il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(eid);
+    if (m_slot_m_ != nullptr) m_slot_m_[slot_idx] = h_exp_m_[flat_id];
+    if (m_slot_exp_id_ != nullptr) m_slot_exp_id_[slot_idx] = static_cast<int32_t>(flat_id);
     uint8_t* dst = d_pool_base_ + static_cast<size_t>(slot_idx) * slot_bytes_;
     if (pack_format_ == MoePackFormat::kTieqV3TwoStage) {
         const size_t half = slot_bytes_ >> 1;
@@ -4009,7 +5682,9 @@ bool TieqSvq8MoeEngine::pread_expert_to_slot(int il, int eid, int slot_idx) {
 
 bool TieqSvq8MoeEngine::pread_expert_to_slot_coherent(int il, int eid, int slot_idx, int staging_idx,
                                                       size_t byte_off, size_t byte_len) {
-    if (m_slot_m_ != nullptr) m_slot_m_[slot_idx] = h_exp_m_[static_cast<size_t>(il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(eid)];
+    const size_t flat_id = static_cast<size_t>(il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(eid);
+    if (m_slot_m_ != nullptr) m_slot_m_[slot_idx] = h_exp_m_[flat_id];
+    if (m_slot_exp_id_ != nullptr) m_slot_exp_id_[slot_idx] = static_cast<int32_t>(flat_id);
     const size_t rbytes = hybrid_mode_ ? layer_read_bytes_[static_cast<size_t>(il)] : slot_bytes_;
     const size_t len = (byte_len > 0) ? std::min(byte_len, rbytes - byte_off) : rbytes;
     uint8_t* dst = d_pool_base_ + static_cast<size_t>(slot_idx) * slot_bytes_ + byte_off;
@@ -4369,7 +6044,7 @@ void TieqSvq8MoeEngine::complete_io_job(const IoJob& job, bool ok) {
             std::lock_guard<std::mutex> lk(la_mu_);
             const size_t flat = static_cast<size_t>(job.il) * cfg_.n_experts + job.eid;
             if (job.is_delta && job.la_is_scratch) {
-                if (job.la_bank >= 0 && job.la_bank < 2 && job.la_idx >= 0 && job.la_idx < kTieqDeltaLaPerBank) {
+                if (job.la_bank >= 0 && job.la_bank < kTieqDeltaLaBanks && job.la_idx >= 0 && job.la_idx < kTieqDeltaLaPerBank) {
                     delta_la_scratch_[job.la_bank][job.la_idx].inflight = false;
                     if (!ok) {
                         delta_la_scratch_[job.la_bank][job.la_idx].layer = -1;
@@ -4485,8 +6160,10 @@ void TieqSvq8MoeEngine::io_uring_worker_loop() {
     auto enqueue_job_chunks = [&](const IoJob& job) {
         const size_t sb = (job.is_delta && delta_slot_bytes_ > 0) ? delta_slot_bytes_ : slot_bytes_;
         size_t len = (job.byte_len > 0) ? job.byte_len : sb;
-        if (!job.is_delta && m_slot_m_ != nullptr) {
-            m_slot_m_[job.slot] = h_exp_m_[static_cast<size_t>(job.il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(job.eid)];
+        if (!job.is_delta && (m_slot_m_ != nullptr || m_slot_exp_id_ != nullptr)) {
+            const size_t flat_id = static_cast<size_t>(job.il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(job.eid);
+            if (m_slot_m_ != nullptr) m_slot_m_[job.slot] = h_exp_m_[flat_id];
+            if (m_slot_exp_id_ != nullptr) m_slot_exp_id_[job.slot] = static_cast<int32_t>(flat_id);
         }
         uint8_t* dst = (job.is_delta ? d_delta_scratch_ : d_pool_base_)
                      + static_cast<size_t>(job.slot) * sb + job.byte_off;
@@ -4558,7 +6235,7 @@ void TieqSvq8MoeEngine::io_uring_worker_loop() {
                 lk.lock();
             }
             fg_total_busy = total_fg_busy();
-            const int la_job_cap = (fg_total_busy == 0) ? 4 : (nonblock_la_ ? 3 : ((la_qd_target_ > 0) ? 1 : 0));
+            const int la_job_cap = (fg_total_busy == 0) ? 8 : (nonblock_la_ ? 4 : ((la_qd_target_ > 0) ? 1 : 0));
             while (fg_queue_.empty() && fg_chunks.empty() && !la_queue_.empty() &&
                    !free_ids.empty() && la_active_count_ < la_job_cap) {
                 IoJob job = la_queue_.front();
@@ -4595,8 +6272,8 @@ void TieqSvq8MoeEngine::io_uring_worker_loop() {
             ++submitted;
         }
 
-        const int la_sqe_cap = (fg_total_busy == 0 && inflight_fg_sqes == 0) ? 8
-                             : (nonblock_la_ ? 10 : ((la_qd_target_ > 0) ? 6 : 0));
+        const int la_sqe_cap = (fg_total_busy == 0 && inflight_fg_sqes == 0) ? 32
+                             : (nonblock_la_ ? 12 : ((la_qd_target_ > 0) ? 6 : 0));
         while (fg_chunks.empty() && !la_chunks.empty() &&
                (inflight_fg_sqes + inflight_la_sqes) < la_sqe_cap && !free_metas.empty()) {
             struct io_uring_sqe* sqe = io_uring_get_sqe(&ring);
@@ -4743,7 +6420,7 @@ void TieqSvq8MoeEngine::io_worker_loop(int worker_idx) {
                 std::lock_guard<std::mutex> lk(la_mu_);
                 const size_t flat = static_cast<size_t>(job.il) * cfg_.n_experts + job.eid;
                 if (job.is_delta && job.la_is_scratch) {
-                    if (job.la_bank >= 0 && job.la_bank < 2 && job.la_idx >= 0 && job.la_idx < kTieqDeltaLaPerBank) {
+                    if (job.la_bank >= 0 && job.la_bank < kTieqDeltaLaBanks && job.la_idx >= 0 && job.la_idx < kTieqDeltaLaPerBank) {
                         delta_la_scratch_[job.la_bank][job.la_idx].inflight = false;
                         if (!ok) {
                             delta_la_scratch_[job.la_bank][job.la_idx].layer = -1;
@@ -4928,7 +6605,7 @@ bool TieqSvq8MoeEngine::init_delta(const std::string& delta_dir, const std::stri
     for (int il = 0; il < cfg_.n_layers; ++il) if ((layer_mask >> il) & 1ull) ++masked_layers;
     const int max_masked_exps = std::max(1, masked_layers * cfg_.n_experts);
     n_delta_res_slots_ = static_cast<int>(std::min<size_t>(static_cast<size_t>(max_masked_exps), d_budget / delta_slot_bytes_));
-    const int n_delta_tot = n_delta_res_slots_ + kTieqDeltaScratchSlots + 2 * kTieqDeltaLaPerBank;
+    const int n_delta_tot = n_delta_res_slots_ + kTieqDeltaScratchSlots + kTieqDeltaLaBanks * kTieqDeltaLaPerBank;
     delta_la_inflight_.assign(static_cast<size_t>(max_exps), -1);
     delta_pool_bytes_ = static_cast<size_t>(n_delta_tot) * delta_slot_bytes_;
     void* p = ::mmap(nullptr, delta_pool_bytes_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -5068,7 +6745,7 @@ bool TieqSvq8MoeEngine::init_delta(const std::string& delta_dir, const std::stri
         std::printf("[sd_tieq_moe] TXDR-TIEQ1 Bit-Exact Lossless Residual READY: %s (%s%s, scratch=%d+%d slots = %.1f MiB, prefix_mode=%d)\n",
                     delta_dir.c_str(), use_delta_tcp_ ? "100GbE TCP" : "local O_DIRECT",
                     use_delta_sec_tcp_ ? "+100GbE Dual-Path" : "",
-                    n_delta_res_slots_, kTieqDeltaScratchSlots + 2 * kTieqDeltaLaPerBank,
+                    n_delta_res_slots_, kTieqDeltaScratchSlots + kTieqDeltaLaBanks * kTieqDeltaLaPerBank,
                     static_cast<double>(delta_pool_bytes_) / (1024.0 * 1024.0),
                     delta_txdr_prefix_mode_);
     } else {
@@ -5197,7 +6874,7 @@ void TieqSvq8MoeEngine::delta_sec_worker_loop(int worker_idx) {
             {
                 std::lock_guard<std::mutex> lk(la_mu_);
                 const size_t flat = static_cast<size_t>(job.il) * static_cast<size_t>(cfg_.n_experts) + static_cast<size_t>(job.eid);
-                if (job.la_bank >= 0 && job.la_bank < 2 && job.la_idx >= 0 && job.la_idx < kTieqDeltaLaPerBank) {
+                if (job.la_bank >= 0 && job.la_bank < kTieqDeltaLaBanks && job.la_idx >= 0 && job.la_idx < kTieqDeltaLaPerBank) {
                     delta_la_scratch_[job.la_bank][job.la_idx].inflight = false;
                     if (!ok) {
                         delta_la_scratch_[job.la_bank][job.la_idx].layer = -1;
@@ -5214,7 +6891,7 @@ void TieqSvq8MoeEngine::delta_sec_worker_loop(int worker_idx) {
 void TieqSvq8MoeEngine::enqueue_delta_la_ids(int tgt_il, const int32_t* eids, int n_ids) {
     if (!has_delta_ || eids == nullptr || n_ids <= 0 || tgt_il < 0 || tgt_il >= cfg_.n_layers) return;
     const int E = cfg_.n_experts;
-    const int bank = tgt_il & 1;
+    const int bank = tgt_il % kTieqDeltaLaBanks;
     const int slot_base = n_delta_res_slots_ + kTieqDeltaScratchSlots + bank * kTieqDeltaLaPerBank;
     int submitted_loc = 0;
     int submitted_sec = 0;
@@ -5261,31 +6938,65 @@ void TieqSvq8MoeEngine::enqueue_delta_la_ids(int tgt_il, const int32_t* eids, in
     if (submitted_sec > 0) delta_sec_cv_.notify_all();
 }
 
-void TieqSvq8MoeEngine::begin_pass1_delta_prefetch(int tok_idx) {
-    if (!has_delta_ || d_pass1_top_ids_ == nullptr || pass1_top_ids_m_ <= 0) return;
-    end_pass1_delta_prefetch();
+bool TieqSvq8MoeEngine::capture_pass1_top_ids_for_token(int tok_idx, std::vector<int32_t>& out_hints) const {
+    out_hints.clear();
+    if (!has_delta_ || d_pass1_top_ids_ == nullptr || pass1_top_ids_m_ <= 0) return false;
     const int top_k = cfg_.n_experts_used;
     const int clamped_tok = std::max(0, std::min(tok_idx, pass1_top_ids_m_ - 1));
     const size_t stride = static_cast<size_t>(kGpuFusedMaxM) * static_cast<size_t>(top_k);
     std::vector<int32_t> host_all(static_cast<size_t>(cfg_.n_layers) * stride);
     if (cudaMemcpy(host_all.data(), d_pass1_top_ids_, host_all.size() * sizeof(int32_t), cudaMemcpyDeviceToHost) != cudaSuccess) {
-        return;
+        return false;
     }
-    pass1_delta_hints_.resize(static_cast<size_t>(cfg_.n_layers) * static_cast<size_t>(top_k));
+    out_hints.resize(static_cast<size_t>(cfg_.n_layers) * static_cast<size_t>(top_k));
     for (int il = 0; il < cfg_.n_layers; ++il) {
         const int32_t* src = host_all.data() + static_cast<size_t>(il) * stride
                            + static_cast<size_t>(clamped_tok) * static_cast<size_t>(top_k);
-        int32_t* dst = pass1_delta_hints_.data() + static_cast<size_t>(il) * static_cast<size_t>(top_k);
+        int32_t* dst = out_hints.data() + static_cast<size_t>(il) * static_cast<size_t>(top_k);
         std::memcpy(dst, src, static_cast<size_t>(top_k) * sizeof(int32_t));
     }
+    return true;
+}
+
+void TieqSvq8MoeEngine::start_pass1_delta_window(const std::vector<int32_t>& hints, int start_il, int n_layers) {
+    if (!has_delta_) return;
+    end_pass1_delta_prefetch();
+    const size_t need = static_cast<size_t>(cfg_.n_layers) * static_cast<size_t>(cfg_.n_experts_used);
+    if (hints.size() < need) return;
+    pass1_delta_hints_ = hints;
     pass1_delta_hints_valid_ = true;
-    // L00 (bank 0) と L01 (bank 1) を前段の Embedding/Attention 実行と並列で即座に先読み開始する。
-    if ((delta_layer_mask_ & 1ull) != 0ull) {
-        enqueue_delta_la_ids(0, pass1_delta_hints_.data(), top_k);
+    enqueue_pass1_delta_window(start_il, n_layers);
+}
+
+void TieqSvq8MoeEngine::enqueue_pass1_delta_window(int start_il, int n_layers) {
+    if (!has_delta_ || !pass1_delta_hints_valid_ || n_layers <= 0) return;
+    const int top_k = cfg_.n_experts_used;
+    const int end_il = std::min(cfg_.n_layers, start_il + std::min(n_layers, kTieqDeltaLaBanks));
+    for (int il = std::max(0, start_il); il < end_il; ++il) {
+        if (((delta_layer_mask_ >> il) & 1ull) != 0ull) {
+            enqueue_delta_la_ids(il, pass1_delta_hints_.data() + static_cast<size_t>(il) * static_cast<size_t>(top_k), top_k);
+        }
     }
-    if (cfg_.n_layers > 1 && ((delta_layer_mask_ >> 1) & 1ull) != 0ull) {
-        enqueue_delta_la_ids(1, pass1_delta_hints_.data() + static_cast<size_t>(top_k), top_k);
+}
+
+bool TieqSvq8MoeEngine::is_delta_la_layer_ready(int il) {
+    if (!has_delta_ || il < 0 || il >= cfg_.n_layers) return true;
+    if (((delta_layer_mask_ >> il) & 1ull) == 0ull) return true;
+    const int bank = il % kTieqDeltaLaBanks;
+    std::lock_guard<std::mutex> lk(la_mu_);
+    for (int bi = 0; bi < kTieqDeltaLaPerBank; ++bi) {
+        if (delta_la_scratch_[bank][bi].layer == il && delta_la_scratch_[bank][bi].inflight) {
+            return false;
+        }
     }
+    return true;
+}
+
+void TieqSvq8MoeEngine::begin_pass1_delta_prefetch(int tok_idx) {
+    std::vector<int32_t> hints;
+    if (!capture_pass1_top_ids_for_token(tok_idx, hints)) return;
+    // L00..L05 の最大 kTieqDeltaLaBanks 層を即座に先読み投入し NVMe キューを飽和させる。
+    start_pass1_delta_window(hints, 0, kTieqDeltaLaBanks);
 }
 
 void TieqSvq8MoeEngine::end_pass1_delta_prefetch() {
@@ -5293,7 +7004,7 @@ void TieqSvq8MoeEngine::end_pass1_delta_prefetch() {
     if (!has_delta_) return;
     std::unique_lock<std::mutex> lk(la_mu_);
     la_done_cv_.wait(lk, [this]() {
-        for (int b = 0; b < 2; ++b) {
+        for (int b = 0; b < kTieqDeltaLaBanks; ++b) {
             for (int bi = 0; bi < kTieqDeltaLaPerBank; ++bi) {
                 if (delta_la_scratch_[b][bi].inflight) return false;
             }
@@ -5365,13 +7076,14 @@ void TieqSvq8MoeEngine::launch_2stage_delta_buckets(
             if (nj == 0) continue;
             const int ctas = choose_gb10_wave_ctas(nj, ctas_per_exp_);
             const GpuFusedExpertJob* dp = d_miss_jobs_ + s1_off;
+            const TieqV1RuntimeArgs tqv1 = make_tqv1_args(il);
             switch (bm) {
-                case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
                 default: break;
             }
             s1_off += nj;
@@ -5436,20 +7148,81 @@ void TieqSvq8MoeEngine::set_perturb(int mode, int l_start, int l_end, float stre
 }
 
 void TieqSvq8MoeEngine::launch_prepare_input_h2(
-    const float* d_x_norm_f32, __half2* d_x_h2, int M, int H, cudaStream_t stream, int il) const {
+    const float* d_x_norm_f32, __half2* d_x_h2, int M, int H, cudaStream_t stream, int il, float* d_eb_z_out) const {
     if (perturb_mode_ != 0 || perturb_sub_ff_ > 0) {
         const bool in_range = (il >= perturb_l_start_ && il <= perturb_l_end_);
         TieqPerturbCfg pc{in_range ? perturb_mode_ : 0, perturb_strength_, in_range ? perturb_sub_ff_ : 0};
         cudaMemcpyToSymbolAsync(c_tieq_perturb, &pc, sizeof(pc), 0, cudaMemcpyHostToDevice, stream);
     }
     if (is_layer_mxfp4(il) || (use_delta_pass_ && delta_is_txdr_ && ((delta_layer_mask_ >> il) & 1ull))) {
-        const int total_h2 = M * (H >> 1);
-        kernel_sd_raw_f32_to_h2<<<(total_h2 + 255) / 256, 256, 0, stream>>>(
-            d_x_norm_f32, d_x_h2, M, H);
+        const bool raw_pm_active = (perturb_mode_ == 4 || perturb_mode_ == 6) &&
+                                   (il >= perturb_l_start_ && il <= perturb_l_end_);
+        if (raw_pm_active) {
+            const int n_warps = M * (H >> 6);
+            kernel_sd_raw_pm6_sim<true><<<(n_warps + 7) / 8, 256, 0, stream>>>(
+                d_x_norm_f32, nullptr, d_x_h2, M, H);
+        } else {
+            const int total_h2 = M * (H >> 1);
+            kernel_sd_raw_f32_to_h2<<<(total_h2 + 255) / 256, 256, 0, stream>>>(
+                d_x_norm_f32, d_x_h2, M, H);
+        }
+    } else if (use_tieq_v1_orig_) {
+        const int eff_il = (il >= 0) ? il : cur_il_;
+        const float* x_src = d_x_norm_f32;
+        const bool raw_pm_active = (perturb_mode_ == 4 || perturb_mode_ == 6) &&
+                                   (eff_il >= perturb_l_start_ && eff_il <= perturb_l_end_);
+        if (raw_pm_active) {
+            const int n_warps = M * (H >> 6);
+            kernel_sd_raw_pm6_sim<true><<<(n_warps + 7) / 8, 256, 0, stream>>>(
+                d_x_norm_f32, d_x_pm_raw_f32_, nullptr, M, H);
+            x_src = d_x_pm_raw_f32_;
+        }
+        const uint8_t* layer_ptr = d_ql_int8_base_ + static_cast<size_t>(eff_il) * ql_layer_stride_;
+        const int8_t*   qt_i8  = reinterpret_cast<const int8_t*>(layer_ptr);
+        const uint16_t* sc_f16 = reinterpret_cast<const uint16_t*>(layer_ptr + static_cast<size_t>(H) * static_cast<size_t>(H));
+        kernel_sd_ql_int8_gemv<<<dim3((H + 3) / 4, M, 1), 128, 0, stream>>>(
+            x_src, qt_i8, sc_f16, d_x_ql_f32_, M, H);
+        const int n_warps = M * (H >> 6);
+        kernel_sd_fwht64_noperturb_h2<<<(n_warps + 7) / 8, 256, 0, stream>>>(
+            d_x_ql_f32_, d_x_h2, M, H);
+    } else if (use_tieq1x3_ql_) {
+        const int eff_il = (il >= 0) ? il : cur_il_;
+        const float* x_src = d_x_norm_f32;
+        const bool raw_pm_active = (perturb_mode_ == 4 || perturb_mode_ == 6) &&
+                                   (eff_il >= perturb_l_start_ && eff_il <= perturb_l_end_);
+        if (raw_pm_active) {
+            const int n_warps = M * (H >> 6);
+            kernel_sd_raw_pm6_sim<true><<<(n_warps + 7) / 8, 256, 0, stream>>>(
+                d_x_norm_f32, d_x_pm_raw_f32_, nullptr, M, H);
+            x_src = d_x_pm_raw_f32_;
+        }
+        const uint8_t* layer_ptr = d_ql_int8_base_ + static_cast<size_t>(eff_il) * ql_layer_stride_;
+        const int8_t*   qt_i8  = reinterpret_cast<const int8_t*>(layer_ptr);
+        const uint16_t* sc_f16 = reinterpret_cast<const uint16_t*>(layer_ptr + static_cast<size_t>(H) * static_cast<size_t>(H));
+        kernel_sd_ql_int8_gemv<<<dim3((H + 3) / 4, M, 1), 128, 0, stream>>>(
+            x_src, qt_i8, sc_f16, d_x_ql_f32_, M, H);
+        kernel_sd_fwht512_to_h2<<<dim3(H / 512, M, 1), 512, 0, stream>>>(
+            d_x_ql_f32_, d_x_h2, M, H);
     } else {
         const int n_warps = M * (H >> 6);
         kernel_sd_fwht64<true><<<(n_warps + 7) / 8, 256, 0, stream>>>(
             d_x_norm_f32, nullptr, d_x_h2, M, H);
+        if (use_eb64_ && pack_format_ == MoePackFormat::kTieq1x3Adaptive) {
+            const int eff_il = (il >= 0) ? il : cur_il_;
+            float* z_dst = (d_eb_z_out != nullptr) ? d_eb_z_out : d_eb64_z_;
+            const float* x_src = d_x_norm_f32;
+            const bool raw_pm_active = (perturb_mode_ == 4 || perturb_mode_ == 6) &&
+                                       (eff_il >= perturb_l_start_ && eff_il <= perturb_l_end_);
+            if (raw_pm_active && d_x_pm_raw_f32_ != nullptr) {
+                kernel_sd_raw_pm6_sim<true><<<(n_warps + 7) / 8, 256, 0, stream>>>(
+                    d_x_norm_f32, d_x_pm_raw_f32_, nullptr, M, H);
+                x_src = d_x_pm_raw_f32_;
+            }
+            const uint16_t* u_layer = d_eb64_u_f16_ + static_cast<size_t>(eff_il) *
+                                      static_cast<size_t>(kTieqEb64Rank) * static_cast<size_t>(H);
+            kernel_sd_eb64_proj_z<<<dim3(kTieqEb64Rank / 4, M, 1), 128, 0, stream>>>(
+                x_src, u_layer, z_dst, M, H);
+        }
     }
 }
 
@@ -5457,10 +7230,20 @@ void TieqSvq8MoeEngine::launch_reduce_and_emit(
     const float* d_out_buf, const float* d_weights, float* d_dst_f32,
     int M, int top_k, int H, cudaStream_t stream, int il) const {
     const dim3 rgrid((H + 255) / 256, M, 1);
-    if (is_layer_mxfp4(il) || (use_delta_pass_ && delta_is_txdr_ && ((delta_layer_mask_ >> il) & 1ull))) {
-        // Pure MXFP4: 回転空間を使わないため重み付き合算を直接出力バッファへ書き出す（逆 FWHT64 ゼロ！）
-        kernel_moe_weighted_reduce<<<rgrid, 256, 0, stream>>>(
-            d_out_buf, d_weights, d_dst_f32, M, top_k, H);
+    if (is_layer_mxfp4(il) || use_tieq_v1_orig_ || (use_delta_pass_ && delta_is_txdr_ && ((delta_layer_mask_ >> il) & 1ull))) {
+        const bool raw_pm_active = (perturb_mode_ == 5 || perturb_mode_ == 6) &&
+                                   (il >= perturb_l_start_ && il <= perturb_l_end_);
+        if (raw_pm_active) {
+            kernel_moe_weighted_reduce<<<rgrid, 256, 0, stream>>>(
+                d_out_buf, d_weights, d_reduced_rot_, M, top_k, H);
+            const int n_warps = M * (H >> 6);
+            kernel_sd_raw_pm6_sim<false><<<(n_warps + 7) / 8, 256, 0, stream>>>(
+                d_reduced_rot_, d_dst_f32, nullptr, M, H);
+        } else {
+            // Pure MXFP4: 回転空間を使わないため重み付き合算を直接出力バッファへ書き出す（逆 FWHT64 ゼロ！）
+            kernel_moe_weighted_reduce<<<rgrid, 256, 0, stream>>>(
+                d_out_buf, d_weights, d_dst_f32, M, top_k, H);
+        }
     } else {
         kernel_moe_weighted_reduce<<<rgrid, 256, 0, stream>>>(
             d_out_buf, d_weights, d_reduced_rot_, M, top_k, H);
@@ -5479,6 +7262,7 @@ bool TieqSvq8MoeEngine::forward_decode_gpu_driven_begin(
     float /*clamp_limit*/,
     cudaStream_t stream) {
 
+    cur_il_ = il;
     const int E     = cfg_.n_experts;
     const int H     = cfg_.n_embd;
     const int top_k = cfg_.n_experts_used;
@@ -5531,19 +7315,20 @@ void TieqSvq8MoeEngine::finish_stage_all_resident_zero_sync(
                        : (bm == 2) ? 8
                        : 12;
         const int32_t* n_dev = &d_doorbell_->n_hit_by_m[bm];
+        const TieqV1RuntimeArgs tqv1 = make_tqv1_args(cur_il_);
         switch (bm) {
             case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[1], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_)); break;
+                                          d_hit_buckets_->by_m[1], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[2], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_)); break;
+                                          d_hit_buckets_->by_m[2], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[3], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_)); break;
+                                          d_hit_buckets_->by_m[3], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[4], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_)); break;
+                                          d_hit_buckets_->by_m[4], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[5], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_)); break;
+                                          d_hit_buckets_->by_m[5], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[6], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_)); break;
+                                          d_hit_buckets_->by_m[6], n_dev, max_grid_x, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(cur_il_), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             default: break;
         }
     }
@@ -5578,19 +7363,20 @@ void TieqSvq8MoeEngine::finish_stage_launch_hits(
         n_hits_layer += nj;
         stat_bkt_hits_[bm] += static_cast<uint64_t>(nj);
         const int ctas = debug_sync_miss_ ? 1 : choose_gb10_wave_ctas(nj, ctas_per_exp_);
+        const TieqV1RuntimeArgs tqv1 = make_tqv1_args(il);
         switch (bm) {
             case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[1], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                          d_hit_buckets_->by_m[1], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[2], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                          d_hit_buckets_->by_m[2], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[3], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                          d_hit_buckets_->by_m[3], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[4], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                          d_hit_buckets_->by_m[4], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[5], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                          d_hit_buckets_->by_m[5], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                          d_hit_buckets_->by_m[6], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                          d_hit_buckets_->by_m[6], nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
             default: break;
         }
     }
@@ -5947,19 +7733,20 @@ void TieqSvq8MoeEngine::finish_stage_complete_misses_and_reduce(
             const int nj = static_cast<int>(miss_by_m[bm].size());
             if (nj == 0) continue;
             const int ctas = debug_sync_miss_ ? 1 : choose_gb10_wave_ctas(nj, ctas_per_exp_);
+            const TieqV1RuntimeArgs tqv1 = make_tqv1_args(il);
             switch (bm) {
                 case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
                 case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
                 case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
                 case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
                 case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
                 case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit,
-                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                                              d_layer_jobs + d_off, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
                 default: break;
             }
             d_off += nj;
@@ -5981,6 +7768,7 @@ bool TieqSvq8MoeEngine::forward_prefill_onepass(
     float clamp_limit,
     cudaStream_t stream) {
 
+    cur_il_ = il;
     const int E     = cfg_.n_experts;
     const int H     = cfg_.n_embd;
     const int top_k = cfg_.n_experts_used;
@@ -6072,13 +7860,14 @@ bool TieqSvq8MoeEngine::forward_prefill_onepass(
             if (nj == 0 || start_off[bm] + nj > kPfHalfCap) continue;
             const int ctas = choose_gb10_wave_ctas(nj, ctas_per_exp_);
             const GpuFusedExpertJob* dp = d_pf_jobs_ + base_off + start_off[bm];
+            const TieqV1RuntimeArgs tqv1 = make_tqv1_args(il);
             switch (bm) {
-                case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
-                case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il)); break;
+                case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
+                case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, dp, nullptr, nj, ctas, d_x_rot_h2_, d_out_rot_, stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_eb64_z_, &tqv1); break;
                 default: break;
             }
         }
@@ -6221,7 +8010,7 @@ bool TieqSvq8MoeEngine::ooo_layer_begin_and_launch_hits(
         d_hit_buckets_, d_ooo_doorbell_[slot], M, top_k, E);
     cudaEventRecord(ev_ooo_doorbell_[slot], stream);
 
-    launch_prepare_input_h2(d_x_norm_f32, d_ooo_x_rot_h2_[slot], M, H, stream, il);
+    launch_prepare_input_h2(d_x_norm_f32, d_ooo_x_rot_h2_[slot], M, H, stream, il, d_ooo_eb64_z_[slot]);
     cudaMemsetAsync(d_ooo_out_rot_[slot], 0, static_cast<size_t>(total_pairs) * H * sizeof(float), stream);
 
     cudaEventSynchronize(ev_ooo_doorbell_[slot]);
@@ -6234,13 +8023,14 @@ bool TieqSvq8MoeEngine::ooo_layer_begin_and_launch_hits(
         n_hits_layer += nj;
         stat_bkt_hits_[bm] += static_cast<uint64_t>(nj);
         const int ctas = choose_gb10_wave_ctas(nj, ctas_per_exp_);
+        const TieqV1RuntimeArgs tqv1 = make_tqv1_args(il);
         switch (bm) {
-            case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[1], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[2], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[3], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[4], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[5], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[6], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
+            case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[1], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[2], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[3], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[4], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[5], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_hit_buckets_->by_m[6], nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
             default: break;
         }
     }
@@ -6437,13 +8227,14 @@ bool TieqSvq8MoeEngine::ooo_layer_finish_after_io(
         const int nj = static_cast<int>(miss_by_m[bm].size());
         if (nj == 0) continue;
         const int ctas = choose_gb10_wave_ctas(nj, ctas_per_exp_);
+        const TieqV1RuntimeArgs tqv1 = make_tqv1_args(il);
         switch (bm) {
-            case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
-            case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il)); break;
+            case 1: launch_svq8_bucket<1>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 2: launch_svq8_bucket<2>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 3: launch_svq8_bucket<3>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 4: launch_svq8_bucket<4>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 5: launch_svq8_bucket<5>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
+            case 6: launch_svq8_bucket<6>(d_pool_base_, slot_bytes_, cfg_.n_ff_exp, H, clamp_limit, d_ooo_miss_jobs_[slot] + d_off, nullptr, nj, ctas, d_ooo_x_rot_h2_[slot], d_ooo_out_rot_[slot], stream, d_slot_m_, layer_fmt_override(il), d_eb64_pool_, d_slot_exp_id_, d_ooo_eb64_z_[slot], &tqv1); break;
             default: break;
         }
         d_off += nj;

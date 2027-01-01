@@ -173,20 +173,42 @@ TXDR_SECONDARY=tcp://<対向IP>:19895 ./scripts/run_ds41_v9_tieq1_dual.sh
 
 ---
 
-## 元 DS41-552B MXFP4 GGUF からの一括 TIEQ1 / TXDR エンコード (`encode_ds41_v9_tieq1.sh`)
+## 元 DS41-552B MXFP4 GGUF からの一括エンコード (`encode_ds41_v9_tieq1.sh`)
 
-元 GGUF からの全 4 段変換バイナリ（`gguf_to_ds41_exact_pack` / `bench_collect_tieq1_calib` / `convert_mxfp4_to_tieq1x3`・`convert_tieq1x3_ldlq` / `convert_txdr_tieq1` インライン 0 誤差 GPU 検証付き）をすべて同梱しており、再開可能な 1 本のスクリプトで一括生成できます：
+ハードコードパスを一切含まない全変換バイナリ（`gguf_to_ds41_exact_pack` / `bench_collect_tieq1_calib` / **原論文準拠 Original TIEQ v1 用 `convert_mxfp4_to_tieq_v1_e8`（オンザフライ `cuSOLVER` 固有値分解 $\Sigma_L = Q_L \Lambda_L Q_L^\top$ 内蔵）** / `convert_mxfp4_to_tieq1x3`・`convert_tieq1x3_ldlq` / `convert_txdr_tieq1`）をすべて同梱しています。必要な外部入力は公式 [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) の MXFP4 GGUF ディレクトリのみです：
 
 ```bash
-# ゼロから全40層を一括生成（GGUF -> MXFP4 -> calib40 -> TIEQ1 97.03 GiB -> Bit-Exact TXDR 183.05 GiB）
+# 方法 1（原論文準拠 Original TIEQ v1: Q_L * blockdiag(H_64) + 厳密 DP {4b LM, 2b E_8, 1b Sign}）
+# Trellis ゼロ・LDLQ ゼロ・97.25 GiB (1.534 bpp 実効)・INT8 Q_L も cuSOLVER で自動生成：
+./scripts/encode_ds41_v9_tieq1.sh \
+  --orig-tieq-v1 \
+  --gguf-dir  /path/to/ds41_1214_gguf \
+  --mxfp4-dir /path/to/staging_mxfp4_exact_pack \
+  --tieq1-dir /path/to/ds41_orig_tieq_v1_pack
+
+# Original TIEQ v1 起動（100% RAM 常駐・SSD I/O 0 B・TXDR_DIR 任意）：
+GGUF_DIR=/path/to/ds41_1214_gguf \
+TIEQ1_DIR=/path/to/ds41_orig_tieq_v1_pack \
+DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
+  ./scripts/run_ds41_v9_tieq1_local.sh
+
+# 方法 2（V9 SynapseDirect-TIEQ1x3 + ビット完全復元 TXDR-TIEQ1 + PM6_Sim）：
 ./scripts/encode_ds41_v9_tieq1.sh \
   --gguf-dir  /path/to/ds41_1214_gguf \
   --mxfp4-dir /path/to/staging_mxfp4_exact_pack \
   --tieq1-dir /path/to/ds41_tieq1_153b_pack \
   --txdr-dir  /path/to/ds41_txdr_tieq1_pack
-
-# オプション: LDL-Q 最適化版 (--ldlq) や途中再開 (--skip-mxfp4 / --start-layer / --dry-run)
-./scripts/encode_ds41_v9_tieq1.sh --help
+# オプション: --ldlq (Block-LDLQ) / --skip-mxfp4 (途中再開)
 ```
+
+### 原論文準拠 Original TIEQ v1 vs V9 Block-LDLQ 実機比較（`1× DGX Spark GB10`, `max_tokens=512`, `T=0.0`, `Swap = 0 B`）
+
+| 方式（100% RAM 常駐単体・TXDR 補正なし） | RAM 容量 | 単層 SQNR (`L00` / `L20`) | 8 問完走 (`max=512`) | STEM 10 問 (`AIME+GPQA`) | E2E 速度 (`agg8` / `code_py`) | WikiText-2 `Base_PPL` (`N=256`) | 生 JSON |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **Original TIEQ v1** (`Q_L * H_64` + `{4b LM, 2b E_8, 1b Sign}`, **Trellis 0・LDLQ 0**) | **`97.25 GiB`** (`1.534 bpp`) | **`7.63` / `5.69 dB`** | **`8/8` 完走** *(4385, 32278, $\sqrt{2}$, LIS 全正解)* | **`9/10`** *(`gpqa_phys=1.25` 正解)* | **`20.70`** / `27.20 tok/s` | `5.6258` *(64t: `2.8529`)* | [`orig_tieq_v1_512_stem_audit.json`](benchmarks/orig_tieq_v1_512_stem_audit.json) |
+| **V9 `TIEQ1x3` + Block-LDLQ** (`FWHT-64` + `L=10` Trellis + `Block-LDLQ`) | `97.03 GiB` (`1.531 bpp`) | `7.54` / `5.03 dB` | `8/8` 完走 *(無補正 `ja_jokyu` は PM6+TXDR 推奨)* | **`9/10`** | **`30.07`** / `40.00 tok/s` | **`2.9983`** *(64t: `1.6762`)* | [`v9_untruncated_512_stem_audit.json`](benchmarks/v9_untruncated_512_stem_audit.json) |
+| **V9 `TIEQ1x3` + Rank-64 Eigen-Bypass** (`SD_EIGEN_BYPASS_DIR`) | `99.43 GiB` (`1.569 bpp`) | — | — | — | — | **`2.9447`** (`-0.0536`) | — |
+
+*誠実注記*: Original TIEQ v1 は較正済み活性化上の単層 SQNR で V9 を上回り（`L00 +0.09 dB`, `L20 +0.66 dB`）、`藤原定家` ハルシネーションも解消しつつ **Trellis ゼロ・LDLQ ゼロ** で STEM `9/10` に到達します。一方、Gate/Up の `62/80` ブロックが 1-bit Sign フロア（`1.275 bpp`）であるため、分布外 WikiText-2 の PPL（`5.6258` vs `2.9983`）は V9 Block-LDLQ に軍配が上がります。`sd_server` は `--pack-dir` から両フォーマットを自動判別します。
 
 Stage 4 が全 40 層 `Errs=0 PASS!` で完了したら、中間フォルダの `--mxfp4-dir`（`271 GiB`）は削除して構いません（推論実行時は **MXFP4 重みゼロ** で動作します）。

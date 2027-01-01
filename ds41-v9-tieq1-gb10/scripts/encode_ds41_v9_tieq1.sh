@@ -30,6 +30,7 @@ TXDR_DIR="${TXDR_DIR:-}"
 START_LAYER=0
 END_LAYER=40
 USE_LDLQ=0
+USE_ORIG_V1=0
 SKIP_MXFP4=0
 SKIP_CALIB=0
 SKIP_TIEQ1=0
@@ -53,6 +54,7 @@ Optional flags:
   --bin-dir DIR        Directory containing compiled binaries (default: auto bin/ or build/)
   --start-layer N      First layer index inclusive (default: 0)
   --end-layer N        Last layer index exclusive (default: 40)
+  --orig-tieq-v1       Encode faithful Original TIEQ v1 (Q_L * blockdiag(H_64) + exact DP {4b LM, 2b E_8, 1b Sign}, ZERO Trellis, ZERO LDLQ, 97.25 GiB = 1.534 bpp eff)
   --ldlq               Use convert_tieq1x3_ldlq instead of convert_mxfp4_to_tieq1x3
   --cache-gb F         RAM cache budget for calibration collection (default: 96.0)
   --no-verify          Skip inline GPU 0-error verification in Stage 4 (not recommended)
@@ -83,6 +85,7 @@ while [[ $# -gt 0 ]]; do
     --start-layer) START_LAYER="$2"; shift 2 ;;
     --end-layer)   END_LAYER="$2"; shift 2 ;;
     --cache-gb)    CACHE_GB="$2"; shift 2 ;;
+    --orig-tieq-v1) USE_ORIG_V1=1; SKIP_TXDR=1; shift ;;
     --ldlq)        USE_LDLQ=1; shift ;;
     --no-verify)   VERIFY_TXDR=0; shift ;;
     --skip-mxfp4)  SKIP_MXFP4=1; shift ;;
@@ -135,7 +138,13 @@ echo "  BIN_DIR    : ${BIN_DIR}"
 echo "  GGUF_DIR   : ${GGUF_DIR:-<skipped>}"
 echo "  MXFP4_DIR  : ${MXFP4_DIR}"
 echo "  CALIB_FILE : ${CALIB_FILE}"
-echo "  TIEQ1_DIR  : ${TIEQ1_DIR} (mode=$( [[ ${USE_LDLQ} -eq 1 ]] && echo LDLQ || echo TIEQ1x3 ))"
+MODE_LABEL="TIEQ1x3"
+if [[ "${USE_ORIG_V1}" -eq 1 ]]; then
+  MODE_LABEL="Original-TIEQ-v1 (Q_L * H_64 + E8/LM/1b, ZERO Trellis)"
+elif [[ "${USE_LDLQ}" -eq 1 ]]; then
+  MODE_LABEL="TIEQ1x3-LDLQ"
+fi
+echo "  TIEQ1_DIR  : ${TIEQ1_DIR} (mode=${MODE_LABEL})"
 echo "  TXDR_DIR   : ${TXDR_DIR:-<skipped>} (verify=${VERIFY_TXDR})"
 echo "  LAYERS     : [${START_LAYER} .. ${END_LAYER})"
 echo "=============================================================================="
@@ -177,9 +186,34 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# Stage 3: MXFP4 -> SynapseDirect-TIEQ1 (1.531 bpw, 97.03 GiB RAM-resident)
+# Stage 3: MXFP4 -> Original TIEQ v1 (1.534 bpp) OR SynapseDirect-TIEQ1x3 (1.531 bpw)
 # ------------------------------------------------------------------------------
 if [[ "${SKIP_TIEQ1}" -eq 0 ]]; then
+  if [[ "${USE_ORIG_V1}" -eq 1 ]]; then
+    require_bin convert_mxfp4_to_tieq_v1_e8
+    echo "[Stage 3/4] Encoding Original TIEQ v1 (Q_L * H_64 + E_8/LM/1b) -> ${TIEQ1_DIR}"
+    for (( il = START_LAYER; il < END_LAYER; ++il )); do
+      LSTR=$(printf "%02d" "${il}")
+      IN_MX="${MXFP4_DIR}/hot-${LSTR}.bin"
+      OUT_T1="${TIEQ1_DIR}/hot-${LSTR}.bin"
+      OUT_M="${TIEQ1_DIR}/meta-${LSTR}.bin"
+      if [[ -s "${OUT_T1}" && -s "${OUT_M}" ]]; then
+        echo "  [L${LSTR}] Already encoded, skipping."
+        continue
+      fi
+      run_cmd "${BIN_DIR}/convert_mxfp4_to_tieq_v1_e8" \
+        --layer "${il}" \
+        --mx-bin "${IN_MX}" \
+        --calib-bin "${CALIB_FILE}" \
+        --out-dir "${TIEQ1_DIR}"
+    done
+    if [[ "${START_LAYER}" -eq 0 && "${END_LAYER}" -eq 40 ]]; then
+      echo "  [Stage 3/4] Finalizing ${TIEQ1_DIR}/tieq_v1_meta.bin and ${TIEQ1_DIR}/ql_int8.bin"
+      run_cmd "${BIN_DIR}/convert_mxfp4_to_tieq_v1_e8" \
+        --finalize-meta \
+        --out-dir "${TIEQ1_DIR}"
+    fi
+  else
   CONV_BIN="convert_mxfp4_to_tieq1x3"
   if [[ "${USE_LDLQ}" -eq 1 ]]; then
     CONV_BIN="convert_tieq1x3_ldlq"
@@ -225,6 +259,7 @@ if [[ "${SKIP_TIEQ1}" -eq 0 ]]; then
       echo "[ERROR] Expected 15360 bytes in tieq1x3_m.bin, got ${BYTES}" >&2
       exit 1
     fi
+  fi
   fi
 else
   echo "[Stage 3/4] Skipped (--skip-tieq1)"

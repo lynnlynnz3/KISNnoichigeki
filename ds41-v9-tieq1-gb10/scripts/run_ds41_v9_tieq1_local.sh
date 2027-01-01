@@ -16,14 +16,14 @@ PM_ANGLE="${PM_ANGLE:-0.45}"
 PM_SUB_FF="${PM_SUB_FF:-1152}"
 KL_LAYER="${KL_LAYER:-30}"
 
-if [[ -z "${GGUF_DIR}" || -z "${TIEQ1_DIR}" || -z "${TXDR_DIR}" ]]; then
+if [[ -z "${GGUF_DIR}" || -z "${TIEQ1_DIR}" ]]; then
   cat >&2 <<'USAGE'
 Error: Required directory environment variables are not set.
 
 Usage:
   GGUF_DIR=/path/to/ds41_gguf \
-  TIEQ1_DIR=/path/to/ds41_tieq1_153b_pack \
-  TXDR_DIR=/path/to/ds41_txdr_tieq1_pack \
+  TIEQ1_DIR=/path/to/ds41_orig_tieq_v1_pack \
+  [TXDR_DIR=/path/to/ds41_txdr_tieq1_pack] \
   [DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf] \
   ./scripts/run_ds41_v9_tieq1_local.sh [extra sd_server flags...]
 USAGE
@@ -35,17 +35,24 @@ if [[ -n "${DSPARK_GGUF}" ]]; then
   DSPARK_ARGS=(--dspark "${DSPARK_GGUF}")
 fi
 
+CORR_ARGS=()
+if [[ -n "${TXDR_DIR}" ]]; then
+  CORR_ARGS=(
+    --delta-dir "${TXDR_DIR}"
+    --corr-automaton
+    --kl-layer "${KL_LAYER}"
+    --pm-mode 6
+    --pm-angle "${PM_ANGLE}"
+    --pm-sub-ff "${PM_SUB_FF}"
+  )
+fi
+
 exec env SD_GPU_IO_URING=0 SD_TXDR_PREFIX="${SD_TXDR_PREFIX:-0}" \
   "${ROOT_DIR}/build/sd_server" \
   --gguf-dir "${GGUF_DIR}" \
   --pack-dir "${TIEQ1_DIR}" \
-  --delta-dir "${TXDR_DIR}" \
+  "${CORR_ARGS[@]}" \
   "${DSPARK_ARGS[@]}" \
   --cache-gb "${CACHE_GB}" \
   --port "${PORT}" \
-  --corr-automaton \
-  --kl-layer "${KL_LAYER}" \
-  --pm-mode 6 \
-  --pm-angle "${PM_ANGLE}" \
-  --pm-sub-ff "${PM_SUB_FF}" \
   "$@"

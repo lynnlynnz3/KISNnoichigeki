@@ -313,6 +313,11 @@ int main(int argc, char** argv) {
     bool  corr_pm_conjugate = false;  // true で +/-theta 共役位相ペア 2 回照合
     int   corr_pm_sub_ff    = 1152;   // 縮退行列プローブ有効ニューロン数 (既定: 1152=1/2縮退, 0=全2304, 576=1/4縮退)
     int   corr_batch_max    = 1;      // 複数トークン一括 TXDR バッチ長 (既定1=単発+Pass1先読み最速; >1=実験用Batch-Union)
+    bool  corr_ooo_async    = false;  // 単一リクエスト非同期 OoO TXDR 検証 (opt-in: --corr-ooo, 先行 TIEQ1 + 裏 40 層 TXDR + 不一致時ロールバック)
+    // 非同期 OoO 検証ウィンドウの最大先行トークン数 (kCompStateRingSlots=64 と kRawKvRingSlots-SWA=128 未満を厳守)
+    // 直前に不一致ロールバックが起きた直後 (corr_hyst=1) は連続訂正クラスタによる無駄打ちを防ぐため 8 トークンへ自動縮小。
+    constexpr int kCorrOooMaxSpecWindowTokens  = 48;
+    constexpr int kCorrOooHystSpecWindowTokens = 8;
     bool use_dspark = true;
     int max_parallel = 2;
     std::string automaton_matrix_path;
@@ -336,6 +341,7 @@ int main(int argc, char** argv) {
                 "  --kl-layer <0..39>     Start layer for PM6_Sim probe (default: 30)\n"
                 "  --delta-layers <spec>  Restrict TXDR correction layers, e.g. 0-39 or 10-29\n"
                 "  --corr-batch <1..16>   Batch-TXDR verify width (default: 1; >1 experimental)\n"
+                "  --corr-ooo             Enable single-request deferred async OoO TXDR verify + rollback (opt-in)\n"
                 "  --dspark <file>        Optional DSpark speculative drafter GGUF (omitted => --no-dspark)\n"
                 "  --no-dspark            Disable speculative drafting\n"
                 "  --port <N>             HTTP listen port (default: 18445)\n"
@@ -371,6 +377,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--pm-conj") == 0) corr_pm_conjugate = true;
         else if (std::strcmp(argv[i], "--pm-sub-ff") == 0 && i + 1 < argc) corr_pm_sub_ff = std::max(0, std::min(2304, std::atoi(argv[++i])));
         else if (std::strcmp(argv[i], "--corr-batch") == 0 && i + 1 < argc) corr_batch_max = std::max(1, std::min(16, std::atoi(argv[++i])));
+        else if (std::strcmp(argv[i], "--corr-ooo") == 0) corr_ooo_async = true;
         else if (std::strcmp(argv[i], "--2stage-paired") == 0) opts.two_stage_paired = true;
         else if (std::strcmp(argv[i], "--delta-layers") == 0 && i + 1 < argc) {
             std::string spec(argv[++i]);
@@ -496,9 +503,9 @@ int main(int argc, char** argv) {
     }
     if (corr_automaton && model.moe().has_delta()) {
         model.set_tail_capture_layer(kl_start_layer);
-        std::printf("[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v5 ENABLED: L%02d-39 mode=%d angle=%.2frad conj=%s sub_ff=%d corr_batch=%d -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)\n",
+        std::printf("[sd_server] ZERO-PARAM PHASE-MODULATION AUTOMATON v5 ENABLED: L%02d-39 mode=%d angle=%.2frad conj=%s sub_ff=%d corr_batch=%d corr_ooo=%s -> TXDR-TIEQ1 (0 GiB extra RAM, 0 prob thresholds!)\n",
                     kl_start_layer, corr_pm_mode, corr_pm_angle_rad, corr_pm_conjugate ? "ON(+-)" : "OFF(1x)",
-                    corr_pm_sub_ff > 0 ? corr_pm_sub_ff : 2304, corr_batch_max);
+                    corr_pm_sub_ff > 0 ? corr_pm_sub_ff : 2304, corr_batch_max, corr_ooo_async ? "ON(6-bank)" : "OFF");
     }
     if (kl_perturb_thresh > 0.0f && model.moe().has_delta()) {
         model.set_tail_capture_layer(kl_start_layer);
@@ -566,6 +573,25 @@ int main(int argc, char** argv) {
         int n_draft_proposed = 0;
         int n_draft_accepted = 0;
         int ooo_switches = 0;
+
+        // 単一リクエスト遅延 OoO TXDR 検証バッファ (--corr-ooo 有効時のみ使用)
+        // 不変条件:
+        //   - ooo_buf は未送信の先行 TIEQ1 予測列。sl.pos0 == ooo_win_pos0 + ooo_buf.size() を常に維持する。
+        //   - ooo_triggers 先頭は model.is_async_txdr_active() で現在非同期検証中の発火点。
+        struct DeferredTriggerEntry {
+            int     pos      = 0;  // 検証対象 KV 位置 [tokens]
+            int32_t in_tok   = 0;  // モデル入力トークン ID
+            int32_t cand_tok = 0;  // TIEQ1 予測候補トークン ID
+            int     buf_idx  = 0;  // ooo_buf 内インデックス
+            std::vector<int32_t> pass1_hints;
+        };
+        int ooo_win_pos0 = 0;
+        std::vector<int32_t> ooo_buf;
+        bool ooo_buf_hit_eog = false;
+        std::deque<DeferredTriggerEntry> ooo_triggers;
+        int n_ooo_async_matched = 0;
+        int n_ooo_async_flipped = 0;
+        int n_ooo_spec_saved_toks = 0;
 
         std::chrono::steady_clock::time_point t_req0{};
         std::chrono::steady_clock::time_point t_dec0{};
@@ -785,6 +811,12 @@ int main(int argc, char** argv) {
 
     auto finalize_slot = [&](std::unique_ptr<ActiveSlot>& sl_ptr) {
         ActiveSlot& sl = *sl_ptr;
+        if (model.is_async_txdr_active() && model.async_txdr_slot() == sl.slot_id) {
+            model.cancel_async_txdr_verify();
+        }
+        sl.ooo_buf.clear();
+        sl.ooo_triggers.clear();
+        sl.ooo_buf_hit_eog = false;
         const auto t_dec_end = std::chrono::steady_clock::now();
         const double decode_ms = (sl.n_rounds > 0 || sl.n_gen > 1)
             ? std::chrono::duration<double, std::milli>(t_dec_end - sl.t_dec0).count()
@@ -802,7 +834,7 @@ int main(int argc, char** argv) {
         const double d_io_ms    = model.moe().stat_miss_io_ms() - sl.io_ms0;
         const double d_eg_ms    = model.engram().wait_io_ms() - sl.eg_ms0;
 
-        std::printf("[REQ s%d] %s prompt=%d (reused=%d, %.1f ms, %.1f t/s) gen=%d (%.1f ms, %.2f t/s) rounds=%d mean=%.2f acc=%d/%d dft=%.1fms vrf=%.1fms io=%.1fms eg=%.1fms hit=%llu/%llu la=%llu/%llu ela=%llu/%llu trim=%llu(save=%llu) ooo_sw=%d harq=%d/%d(%.1fms) kl=%d/%d(%.1fms) cw=%d/%d/%db(%.1fms)\n",
+        std::printf("[REQ s%d] %s prompt=%d (reused=%d, %.1f ms, %.1f t/s) gen=%d (%.1f ms, %.2f t/s) rounds=%d mean=%.2f acc=%d/%d dft=%.1fms vrf=%.1fms io=%.1fms eg=%.1fms hit=%llu/%llu la=%llu/%llu ela=%llu/%llu trim=%llu(save=%llu) ooo_sw=%d harq=%d/%d(%.1fms) kl=%d/%d(%.1fms) cw=%d/%d/%db(%.1fms) ooo_txdr=%d/%d(saved=%d)\n",
                     sl.slot_id, sl.req.is_chat ? "chat" : "comp", sl.n_prompt, sl.reused_len, sl.prompt_ms, prompt_tps,
                     sl.n_gen, decode_ms, pred_tps, sl.n_rounds, mean_len,
                     sl.n_draft_accepted, sl.n_draft_proposed,
@@ -818,7 +850,8 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(model.moe().total_early_la_submitted()),
                     static_cast<unsigned long long>(d_trim),
                     static_cast<unsigned long long>(d_tsave),
-                    sl.ooo_switches, sl.n_harq_flipped, sl.n_harq_checked, sl.total_harq_ms, sl.n_kl_triggered, sl.n_kl_checked, sl.total_kl_ms, sl.n_cw_flipped, sl.n_cw_tokens, sl.n_cw_boards, sl.total_cw_ms);
+                    sl.ooo_switches, sl.n_harq_flipped, sl.n_harq_checked, sl.total_harq_ms, sl.n_kl_triggered, sl.n_kl_checked, sl.total_kl_ms, sl.n_cw_flipped, sl.n_cw_tokens, sl.n_cw_boards, sl.total_cw_ms,
+                    sl.n_ooo_async_matched, sl.n_ooo_async_flipped, sl.n_ooo_spec_saved_toks);
         if (use_matrix_auto) {
             std::printf("%s\n", matrix_auto.format_summary().c_str());
             if (!automaton_matrix_path.empty()) {
@@ -1329,6 +1362,100 @@ int main(int argc, char** argv) {
             model.set_active_slot(s);
             if (use_dspark) drafter.set_active_slot(s);
 
+            // ================================================================
+            // 単一リクエスト遅延 OoO TXDR 検証ポール・確定・ロールバック (--corr-ooo)
+            //   - NVMe 先読みが完了した層だけを非ブロッキングで GPU 実行 (~0.6ms/層) し、
+            //     未完了なら通常 TIEQ1 先行生成へ戻ることで SSD 待ちを裏に隠蔽する。
+            // ================================================================
+            if (corr_ooo_async && corr_automaton && model.moe().has_delta() && !sl.ooo_triggers.empty()) {
+                const int active_win_cap = (sl.corr_hyst > 0) ? kCorrOooHystSpecWindowTokens : kCorrOooMaxSpecWindowTokens;
+                const int total_spec_gen = sl.n_gen + static_cast<int>(sl.ooo_buf.size());
+                const bool can_spec_continue = !sl.ooo_buf_hit_eog &&
+                                               (total_spec_gen < sl.req.max_tokens) &&
+                                               (static_cast<int>(sl.ooo_buf.size()) < active_win_cap) &&
+                                               (sl.pos0 < opts.max_ctx - 16) &&
+                                               !sl.client_gone;
+                const auto ts0 = std::chrono::steady_clock::now();
+                model.step_async_txdr_verify(!can_spec_continue);
+                sl.total_harq_ms += std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - ts0).count();
+
+                if (model.is_async_txdr_ready_to_finish()) {
+                    const auto tf0 = std::chrono::steady_clock::now();
+                    bool matched = false;
+                    const int32_t txdr_tok = model.finish_async_txdr_verify(matched);
+                    sl.total_harq_ms += std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - tf0).count();
+                    ++sl.n_harq_checked;
+
+                    const ActiveSlot::DeferredTriggerEntry trig = std::move(sl.ooo_triggers.front());
+                    sl.ooo_triggers.pop_front();
+
+                    if (matched) {
+                        // 一致 (空振り): 次の未検証発火点 (またはバッファ末尾) までを一括確定送信!
+                        ++sl.n_ooo_async_matched;
+                        sl.corr_hyst = 0;
+                        const int n_confirm = sl.ooo_triggers.empty()
+                                            ? static_cast<int>(sl.ooo_buf.size())
+                                            : std::min(static_cast<int>(sl.ooo_buf.size()), sl.ooo_triggers.front().buf_idx);
+                        sl.n_ooo_spec_saved_toks += std::max(0, n_confirm - 1);
+                        for (int ci = 0; ci < n_confirm; ++ci) {
+                            const int32_t ct = sl.ooo_buf[static_cast<size_t>(ci)];
+                            if (tokenizer.is_eog(ct)) {
+                                sl.finish_reason = "stop";
+                                break;
+                            }
+                            emit_piece(sl, ct);
+                            ++sl.n_gen;
+                            if (sl.client_gone || sl.n_gen >= sl.req.max_tokens) break;
+                        }
+                        sl.ooo_buf.erase(sl.ooo_buf.begin(), sl.ooo_buf.begin() + n_confirm);
+                        sl.ooo_win_pos0 += n_confirm;
+                        for (auto& rem_trig : sl.ooo_triggers) {
+                            rem_trig.buf_idx -= n_confirm;
+                        }
+                        if (sl.ooo_buf.empty()) sl.ooo_buf_hit_eog = false;
+
+                        if (sl.finish_reason == "stop" || sl.n_gen >= sl.req.max_tokens || sl.client_gone || sl.pos0 >= opts.max_ctx - 16) {
+                            finalize_slot(slots[s]);
+                            continue;
+                        }
+                        if (!sl.ooo_triggers.empty()) {
+                            const auto tb0 = std::chrono::steady_clock::now();
+                            const auto& nxt = sl.ooo_triggers.front();
+                            model.begin_async_txdr_verify(s, nxt.pos, nxt.in_tok, nxt.cand_tok, nxt.pass1_hints);
+                            sl.total_harq_ms += std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - tb0).count();
+                        }
+                        continue;
+                    } else {
+                        // 不一致: 先行バッファを破棄し、trig.pos + 1 へ KV / DSpark を厳密ロールバック!
+                        ++sl.n_harq_flipped;
+                        ++sl.n_ooo_async_flipped;
+                        sl.corr_hyst = 1;
+                        sl.ooo_buf.clear();
+                        sl.ooo_triggers.clear();
+                        sl.ooo_buf_hit_eog = false;
+                        sl.pos0 = trig.pos + 1;
+                        model.truncate_history_slot(s, sl.pos0);
+                        if (sl.req.active_dspark) {
+                            drafter.inject_target_hidden(model, trig.pos, 1);
+                        }
+                        if (tokenizer.is_eog(txdr_tok)) {
+                            sl.finish_reason = "stop";
+                        } else {
+                            emit_piece(sl, txdr_tok);
+                            ++sl.n_gen;
+                            sl.id_last = txdr_tok;
+                        }
+                        if (sl.finish_reason == "stop" || sl.n_gen >= sl.req.max_tokens || sl.client_gone || sl.pos0 >= opts.max_ctx - 16) {
+                            finalize_slot(slots[s]);
+                        }
+                        continue;
+                    }
+                }
+            }
+
             const auto trd0 = std::chrono::steady_clock::now();
             const uint64_t r_hit0 = model.moe().total_hit_exps();
             const uint64_t r_miss0 = model.moe().total_miss_exps();
@@ -1336,11 +1463,16 @@ int main(int argc, char** argv) {
             const uint64_t r_las0 = model.moe().total_la_submitted();
             const double   r_io0  = model.moe().stat_miss_io_ms();
 
+            const int active_win_cap_b1 = (sl.corr_hyst > 0) ? kCorrOooHystSpecWindowTokens : kCorrOooMaxSpecWindowTokens;
+            const int rem_gen_budget = sl.req.max_tokens - (sl.n_gen + static_cast<int>(sl.ooo_buf.size()));
+            const int rem_win_budget = sl.ooo_triggers.empty()
+                                     ? rem_gen_budget
+                                     : std::min(rem_gen_budget, active_win_cap_b1 - static_cast<int>(sl.ooo_buf.size()));
             std::vector<int32_t> draft_toks;
             std::vector<float> draft_confs;
-            if (sl.req.active_dspark && (sl.req.max_tokens - sl.n_gen) >= 2) {
+            if (sl.req.active_dspark && rem_win_budget >= 2) {
                 const auto td0 = std::chrono::steady_clock::now();
-                const int nm = std::min(draft_n_max, sl.req.max_tokens - sl.n_gen);
+                const int nm = std::min(draft_n_max, rem_win_budget);
                 const float dspark_floor = use_matrix_auto ? std::min(draft_p_min, 0.32f) : draft_p_min;
                 drafter.draft_block(model, sl.id_last, sl.pos0, nm, draft_n_min, dspark_floor, draft_toks, &draft_confs);
                 sl.total_draft_ms += std::chrono::duration<double, std::milli>(
@@ -1535,6 +1667,92 @@ int main(int argc, char** argv) {
                     const bool d2 = (corr_pm_conjugate && idx < p2_toks.size() && p2_toks[idx] != t_q);
                     return (d1 || d2);
                 };
+
+                // ============================================================
+                // 単一リクエスト遅延 OoO 検証パス (--corr-ooo):
+                //   - 非発火時は即座に送信 (遅延ゼロ)。
+                //   - 発火時は止めずに ooo_buf へ積んで裏 40 層 TXDR を開始し、
+                //     先行ラウンドを回しながら空振り 65% の SSD 待ちを裏に隠蔽する。
+                // ============================================================
+                if (corr_ooo_async) {
+                    const bool was_in_ooo = !sl.ooo_triggers.empty();
+                    int n_step_added = 0;
+                    int32_t last_step_tok = sl.id_last;
+                    bool started_new_ooo = false;
+
+                    for (size_t i = 0; i <= n_verify_draft; ++i) {
+                        const int32_t t_q = pick_next_b1(sl, static_cast<int>(i));
+                        const int32_t argmax_q = (sl.req.temperature <= 1e-4f) ? t_q : model.argmax_logit(static_cast<int>(i));
+                        const bool is_flagged = probe_disagrees(i, argmax_q);
+                        const bool draft_ok = (i < n_verify_draft && t_q == draft_toks[i]);
+
+                        if (!was_in_ooo && !started_new_ooo && !is_flagged) {
+                            // 通常ストリーミング経路 (未発火: 即座に確定送信)
+                            sl.corr_hyst = 0;
+                            ++n_step_added;
+                            if (draft_ok) ++sl.n_draft_accepted;
+                            if (tokenizer.is_eog(t_q)) {
+                                sl.finish_reason = "stop";
+                                break;
+                            }
+                            emit_piece(sl, t_q);
+                            ++sl.n_gen;
+                            last_step_tok = t_q;
+                            if (sl.client_gone || sl.n_gen >= sl.req.max_tokens || !draft_ok) break;
+                        } else {
+                            // 遅延 OoO ウィンドウ開始または継続: 送信せず ooo_buf へ積む
+                            if (!was_in_ooo && !started_new_ooo) {
+                                sl.ooo_win_pos0 = sl.pos0 + static_cast<int>(i);
+                                started_new_ooo = true;
+                            }
+                            const int buf_idx = static_cast<int>(sl.ooo_buf.size());
+                            sl.ooo_buf.push_back(t_q);
+                            ++n_step_added;
+                            if (draft_ok) ++sl.n_draft_accepted;
+                            if (is_flagged) {
+                                ++sl.n_kl_triggered;
+                                ActiveSlot::DeferredTriggerEntry ent{};
+                                ent.pos      = sl.pos0 + static_cast<int>(i);
+                                ent.in_tok   = verify_batch[i];
+                                ent.cand_tok = t_q;
+                                ent.buf_idx  = buf_idx;
+                                model.moe().capture_pass1_top_ids_for_token(static_cast<int>(i), ent.pass1_hints);
+                                sl.ooo_triggers.push_back(std::move(ent));
+                            }
+                            last_step_tok = t_q;
+                            if (tokenizer.is_eog(t_q)) {
+                                sl.ooo_buf_hit_eog = true;
+                                break;
+                            }
+                            const int tot_gen_now = sl.n_gen + static_cast<int>(sl.ooo_buf.size());
+                            if (tot_gen_now >= sl.req.max_tokens ||
+                                static_cast<int>(sl.ooo_buf.size()) >= kCorrOooMaxSpecWindowTokens ||
+                                !draft_ok) {
+                                break;
+                            }
+                        }
+                    }
+
+                    if (sl.req.active_dspark && n_step_added > 0) {
+                        drafter.inject_target_hidden(model, sl.pos0, n_step_added);
+                    }
+                    sl.pos0 += n_step_added;
+                    sl.id_last = last_step_tok;
+                    model.truncate_history_slot(s, sl.pos0);
+
+                    if (started_new_ooo && !sl.ooo_triggers.empty()) {
+                        const auto tb0 = std::chrono::steady_clock::now();
+                        const auto& first_trig = sl.ooo_triggers.front();
+                        model.begin_async_txdr_verify(s, first_trig.pos, first_trig.in_tok, first_trig.cand_tok, first_trig.pass1_hints);
+                        sl.total_harq_ms += std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - tb0).count();
+                    }
+                    if (sl.ooo_triggers.empty() &&
+                        (sl.finish_reason == "stop" || sl.n_gen >= sl.req.max_tokens || sl.client_gone || sl.pos0 >= opts.max_ctx - 16)) {
+                        finalize_slot(slots[s]);
+                    }
+                    continue;
+                }
 
                 // 複数トークン一括 TXDR (Batch-Union): 1 回の 40 層 TXDR 読込で最大 corr_batch_max トークンを厳密検証する。
                 // 非反転率 ~70% の特性を活かし、単発 TXDR (M=1, 6 exp/layer で 16 I/O ワーカーが遊休) を

@@ -48,12 +48,13 @@ server: $(BUILD_DIR)/sd_server $(BUILD_DIR)/tcp_pack_srv_sf
 
 tools: $(BUILD_DIR)/gguf_to_ds41_exact_pack \
        $(BUILD_DIR)/bench_collect_tieq1_calib \
+       $(BUILD_DIR)/convert_mxfp4_to_tieq_v1_e8 \
        $(BUILD_DIR)/convert_mxfp4_to_tieq1x3 \
        $(BUILD_DIR)/convert_tieq1x3_ldlq \
        $(BUILD_DIR)/convert_txdr_tieq1 \
        $(BUILD_DIR)/gen_txdr_tieq1_lut
 
-gate1: $(BUILD_DIR)/bench_txdr_tieq1_gate1 $(BUILD_DIR)/bench_sd_gpu_layer
+gate1: $(BUILD_DIR)/bench_txdr_tieq1_gate1 $(BUILD_DIR)/bench_sd_gpu_layer $(BUILD_DIR)/bench_v9_scientific_audit
 
 $(BUILD_DIR)/sd_server: src/sd_server.cpp src/sd_dspark.cu src/sd_tokenizer.cpp \
                         src/sd_model.cu src/sd_tieq_moe.cu src/sd_attention.cu \
@@ -61,6 +62,7 @@ $(BUILD_DIR)/sd_server: src/sd_server.cpp src/sd_dspark.cu src/sd_tokenizer.cpp 
                         include/sd_config.hpp include/sd_gguf.hpp include/sd_dense_kernels.cuh \
                         include/sd_attention.cuh include/sd_engram.hpp include/sd_tieq_moe.cuh \
                         include/sd_tieq_svq8_lut.cuh include/sd_tieq_v3_lut.cuh \
+                        include/sd_tieq_e8_lut.cuh \
                         include/sd_txdr_lut.cuh include/sd_txdr_tieq1_lut.cuh \
                         include/sd_model.hpp include/sd_dspark.cuh include/sd_tokenizer.hpp \
                         | $(BUILD_DIR)
@@ -102,6 +104,9 @@ $(BUILD_DIR)/bench_collect_tieq1_calib: src/bench_collect_tieq1_calib.cu src/sd_
 		src/sd_gguf.cpp \
 		-o $@ $(LDFLAGS)
 
+$(BUILD_DIR)/convert_mxfp4_to_tieq_v1_e8: src/convert_mxfp4_to_tieq_v1_e8.cu include/sd_tieq_e8_lut.cuh | $(BUILD_DIR)
+	$(NVCC) $(NVCCFLAGS) src/convert_mxfp4_to_tieq_v1_e8.cu -o $@ $(LDFLAGS) -lcusolver
+
 $(BUILD_DIR)/convert_mxfp4_to_tieq1x3: src/convert_mxfp4_to_tieq1x3.cu include/sd_tieq_v3_lut.cuh | $(BUILD_DIR)
 	$(NVCC) $(NVCCFLAGS) src/convert_mxfp4_to_tieq1x3.cu -o $@ $(LDFLAGS)
 
@@ -121,6 +126,27 @@ $(BUILD_DIR)/bench_sd_gpu_layer: src/bench_sd_gpu_layer.cu src/sd_dense_kernels.
                                  include/sd_config.hpp include/sd_gguf.hpp include/sd_dense_kernels.cuh \
                                  | $(BUILD_DIR)
 	$(NVCC) $(NVCCFLAGS) src/bench_sd_gpu_layer.cu src/sd_dense_kernels.cu src/sd_gguf.cpp -o $@ $(LDFLAGS)
+
+$(BUILD_DIR)/bench_v9_scientific_audit: src/bench_v9_scientific_audit.cu src/sd_tokenizer.cpp \
+                                        src/sd_model.cu src/sd_tieq_moe.cu src/sd_attention.cu \
+                                        src/sd_engram.cu src/sd_dense_kernels.cu src/sd_gguf.cpp \
+                                        include/sd_config.hpp include/sd_gguf.hpp include/sd_dense_kernels.cuh \
+                                        include/sd_attention.cuh include/sd_engram.hpp include/sd_tieq_moe.cuh \
+                                        include/sd_tieq_svq8_lut.cuh include/sd_tieq_v3_lut.cuh \
+                                        include/sd_tieq_e8_lut.cuh \
+                                        include/sd_txdr_lut.cuh include/sd_txdr_tieq1_lut.cuh \
+                                        include/sd_model.hpp include/sd_tokenizer.hpp \
+                                        | $(BUILD_DIR)
+	$(NVCC) $(NVCCFLAGS) \
+		src/bench_v9_scientific_audit.cu \
+		src/sd_tokenizer.cpp \
+		src/sd_model.cu \
+		src/sd_tieq_moe.cu \
+		src/sd_attention.cu \
+		src/sd_engram.cu \
+		src/sd_dense_kernels.cu \
+		src/sd_gguf.cpp \
+		-o $@ $(LDFLAGS)
 
 clean:
 	rm -rf $(BUILD_DIR)
