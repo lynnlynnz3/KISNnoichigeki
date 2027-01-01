@@ -111,6 +111,29 @@ Measured back-to-back on the **exact same stock PCIe Gen4 NVMe DGX Spark GB10** 
 
 *(Honesty note: `ds41-fast` and `V9 Local Full` used `max_tokens=192`, while `V9 Prefix-1` in `v9_layer_prefix_ab.json` used `max_tokens=128`, truncating `ja_history`, `math_proof`, and `arith_32278` before EOG. Bit-exact weight restoration (`0 / 543.6B` bit diffs in `TXDR-TIEQ1`) is distinct from end-to-end logit identity under selective triggering. On official `speedbench --mode balanced` on this same stock Gen4 Spark + CUDA 13.0, `ds41-fast v0.22.1` measured `11.2 tok/s` C1 geomean Decode / `7.18 tok/s` E2E, `11.83` C4, `11.89` C8; its published `21.8 tok/s` uses Gen5 `10 GB/s` NVMe + CUDA 13.5.79.)*
 
+### 2D. Verified Re-Benchmark (Latest Release `7d82775`, CUDA 13.2, Native `MXFP4` DSpark & 100GbE SSD RAID + Page-Cache TXDR)
+
+Fresh apples-to-apples re-benchmark across **9 configurations** on **1× DGX Spark GB10** (`117 GiB` UMA, CUDA `13.2`, strict **`Swap = 0 B`** verified before and after every run) using 6 deterministic multi-genre prompts (`T = 0.0`: `math_4385`, `jp_history_jokyu`, `med_diabetes`, `code_lru`, `think_high_harmonic` with `reasoning_effort="high"`, and 256-token `long_gen_256`) + 1 interactive chat sanity check (`T = 0.6, top_p = 1.0`). Full unedited responses & per-prompt stats: [`benchmarks/ds41_v9_gb10_rebench_20270102.json`](benchmarks/ds41_v9_gb10_rebench_20270102.json).
+
+- **Live 100GbE RoCEv2 RDMA Link Baseline** (`4 MiB` messages, MTU `9000`, `4×25G` peer link): **RDMA READ = `98.02 Gb/s` (`12.25 GB/s`, `11.41 GiB/s`)**, **RDMA WRITE = `98.03 Gb/s` (`12.25 GB/s`, `11.41 GiB/s`)**.
+- **Transport Note**: `ds41-tieq`'s `sd_server` streams `TXDR-TIEQ1` over the 100GbE link using zero-copy `sendfile()` TCP (`tcp_pack_srv_sf`) backed by the peer's NVMe SSD RAID + `120 GiB` Linux RAM page cache (not raw IB verbs).
+
+| Configuration (`Swap = 0 B` across all 9 runs, `6/6` Factual+Chat Pass) | Weighted Decode (`Σtok/Σs`) | `code_lru` | `think_high` (`<think>`) | `long_gen_256` | `math` / `med` | Mean tok/rnd (`acc%`) | TXDR `ms/trig` | Peak RAM |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Orig TIEQ v1` (100% RAM) + `--no-dspark` (`CACHE_GB=97.5`) | `13.97 tok/s` | `13.97` | `13.93` | `13.83` | `14.29` / `14.26` | `1.00` (OFF) | — | `110.2 GiB` |
+| `Orig TIEQ v1` + `Q2_K` DSpark (`4.85 GiB`, `CACHE_GB=92.0`) | `21.71 tok/s` | **`29.13`** | `22.97` | `19.13` | `17.49` / `17.42` | `2.64` (`74.0%`) | — | `111.9 GiB` |
+| **★ `Orig TIEQ v1` + Official `MXFP4` DSpark (`7.42 GiB`, `CACHE_GB=88.0`)** | **`22.94 tok/s`** | `28.38` | **`24.95`** | **`20.11`** | **`22.28` / `21.17`** | **`3.14`** (`67.2%`) | — | `110.5 GiB` |
+| `V9 TIEQ1+EB64` + **Local NVMe TXDR** + `PM6` + `Q2_K` DSpark (`91.5`) | `9.85 tok/s` | `24.31` | `10.21` | `7.27` | `10.30` / `14.81` | `2.82` (`71.6%`) | `682.2 ms` | `114.7 GiB` |
+| `V9 TIEQ1+EB64` + **Dual-Path TXDR** (Pass 1) + `PM6` + `Q2_K` DSpark (`91.5`) | `11.26 tok/s` | `24.83` | `13.50` | `8.20` | `10.92` / `14.63` | `2.94` (`76.7%`) | `643.8 ms` | `114.6 GiB` |
+| `V9 TIEQ1+EB64` + **Dual-Path TXDR** (Pass 1) + `PM6` + **`MXFP4` DSpark** (`88.0`) | `10.84 tok/s` | `24.04` | `10.95` | `8.19` | `12.95` / `14.30` | **`3.24`** (`66.3%`) | `611.6 ms` | `113.8 GiB` |
+| `V9 TIEQ1+EB64` + **Dual-Path TXDR** (Warm Peer Page Cache) + `Q2_K` (`91.5`) | `12.17 tok/s` | `25.37` | **`15.32`** | `8.65` | `12.54` / `16.04` | `2.87` (`75.9%`) | `487.5 ms` | `114.7 GiB` |
+| `V9 TIEQ1+EB64` + **Pure Remote 100GbE TXDR** (Pass 1, SSD RAID+Cache) | `13.06 tok/s` | `25.32` | `14.35` | **`10.70`** | `11.83` / `16.16` | `2.95` (`75.7%`) | `508.6 ms` | `114.6 GiB` |
+| **★ `V9 TIEQ1+EB64` + Pure Remote 100GbE TXDR (Warm Peer Page Cache)** | **`13.16 tok/s`** | **`27.35`** | `14.92` | `9.94` | **`12.77` / `17.28`** | `2.89` (`74.2%`) | **`479.5 ms`** | `114.8 GiB` |
+
+*Key findings*:
+1. **Official `dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf` (native `MXFP4` routed experts)** now runs out of the box via zero-spill CUDA kernels, reaching **`22.94 tok/s`** weighted (`24.95 tok/s` in `reasoning_effort="high"`, `3.14` tok/round) with `Swap = 0 B`.
+2. **100GbE SSD RAID + Peer RAM Page-Cache TXDR (`--delta-dir tcp://<peer>:19895`)** accelerates V9 `PM6_Sim` by **`+33.6%`** over standalone local NVMe (`9.85 → 13.16 tok/s`, cutting trigger latency `682.2 → 479.5 ms/trigger`) and outperforms Dual-Path (`12.17 tok/s`) when the peer holds hot TXDR layers in RAM page cache over the `12.25 GB/s` 100GbE link (eliminating local NVMe straggler tail and contention with base TIEQ1 miss I/O).
+
 ---
 
 ## 3. Honest Negative Results (What Did NOT Work)
