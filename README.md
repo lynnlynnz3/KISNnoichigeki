@@ -1,6 +1,15 @@
 # KISNnoichigeki V9 — Pure `TIEQ1` (`1.531 bpw`) + `TXDR-TIEQ1` Bit-Exact Residual + `PM6_Sim` Phase-Modulation Automaton (1× DGX Spark)
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 🚀 **[V9 Pure TIEQ1 Package (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README.md)** · 📦 **[V8.1 Pure MXFP4 Package (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 📘 **[ASCH Spec](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 🚀 **[V9 Pure TIEQ1 (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README.md)** · 📦 **[V8.1 Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 🧠 **[Kimi 2.78T (`kimi-k31-pro-gb10`)](kimi-k31-pro-gb10/README.md)** · 📄 **[Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
+
+### Quick Repository Map
+| Directory | Role | Recommended For |
+|---|---|---|
+| **[`ds41-v9-tieq1-gb10/`](ds41-v9-tieq1-gb10/README.md)** | **★ Current Flagship V9** — Pure `TIEQ1` (`1.531 bpw` 100% RAM) + `TXDR-TIEQ1` + Reduced-Matrix `PM6_Sim` | Single-node `DS41-552B` zero-SSD fast path + portable CUDA (`sm_121a` / `sm_120` / `sm_90` / `sm_89` / `sm_86` / `sm_70`) |
+| **[`ds41-mxfp4-lossless-gb10/`](ds41-mxfp4-lossless-gb10/README.md)** | **V8.1 `Synapse-Direct`** — Unmodified 4-bit MXFP4 (`KL=0`) + `'ASCH'` + NVMe/RoCEv2 | Generic `llama.cpp` drop-in (`DS41-552B` / `LingSante-560B` / `NemoChonk-422B`) |
+| **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)** | **Kimi-K3.1-Pro (2.78T)** Multi-GPU / Orchestra Engine | Running 2.78T MoE across heterogeneous GPUs / DRAM |
+| **[`paper/`](paper/KISN_ECC_KTR4_Preprint.pdf)** | Zenodo Preprint PDF (`v3.3`) | Citations & mathematical background |
+| **[`legacy/`](legacy/README.md)** | Archived V1–V7 experiments (`patches/`, `ds41-trellis-v2/`, `benchmarks/`, old V6 docs) | Historical reference only (not needed for V8.1 or V9) |
 
 ## ★ **V9 (Pure `TIEQ1` `1.531 bpw` 100% RAM + `TXDR-TIEQ1` Bit-Exact Residual + Zero-Param `PM6_Sim` Phase-Modulation Automaton)** — 2027-01-01
 
@@ -144,7 +153,7 @@ DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
 
 # 3. Optional Zero-Sudo 100GbE/200GbE RoCEv2 Pack Server with 80 GiB Tier-2 RAM Cache:
 g++ -O3 -std=c++17 ds41-mxfp4-lossless-gb10/src/kisn_v8_roce_pack_server.cpp -libverbs -lpthread -o kisn_v8_roce_pack_server
-./kisn_v8_roce_pack_server --pack-dir /mnt/nvme0/ds41_1214_exact_pack --host 192.168.100.11 --port 19420 --dram-cache-gib 80
+./kisn_v8_roce_pack_server --pack-dir /path/to/ds41_1214_exact_pack --host <PEER-IP> --port 19420 --dram-cache-gib 80
 
 # 4. Turnkey NemoChonk-Flash-422B & NemoChonk-Nano-95B Installer (upstream llama.cpp + V8 MXFP4 Latent-MoE CUDA op):
 ./ds41-mxfp4-lossless-gb10/scripts/install_nemochonk_v8_gb10.sh --install-dir /opt/kisn-v8-nemochonk
@@ -152,12 +161,13 @@ g++ -O3 -std=c++17 ds41-mxfp4-lossless-gb10/src/kisn_v8_roce_pack_server.cpp -li
 
 ---
 
-## 4. Previous Generations (Pre-V8 Archive & Sub-Modules)
+## 4. Previous Generations (`legacy/` Archive)
 
-All pre-V8 documentation (`ECC-KTR4` adaptive mixed-precision, 2.78T Kimi on `6× V100 + 2× RTX 3090`, visual & FPGA modules) has been moved to lower-tier archive pages:
+All pre-V8 documentation, patches, and experimental modules (`ECC-KTR4`, V2–V6 `llama.cpp` patches, visual & matrix-automaton prototypes) are cleanly archived under [`legacy/`](legacy/README.md) (not required to build or run V8.1 or V9):
 
-- **Archived Pre-V8 Main Guide**: [`docs/LEGACY_V1_V7_README_EN.md`](docs/LEGACY_V1_V7_README_EN.md) · [`docs/LEGACY_V1_V7_README_JA.md`](docs/LEGACY_V1_V7_README_JA.md)
-- **Sub-Modules**: [`ds41-mxfp4-lossless-gb10/`](ds41-mxfp4-lossless-gb10/README.md) (V8 Core) · [`ds41-trellis-v2/`](ds41-trellis-v2/README.md) (`ECC-KTR4`) · [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md) (Kimi 2.78T) · [`kisn-visual-ep/`](kisn-visual-ep/README.md) · [`kisn-matrix-automaton/`](kisn-matrix-automaton/README.md) · [Methodology](docs/BENCHMARKS_AND_METHODOLOGY_EN.md) · [Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)
+- **Archive Index**: [`legacy/README.md`](legacy/README.md)
+- **Archived Pre-V8 Main Guide**: [`legacy/docs/LEGACY_V1_V7_README_EN.md`](legacy/docs/LEGACY_V1_V7_README_EN.md) · [`legacy/docs/LEGACY_V1_V7_README_JA.md`](legacy/docs/LEGACY_V1_V7_README_JA.md)
+- **Archived Modules**: [`legacy/ds41-trellis-v2/`](legacy/ds41-trellis-v2/README.md) (`ECC-KTR4`) · [`legacy/kisn-visual-ep/`](legacy/kisn-visual-ep/README.md) · [`legacy/kisn-matrix-automaton/`](legacy/kisn-matrix-automaton/README.md) · [Methodology](legacy/docs/BENCHMARKS_AND_METHODOLOGY_EN.md) · [Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)
 
 ---
 

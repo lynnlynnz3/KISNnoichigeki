@@ -1,6 +1,15 @@
 # KISNnoichigeki V9 — 純 `TIEQ1` (`1.531 bpw`) ＋ `TXDR-TIEQ1` 完全ロスレス差分 ＋ `PM6_Sim` 位相変調オートマトン（DGX Spark 1 台）
 
-[🇬🇧 English](README.md) · 🚀 **[V9 純 TIEQ1 パッケージ (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README_JA.md)** · 📦 **[V8.1 Pure MXFP4 パッケージ (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 📘 **[ASCH 仕様・解説書](ds41-mxfp4-lossless-gb10/docs/ASCH_SPEC_AND_GUIDE.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
+[🇬🇧 English](README.md) · 🚀 **[V9 純 TIEQ1 (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README_JA.md)** · 📦 **[V8.1 Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 🧠 **[Kimi 2.78T (`kimi-k31-pro-gb10`)](kimi-k31-pro-gb10/README_JA.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
+
+### リポジトリ構成マップ（最短案内）
+| ディレクトリ | 役割 | おすすめ用途 |
+|---|---|---|
+| **[`ds41-v9-tieq1-gb10/`](ds41-v9-tieq1-gb10/README_JA.md)** | **★ 現行最新 V9** — 純 `TIEQ1` (`1.531 bpw` 全常駐) ＋ `TXDR-TIEQ1` ＋ 縮退行列 `PM6_Sim` | 単機 `DS41-552B` 通常経路 SSD ゼロ・複数 GPU 世代ビルド対応 (`sm_121a` / `sm_120` / `sm_90` / `sm_89` / `sm_86` / `sm_70`) |
+| **[`ds41-mxfp4-lossless-gb10/`](ds41-mxfp4-lossless-gb10/README_JA.md)** | **V8.1 `Synapse-Direct`** — 公式無改変 4-bit MXFP4 (`KL=0`) ＋ `'ASCH'` ＋ NVMe/RoCEv2 | 汎用 `llama.cpp` ドロップイン（`DS41-552B` / `LingSante-560B` / `NemoChonk-422B`） |
+| **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README_JA.md)** | **Kimi-K3.1-Pro (2.78T)** Multi-GPU / Orchestra エンジン | 2.78T MoE のマルチ GPU / DRAM 推論 |
+| **[`paper/`](paper/KISN_ECC_KTR4_Preprint.pdf)** | Zenodo 論文プレプリント PDF (`v3.3`) | 引用・理論詳細 |
+| **[`legacy/`](legacy/README.md)** | 旧世代 V1〜V7 アーカイブ（`patches/`, `ds41-trellis-v2/`, `benchmarks/`, 旧 V6 資料） | 過去記録の参照用（V8.1 / V9 のビルド・実行には不要） |
 
 ## ★ **V9（純 `TIEQ1` `1.531 bpw` 100% RAM 常駐 ＋ `TXDR-TIEQ1` 完全ロスレス差分 ＋ 確率閾値ゼロ `PM6_Sim` 位相変調オートマトン）** — 2027-01-01
 
@@ -144,7 +153,7 @@ DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
 
 # 3. （任意）80 GiB Tier-2 RAM キャッシュ付き Zero-Sudo 100GbE/200GbE RoCEv2 サーバ:
 g++ -O3 -std=c++17 ds41-mxfp4-lossless-gb10/src/kisn_v8_roce_pack_server.cpp -libverbs -lpthread -o kisn_v8_roce_pack_server
-./kisn_v8_roce_pack_server --pack-dir /mnt/nvme0/ds41_1214_exact_pack --host 192.168.100.11 --port 19420 --dram-cache-gib 80
+./kisn_v8_roce_pack_server --pack-dir /path/to/ds41_1214_exact_pack --host <PEER-IP> --port 19420 --dram-cache-gib 80
 
 # 4. NemoChonk-Flash-422B & NemoChonk-Nano-95B ワンコマンド導入キット（最新 llama.cpp + V8 MXFP4 Latent-MoE CUDA 統合）:
 ./ds41-mxfp4-lossless-gb10/scripts/install_nemochonk_v8_gb10.sh --install-dir /opt/kisn-v8-nemochonk
@@ -152,12 +161,13 @@ g++ -O3 -std=c++17 ds41-mxfp4-lossless-gb10/src/kisn_v8_roce_pack_server.cpp -li
 
 ---
 
-## 4. 旧世代アーカイブ（V8 以前 ＆ 各サブモジュール）
+## 4. 旧世代アーカイブ（`legacy/`）
 
-V8 以前のトップページ（`ECC-KTR4` 適応混合精度・中古 `6× V100 + 2× RTX 3090` PC での Kimi 2.78T・画像動画/FPGA モジュール等）は下層ページへ移動しました：
+V8 以前の過去資料・旧 `llama.cpp` パッチ（V2〜V6.6）・実験モジュール（`ECC-KTR4`・画像動画/FPGA 試作等）はすべて [`legacy/`](legacy/README.md) へ集約しました（V8.1 / V9 のビルド・実行には不要です）：
 
-- **V8 以前の旧トップページ（アーカイブ）**: [`docs/LEGACY_V1_V7_README_JA.md`](docs/LEGACY_V1_V7_README_JA.md) · [`docs/LEGACY_V1_V7_README_EN.md`](docs/LEGACY_V1_V7_README_EN.md)
-- **各サブモジュール**: [`ds41-mxfp4-lossless-gb10/`](ds41-mxfp4-lossless-gb10/README_JA.md)（V8 本体） · [`ds41-trellis-v2/`](ds41-trellis-v2/README_JA.md)（`ECC-KTR4`） · [`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README_JA.md)（Kimi 2.78T） · [`kisn-visual-ep/`](kisn-visual-ep/README_JA.md) · [`kisn-matrix-automaton/`](kisn-matrix-automaton/README_JA.md) · [測定法・解説](docs/BENCHMARKS_AND_METHODOLOGY_JA.md) · [論文 PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)
+- **アーカイブ一覧**: [`legacy/README.md`](legacy/README.md)
+- **V8 以前の旧トップページ**: [`legacy/docs/LEGACY_V1_V7_README_JA.md`](legacy/docs/LEGACY_V1_V7_README_JA.md) · [`legacy/docs/LEGACY_V1_V7_README_EN.md`](legacy/docs/LEGACY_V1_V7_README_EN.md)
+- **旧サブモジュール**: [`legacy/ds41-trellis-v2/`](legacy/ds41-trellis-v2/README_JA.md)（`ECC-KTR4`） · [`legacy/kisn-visual-ep/`](legacy/kisn-visual-ep/README_JA.md) · [`legacy/kisn-matrix-automaton/`](legacy/kisn-matrix-automaton/README_JA.md) · [測定法・解説](legacy/docs/BENCHMARKS_AND_METHODOLOGY_JA.md) · [論文 PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)
 
 ---
 
