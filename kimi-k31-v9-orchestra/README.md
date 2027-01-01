@@ -18,7 +18,7 @@ Zero-dependency MIT CUDA (`sm_70` Volta + `sm_86` Ampere dual fatbin, Zen2 `AVX2
 
 ## 1. Compression Breakdown & DGX Spark In-Memory Scaling (`2.78T` Kimi-K3.1-Pro)
 
-Measured directly on the live Orchestra store (`/mnt/nvme0/kimi-k31-v7-store`, `92` MoE layers × `896` experts × `3 × 3,072 × 3,584` = **`2.7227T` MoE params**):
+Measured directly on the live Orchestra store (`92` MoE layers × `896` experts × `3 × 3,072 × 3,584` = **`2.7227T` MoE params**):
 
 | Tier / Representation | Size | Effective Bitwidth | vs. Orig `NVFP4` (`1,495 GiB`) | vs. `BF16` (`~5.18 TiB`) |
 |---|---:|---:|---:|---:|
@@ -49,20 +49,86 @@ Measured directly on the live Orchestra store (`/mnt/nvme0/kimi-k31-v7-store`, `
 
 ---
 
-## 3. Build & Run (Zero Hardcoded Paths, No Weights Redistributed)
+## 3. Step 0: Converting Official `nvidia/Kimi-K3.1-Pro-NVFP4` `safetensors` → V9.2 Store + `DSpark`
+
+No GGUF conversion is needed for `Kimi-K3.1-Pro`. Both the C++17 OpenMP packer ([`src/kimi_v7_pack_converter.cpp`](src/kimi_v7_pack_converter.cpp)) and the resumable 96-shard streaming converter ([`scripts/kimi_v7_stream_convert_96shards.py`](scripts/kimi_v7_stream_convert_96shards.py)) are bundled directly in this folder with **zero hardcoded paths** and **zero external Python packages** (stdlib + `curl` only).
+
+### Upstream Checkpoints Required
+1. **2.78T Backbone (`96` `safetensors` shards, `1,494.89 GiB` total)**: [`nvidia/Kimi-K3.1-Pro-NVFP4`](https://huggingface.co/nvidia/Kimi-K3.1-Pro-NVFP4) (also includes `tiktoken.model`, `config.json`, and `model.safetensors.index.json`).
+2. **Official 5-Layer `DSpark` Drafter (`2.5B` BF16, `~4.96 GB`)**: [`Inferact/Kimi-K3.1-Pro-DSpark`](https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark) — loaded directly from `model.safetensors` + `config.json` and quantized on-load to GPU-resident `INT8-g128` (zero offline conversion needed).
+
+### 3.1 Build Libraries + `kimi_v7_pack_converter`
+```bash
+cd kimi-k31-v9-orchestra
+./scripts/build_orchestra_v9.sh
+# Or build the standalone converter binary only (x86_64 or ARM64 Linux, CPU OpenMP only, 0 GPU needed):
+# make -j8 build/kimi_v7_pack_converter
+```
+
+### 3.2 Download Tokenizer & Official `DSpark` Drafter (`~5 GB`)
+```bash
+# 1) Tokenizer (tiktoken.model + config) from nvidia/Kimi-K3.1-Pro-NVFP4:
+hf download nvidia/Kimi-K3.1-Pro-NVFP4 \
+  tiktoken.model config.json tokenizer_config.json model.safetensors.index.json \
+  --local-dir /path/to/kimi-k31-pro-tok
+
+# 2) Official DSpark drafter (used directly as model.safetensors, no conversion required):
+hf download Inferact/Kimi-K3.1-Pro-DSpark \
+  --local-dir /path/to/kimi-k31-pro-dspark
+```
+
+### 3.3 Stream-Convert All 96 Official `NVFP4` Shards → `KIMI_STORE_DIR` (`~1.42 TiB` Output)
+
+`kimi_v7_stream_convert_96shards.py` processes **1 shard (`~16.2 GiB`) at a time**, checks the safety free-disk floor (`--min-free-gb`, default `150 GiB`), extracts lossless `spine/*.safetensors` (`~67.6 GiB`, SHA256 verified), runs `build/kimi_v7_pack_converter` to write `moe/layer_{01..92}_h64sq2.bin` (`713.65 GiB`, `KISNV7S2`) + `moe/layer_{01..92}_h64sq4_fine.bin` (`633.94 GiB`, `KISNV7R2`), verifies inline SiTU-GLU MoE output cosine (`Hybrid Top-256 >= 0.90`, `W1 SQ4 >= 0.990`), fsyncs `checkpoint.json`, and deletes each temporary raw shard automatically — so **~1.65 TiB total free NVMe space** is sufficient instead of `3 TiB`.
 
 ```bash
-# 1. Build all 7 shared libraries (dual sm_70 + sm_86 + AVX2/FMA/F16C) + Gate-0 test
+# Optional: simulate full 96-shard disk trajectory first without downloading anything
+python3 ./scripts/kimi_v7_stream_convert_96shards.py \
+  --out-root /path/to/kimi-k31-v7-store \
+  --dry-run
+
+# Option A: Streaming download-convert-delete directly from Hugging Face (resumable via checkpoint.json)
+python3 ./scripts/kimi_v7_stream_convert_96shards.py \
+  --out-root /path/to/kimi-k31-v7-store \
+  --threads 16
+
+# Option B: Offline conversion from an already-downloaded local nvidia/Kimi-K3.1-Pro-NVFP4 directory
+# (--reuse-dir shards are NEVER deleted; set --min-free-gb as needed)
+python3 ./scripts/kimi_v7_stream_convert_96shards.py \
+  --out-root /path/to/kimi-k31-v7-store \
+  --reuse-dir /path/to/hf-kimi-k31-pro-nvfp4 \
+  --threads 16
+```
+
+### Generated Store Layout & Runtime Contract
+
+| Directory / File | Size | Format | Produced By |
+|---|---:|---|---|
+| `KIMI_STORE_DIR/spine/global_spine.safetensors` + `layer_{00..92}_spine.safetensors` | `~67.6 GiB` | Lossless original `safetensors` *(quantized on-load to `calibrated_v8` = `36.05 GiB` VRAM)* | `kimi_v7_stream_convert_96shards.py` |
+| `KIMI_STORE_DIR/moe/layer_{01..92}_h64sq2.bin` | **`713.65 GiB`** | `KISNV7S2` Base 2-bit `H64-SQ2` (`9,295,872 B/exp`, `2.251 bpw`) | `kimi_v7_pack_converter` |
+| `KIMI_STORE_DIR/moe/layer_{01..92}_h64sq4_fine.bin` | **`633.94 GiB`** | `KISNV7R2` Nested 2-bit fine residual (`8,257,536 B/exp`, combined `4.250 bpw` `Full-SQ4`) | `kimi_v7_pack_converter` |
+| `KIMI_TOK_MODEL` (`tiktoken.model`) | `2.7 MiB` | Official Kimi-K3 tokenizer | `nvidia/Kimi-K3.1-Pro-NVFP4` |
+| `KIMI_DSPARK_DIR` (`model.safetensors` + `config.json`) | `~4.96 GiB` | Official BF16 `DSpark` *(loaded & quantized on-fly to GPU `INT8-g128`)* | `Inferact/Kimi-K3.1-Pro-DSpark` |
+| *(Optional)* `KIMI_V8MB_DIR` (`layer_{01..92}_v8mb.bin`) | `~57.3 GiB` | `V8M1` Candidate-D Mixed-Bit hot overlay *(omit `KIMI_V8MB_DIR` to run pure `H64-SQ2` + `Full-SQ4`)* | Optional hot-expert overlay |
+
+*(Note: `--include-vision` also extracts vision-tower shards into `spine/vision_*.safetensors`. To convert a subset of shards for quick testing, pass `--only-shards 94,1,2,3`.)*
+
+---
+
+## 4. Build & Run (Zero Hardcoded Paths, No Weights Redistributed)
+
+```bash
+# 1. Build all 7 shared libraries + kimi_v7_pack_converter (dual sm_70 + sm_86 + AVX2/FMA/F16C) + Gate-0 test
 cd kimi-k31-v9-orchestra
 ./scripts/build_orchestra_v9.sh
 # Override GPU arch if needed:
 # make -j8 CUDA_ARCH=sm_86 EXTRA_ARCH="" all
 
 # 2. Launch multi-GPU Kimi-K3.1-Pro V9.2 HTTP server (OpenAI-compatible :18460, Swap=0 B)
+#    (KIMI_V8MB_DIR is optional; omit it to run directly from KIMI_STORE_DIR H64-SQ2 + Full-SQ4)
 KIMI_STORE_DIR=/path/to/kimi-k31-v7-store \
-KIMI_TOK_MODEL=/path/to/tiktoken.model \
+KIMI_TOK_MODEL=/path/to/kimi-k31-pro-tok/tiktoken.model \
 KIMI_DSPARK_DIR=/path/to/kimi-k31-pro-dspark \
-KIMI_V8MB_DIR=/path/to/kimi-k31-v8-candD-overlay \
 ./scripts/run_kimi_v9_orchestra.sh
 
 # 3. Smoke test & Swap=0 B check
@@ -71,7 +137,7 @@ KIMI_V8MB_DIR=/path/to/kimi-k31-v8-candD-overlay \
 
 ---
 
-## 4. Multi-Node NVIDIA DGX Spark Distributed Mode (Pipeline Parallelism, 2..16 Nodes)
+## 5. Multi-Node NVIDIA DGX Spark Distributed Mode (Pipeline Parallelism, 2..16 Nodes)
 
 This folder also builds cleanly on **ARM64 DGX Spark GB10 (`sm_121a`, CUDA 13.0, 0 warnings)**:
 

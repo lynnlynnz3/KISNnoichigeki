@@ -49,20 +49,86 @@ Orchestra 実機ストア（`92` MoE 層 × `896` 体 × `3 × 3,072 × 3,584` �
 
 ---
 
-## 3. ビルドと実行方法（ハードコードパス 0 件・モデル重み非同梱）
+## 3. Step 0: 公式 `nvidia/Kimi-K3.1-Pro-NVFP4` `safetensors` → V9.2 ストア & `DSpark` 量子化変換手順
+
+`Kimi-K3.1-Pro` は GGUF 変換不要で、公式 `safetensors` から直接変換します。C++17 OpenMP パッカー（[`src/kimi_v7_pack_converter.cpp`](src/kimi_v7_pack_converter.cpp)）と 96 シャード逐次ストリーミング変換スクリプト（[`scripts/kimi_v7_stream_convert_96shards.py`](scripts/kimi_v7_stream_convert_96shards.py)）を**ハードコードパス 0 件・外部 Python 依存ゼロ（標準ライブラリ＋`curl` のみ）**で本フォルダに同梱しています。
+
+### 必要な公式チェックポイント
+1. **2.78T 本体（`safetensors` 全 96 シャード・合計 `1,494.89 GiB`）**：[`nvidia/Kimi-K3.1-Pro-NVFP4`](https://huggingface.co/nvidia/Kimi-K3.1-Pro-NVFP4)（`tiktoken.model`・`config.json`・`model.safetensors.index.json` を同梱）。
+2. **公式 5 層 `DSpark` ドラフタ（`2.5B` BF16・約 `4.96 GB`）**：[`Inferact/Kimi-K3.1-Pro-DSpark`](https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark) — `model.safetensors` と `config.json` をそのまま読み込み、起動時に GPU 常駐 `INT8-g128` へ自動量子化します（オフライン変換不要）。
+
+### 3.1 ライブラリ＋`kimi_v7_pack_converter` のビルド
+```bash
+cd kimi-k31-v9-orchestra
+./scripts/build_orchestra_v9.sh
+# コンバータ単体のみビルドする場合（x86_64 / ARM64 Linux・CPU OpenMP のみ・GPU 不要）:
+# make -j8 build/kimi_v7_pack_converter
+```
+
+### 3.2 Tokenizer と公式 `DSpark` ドラフタの取得（約 `5 GB`）
+```bash
+# 1) Tokenizer（tiktoken.model ほか）を nvidia/Kimi-K3.1-Pro-NVFP4 から取得:
+hf download nvidia/Kimi-K3.1-Pro-NVFP4 \
+  tiktoken.model config.json tokenizer_config.json model.safetensors.index.json \
+  --local-dir /path/to/kimi-k31-pro-tok
+
+# 2) 公式 DSpark ドラフタ（model.safetensors のまま使用・変換不要）:
+hf download Inferact/Kimi-K3.1-Pro-DSpark \
+  --local-dir /path/to/kimi-k31-pro-dspark
+```
+
+### 3.3 公式 96 シャード `NVFP4` → `KIMI_STORE_DIR` 一括ストリーミング変換（出力計約 `1.42 TiB`）
+
+`kimi_v7_stream_convert_96shards.py` は **1 シャード（約 `16.2 GiB`）ずつ逐次処理**します。各シャード前に空きディスク安全下限（`--min-free-gb`, 既定 `150 GiB`）を確認し、無劣化 `spine/*.safetensors`（約 `67.6 GiB`, SHA256 検証済）を抽出、続いて `build/kimi_v7_pack_converter` で `moe/layer_{01..92}_h64sq2.bin`（`713.65 GiB`, `KISNV7S2`）＋ `moe/layer_{01..92}_h64sq4_fine.bin`（`633.94 GiB`, `KISNV7R2`）を生成し、層内 SiTU-GLU MoE 出力コサイン検証（`Hybrid Top-256 >= 0.90`, `W1 SQ4 >= 0.990`）と `checkpoint.json` の fsync 後に一時生シャードを自動削除します（`3 TiB` 不要、**約 `1.65 TiB` の空き NVMe** で完走・途中再開可能）。
 
 ```bash
-# 1. 全 7 共有ライブラリのクリーンビルド（sm_70 + sm_86 + AVX2/FMA/F16C）＋ Gate-0 検証
+# 任意: ダウンロード前に全 96 シャードの容量推移を事前シミュレーション
+python3 ./scripts/kimi_v7_stream_convert_96shards.py \
+  --out-root /path/to/kimi-k31-v7-store \
+  --dry-run
+
+# 方法 A: Hugging Face から 1 シャードずつ逐次ダウンロード→変換→検証→一時削除（中断再開対応）
+python3 ./scripts/kimi_v7_stream_convert_96shards.py \
+  --out-root /path/to/kimi-k31-v7-store \
+  --threads 16
+
+# 方法 B: ダウンロード済みローカル nvidia/Kimi-K3.1-Pro-NVFP4 ディレクトリからオフライン変換
+# （--reuse-dir 内の元シャードは絶対に削除しません）
+python3 ./scripts/kimi_v7_stream_convert_96shards.py \
+  --out-root /path/to/kimi-k31-v7-store \
+  --reuse-dir /path/to/hf-kimi-k31-pro-nvfp4 \
+  --threads 16
+```
+
+### 生成されるストア構成とランタイム契約
+
+| パス・ファイル | 容量 | フォーマット | 生成元 |
+|---|---:|---|---|
+| `KIMI_STORE_DIR/spine/global_spine.safetensors` ＋ `layer_{00..92}_spine.safetensors` | 約 `67.6 GiB` | 元 `safetensors` ビット無劣化抽出 *（起動時に `calibrated_v8`＝VRAM `36.05 GiB` へ自動量子化）* | `kimi_v7_stream_convert_96shards.py` |
+| `KIMI_STORE_DIR/moe/layer_{01..92}_h64sq2.bin` | **`713.65 GiB`** | `KISNV7S2` Base 2-bit `H64-SQ2`（`9,295,872 B/exp`, `2.251 bpw`） | `kimi_v7_pack_converter` |
+| `KIMI_STORE_DIR/moe/layer_{01..92}_h64sq4_fine.bin` | **`633.94 GiB`** | `KISNV7R2` Nested 2-bit 残差（`8,257,536 B/exp`, 合算 `4.250 bpw` `Full-SQ4`） | `kimi_v7_pack_converter` |
+| `KIMI_TOK_MODEL`（`tiktoken.model`） | `2.7 MiB` | 公式 Kimi-K3 Tokenizer | `nvidia/Kimi-K3.1-Pro-NVFP4` |
+| `KIMI_DSPARK_DIR`（`model.safetensors` ＋ `config.json`） | 約 `4.96 GiB` | 公式 BF16 `DSpark` *（起動時に GPU `INT8-g128` へ自動常駐）* | `Inferact/Kimi-K3.1-Pro-DSpark` |
+| *(任意)* `KIMI_V8MB_DIR`（`layer_{01..92}_v8mb.bin`） | 約 `57.3 GiB` | `V8M1` Candidate-D Mixed-Bit ホットオーバーレイ *（未指定でも純 `H64-SQ2`＋`Full-SQ4` で動作）* | 任意のホット層拡張 |
+
+*（補足：`--include-vision` を付けると Vision Tower シャードも `spine/vision_*.safetensors` へ抽出されます。一部シャードのみで動作確認する場合は `--only-shards 94,1,2,3` を指定できます。）*
+
+---
+
+## 4. ビルドと実行方法（ハードコードパス 0 件・モデル重み非同梱）
+
+```bash
+# 1. 全 7 共有ライブラリ＋kimi_v7_pack_converter のクリーンビルド（sm_70 + sm_86 + AVX2/FMA/F16C）＋ Gate-0 検証
 cd kimi-k31-v9-orchestra
 ./scripts/build_orchestra_v9.sh
 # 単一アーキテクチャ指定の例:
 # make -j8 CUDA_ARCH=sm_86 EXTRA_ARCH="" all
 
 # 2. マルチ GPU Kimi-K3.1-Pro V9.2 HTTP サーバ起動（OpenAI 互換 :18460, Swap=0 B）
+#    （KIMI_V8MB_DIR は任意。省略時は KIMI_STORE_DIR の H64-SQ2 + Full-SQ4 でそのまま動作）
 KIMI_STORE_DIR=/path/to/kimi-k31-v7-store \
-KIMI_TOK_MODEL=/path/to/tiktoken.model \
+KIMI_TOK_MODEL=/path/to/kimi-k31-pro-tok/tiktoken.model \
 KIMI_DSPARK_DIR=/path/to/kimi-k31-pro-dspark \
-KIMI_V8MB_DIR=/path/to/kimi-k31-v8-candD-overlay \
 ./scripts/run_kimi_v9_orchestra.sh
 
 # 3. 疎通・Swap=0 B 確認
@@ -71,7 +137,7 @@ KIMI_V8MB_DIR=/path/to/kimi-k31-v8-candD-overlay \
 
 ---
 
-## 4. NVIDIA DGX Spark 複数台オンメモリ分散モード（Pipeline Parallel, 2〜16 台対応）
+## 5. NVIDIA DGX Spark 複数台オンメモリ分散モード（Pipeline Parallel, 2〜16 台対応）
 
 本フォルダの全 7 ライブラリは **ARM64 DGX Spark GB10（`sm_121a`, CUDA 13.0, 警告 0 件）** でもそのままクリーンビルドできます：
 

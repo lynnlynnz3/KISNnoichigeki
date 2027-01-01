@@ -28,10 +28,13 @@ LIBS := \
 	$(BUILD_DIR)/libkimi_v7_automaton_drafter.so \
 	$(BUILD_DIR)/libkimi_v7_cpu_fastops.so
 
+TOOLS := \
+	$(BUILD_DIR)/kimi_v7_pack_converter
+
 .PHONY: all clean gate0
 
-all: $(LIBS)
-	@echo "[kimi-v9-orchestra] Built all 7 shared libraries cleanly (0 warnings)."
+all: $(LIBS) $(TOOLS)
+	@echo "[kimi-v9-orchestra] Built all 7 shared libraries + kimi_v7_pack_converter cleanly (0 warnings)."
 
 $(BUILD_DIR):
 	@mkdir -p $(BUILD_DIR)
@@ -56,6 +59,9 @@ $(BUILD_DIR)/libkimi_v7_automaton_drafter.so: $(SRC_DIR)/kimi_v7_automaton_draft
 
 $(BUILD_DIR)/libkimi_v7_cpu_fastops.so: $(SRC_DIR)/kimi_v7_cpu_fastops.cpp | $(BUILD_DIR)
 	$(HOST_CXX) $(CXX_FLAGS) -fopenmp $< -o $@
+
+$(BUILD_DIR)/kimi_v7_pack_converter: $(SRC_DIR)/kimi_v7_pack_converter.cpp | $(BUILD_DIR)
+	$(HOST_CXX) -O3 -std=c++17 $(HOST_SIMD) -Wall -Wextra -Werror -fopenmp -I$(SRC_DIR) $< -o $@
 
 clean:
 	rm -rf $(BUILD_DIR)
