@@ -165,6 +165,7 @@ bool index_gguf_shard(const std::string& path, std::unordered_map<std::string, T
     if (!rd.read_pod(ver) || !rd.read_pod(n_tensors) || !rd.read_pod(n_kv)) return false;
 
     uint64_t alignment = 32u;
+    std::string arch;
     for (uint64_t i = 0u; i < n_kv; ++i) {
         std::string key;
         uint32_t vtype = 0u;
@@ -173,9 +174,16 @@ bool index_gguf_shard(const std::string& path, std::unordered_map<std::string, T
             uint32_t al = 32u;
             if (!rd.read_pod(al)) return false;
             alignment = al;
+        } else if (key == "general.architecture" && vtype == 8u) {
+            if (!rd.read_str(arch)) return false;
         } else {
             if (!rd.skip_val(vtype)) return false;
         }
+    }
+    if (arch == "dflash" || arch == "clip" || arch == "mmproj") {
+        std::fprintf(stderr, "[INDEX] WARN: skipping non-backbone GGUF (arch=%s): %s\n",
+                     arch.c_str(), path.c_str());
+        return true;
     }
 
     struct RawInfo {

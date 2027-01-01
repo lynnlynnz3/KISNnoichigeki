@@ -236,6 +236,32 @@ bool Ds41BpeTokenizer::load_from_gguf(const std::string& gguf_file_or_dir) {
         if (files.empty()) return false;
         std::sort(files.begin(), files.end());
         target_file = files[0];
+        // dspark (arch=dflash) 等の補助 GGUF が同じディレクトリに混在しても本体シャードを選ぶ
+        for (const auto& cand : files) {
+            FILE* cfp = std::fopen(cand.c_str(), "rb");
+            if (cfp == nullptr) continue;
+            uint32_t cmagic = 0, cver = 0;
+            uint64_t cnt = 0, ckv = 0;
+            std::string arch;
+            if (read_ex(cfp, &cmagic, 4) && cmagic == kGgufMagic &&
+                read_ex(cfp, &cver, 4) && read_ex(cfp, &cnt, 8) && read_ex(cfp, &ckv, 8)) {
+                for (uint64_t k = 0; k < ckv; ++k) {
+                    std::string ck;
+                    uint32_t cvt = 0;
+                    if (!read_str(cfp, ck) || !read_ex(cfp, &cvt, 4)) break;
+                    if (ck == "general.architecture" && cvt == kVtString) {
+                        read_str(cfp, arch);
+                        break;
+                    }
+                    if (!skip_val(cfp, cvt)) break;
+                }
+            }
+            std::fclose(cfp);
+            if (arch != "dflash" && arch != "clip" && arch != "mmproj") {
+                target_file = cand;
+                break;
+            }
+        }
     }
 
     FILE* fp = std::fopen(target_file.c_str(), "rb");

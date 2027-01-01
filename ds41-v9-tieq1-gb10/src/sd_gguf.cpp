@@ -241,6 +241,47 @@ uint64_t tensor_num_elems(const GgufTensorMeta& m) {
     return n;
 }
 
+// 補助モデル GGUF (DSpark ドラフタ / 視覚エンコーダ等) を本体シャード群と誤混入しないための判定。
+bool is_auxiliary_gguf_arch(const std::string& arch) {
+    return arch == "dflash" || arch == "clip" || arch == "mmproj";
+}
+
+// GGUF ヘッダの先頭 KV から general.architecture だけを高速に先読みする。
+bool peek_gguf_architecture(const std::string& path, std::string& out_arch) {
+    out_arch.clear();
+    FILE* fp = std::fopen(path.c_str(), "rb");
+    if (fp == nullptr) return false;
+    uint32_t magic = 0;
+    uint32_t version = 0;
+    uint64_t n_tensors = 0;
+    uint64_t n_kv = 0;
+    if (!read_exact(fp, &magic, 4) || !read_exact(fp, &version, 4) ||
+        !read_exact(fp, &n_tensors, 8) || !read_exact(fp, &n_kv, 8) ||
+        magic != kGgufMagicValue || version < 2u || version > 3u) {
+        std::fclose(fp);
+        return false;
+    }
+    for (uint64_t i = 0; i < n_kv; ++i) {
+        std::string key;
+        uint32_t vt = 0;
+        if (!read_string(fp, key) || !read_exact(fp, &vt, 4)) {
+            std::fclose(fp);
+            return false;
+        }
+        if (key == "general.architecture" && vt == kVtString) {
+            const bool ok = read_string(fp, out_arch);
+            std::fclose(fp);
+            return ok;
+        }
+        if (!skip_value(fp, vt)) {
+            std::fclose(fp);
+            return false;
+        }
+    }
+    std::fclose(fp);
+    return true;
+}
+
 }  // namespace
 
 GgufGpuStore::~GgufGpuStore() {
@@ -256,18 +297,30 @@ bool GgufGpuStore::index_directory(const std::string& gguf_dir) {
         std::fprintf(stderr, "[sd_gguf] ERROR: cannot open directory: %s\n", gguf_dir.c_str());
         return false;
     }
+    std::vector<std::string> raw_paths;
     shard_paths_.clear();
     meta_map_.clear();
     while (struct dirent* ent = ::readdir(dir)) {
         std::string fname(ent->d_name);
         if (fname.size() > 5 && fname.compare(fname.size() - 5, 5, ".gguf") == 0) {
-            shard_paths_.push_back(gguf_dir + "/" + fname);
+            raw_paths.push_back(gguf_dir + "/" + fname);
         }
     }
     ::closedir(dir);
-    std::sort(shard_paths_.begin(), shard_paths_.end());
+    std::sort(raw_paths.begin(), raw_paths.end());
+    for (const auto& p : raw_paths) {
+        std::string arch;
+        if (peek_gguf_architecture(p, arch) && is_auxiliary_gguf_arch(arch)) {
+            std::fprintf(stderr,
+                         "[sd_gguf] WARN: skipping non-backbone GGUF (arch=%s) in --gguf-dir: %s "
+                         "(pass DSpark via --dspark / DSPARK_GGUF instead)\n",
+                         arch.c_str(), p.c_str());
+            continue;
+        }
+        shard_paths_.push_back(p);
+    }
     if (shard_paths_.empty()) {
-        std::fprintf(stderr, "[sd_gguf] ERROR: no .gguf files found in %s\n", gguf_dir.c_str());
+        std::fprintf(stderr, "[sd_gguf] ERROR: no backbone .gguf files found in %s\n", gguf_dir.c_str());
         return false;
     }
     for (size_t i = 0; i < shard_paths_.size(); ++i) {
