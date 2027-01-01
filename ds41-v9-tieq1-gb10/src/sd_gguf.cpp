@@ -123,14 +123,17 @@ int parse_block_layer_index(const std::string& name) {
     return std::atoi(name.substr(4, dot2 - 4).c_str());
 }
 
-// sd_model / sd_attention の BF16 カーネルが直接読む軽量射影テンソル。
-// 新版 llama.cpp (DeepseekV41Model) は ffn_gate_inp.weight を F32 で、また --tensor-type 省略時は
-// indexer.attn_k 等を Q8_0 で出力し得るため、ロード時に自動で BF16 へ統一変換する。
-bool should_auto_to_bf16(const std::string& name) {
+// sd_model / sd_attention / sd_dspark の BF16 カーネルが直接読む軽量射影テンソル。
+// arch == "dflash" (DSpark) では ffn_gate_inp.weight は F32 必須のため除外し、
+// markov_w1 / markov_w2 のみを BF16 対象とする。
+bool should_auto_to_bf16(const std::string& name, const std::string& arch) {
     auto ends_with = [&](const char* suf) -> bool {
         const size_t slen = std::strlen(suf);
         return name.size() >= slen && name.compare(name.size() - slen, slen, suf) == 0;
     };
+    if (arch == "dflash") {
+        return name == "markov_w1.weight" || name == "markov_w2.weight";
+    }
     return ends_with(".ffn_gate_inp.weight") ||
            ends_with(".attn_compressor_kv.weight") ||
            ends_with(".attn_compressor_gate.weight") ||
@@ -138,14 +141,17 @@ bool should_auto_to_bf16(const std::string& name) {
            ends_with(".indexer.proj.weight");
 }
 
-// sd_model が直接 float* として読む軽量テンソル群（mHC・Norm・Sinks・Router bias）。
-// 新版 llama-quantize MXFP4_MOE は 2D の hc_attn_fn / hc_ffn_fn を Q8_0 化するため、
+// sd_model / sd_dspark が直接 float* として読む軽量テンソル群（mHC・Norm・Sinks・Router bias）。
+// arch == "dflash" (DSpark) では ffn_gate_inp.weight と conf_proj.weight も F32 必須！
 // 非 F32（Q8_0 / BF16 / F16）で格納されていればロード時に自動で F32 展開する。
-bool should_auto_to_f32(const std::string& name) {
+bool should_auto_to_f32(const std::string& name, const std::string& arch) {
     auto ends_with = [&](const char* suf) -> bool {
         const size_t slen = std::strlen(suf);
         return name.size() >= slen && name.compare(name.size() - slen, slen, suf) == 0;
     };
+    if (arch == "dflash" && (ends_with(".ffn_gate_inp.weight") || name == "conf_proj.weight")) {
+        return true;
+    }
     return ends_with(".hc_attn_fn.weight") ||
            ends_with(".hc_ffn_fn.weight") ||
            ends_with(".hc_attn_base.weight") ||
@@ -515,12 +521,12 @@ bool GgufGpuStore::load_dense_to_gpu(const std::vector<std::string>& exclude_sub
         arena_offsets[i] = total;
         const GgufTensorMeta* m = selected[i];
         const uint64_t n_elems = tensor_num_elems(*m);
-        if (m->type != GgmlType::kBF16 && should_auto_to_bf16(m->name) &&
+        if (m->type != GgmlType::kBF16 && should_auto_to_bf16(m->name, config_.arch) &&
             (m->type == GgmlType::kF32 || m->type == GgmlType::kQ8_0 || m->type == GgmlType::kF16)) {
             load_conv[i] = LoadConv::kToBf16;
             dst_bytes_vec[i] = static_cast<size_t>(n_elems * 2u);
             ++n_conv_bf16;
-        } else if (m->type != GgmlType::kF32 && should_auto_to_f32(m->name) &&
+        } else if (m->type != GgmlType::kF32 && should_auto_to_f32(m->name, config_.arch) &&
                    (m->type == GgmlType::kQ8_0 || m->type == GgmlType::kBF16 || m->type == GgmlType::kF16)) {
             load_conv[i] = LoadConv::kToF32;
             dst_bytes_vec[i] = static_cast<size_t>(n_elems * 4u);
