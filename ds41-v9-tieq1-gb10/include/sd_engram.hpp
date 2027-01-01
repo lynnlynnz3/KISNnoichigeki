@@ -118,6 +118,7 @@ private:
         int64_t row_bytes = 0;
         int64_t key_len   = 0;
         int64_t n_rows    = 0;
+        GgmlType type     = GgmlType::kQ2_K;
 
         // 2-way set-associative in-RAM cache
         int64_t n_sets    = 0;
@@ -126,9 +127,10 @@ private:
         std::vector<uint8_t> data;    // [n_sets * 2 * row_bytes]
 
         // 密 GPU テンソル参照（store が所有）
-        const GpuTensorView* wkv = nullptr;
-        const GpuTensorView* wk  = nullptr;
-        const GpuTensorView* wq  = nullptr;
+        const GpuTensorView* wkv   = nullptr;
+        const GpuTensorView* wk    = nullptr;
+        const GpuTensorView* wq    = nullptr;
+        const GpuTensorView* wgate = nullptr;  // 新版 llama.cpp (DeepseekV41Model): 結合済み engram_gate (F32/BF16)
 
         EngramVecFnWeights vecfn;
     };

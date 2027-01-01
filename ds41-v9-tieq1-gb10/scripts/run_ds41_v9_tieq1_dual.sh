@@ -12,7 +12,9 @@ TXDR_DIR="${TXDR_DIR:-}"
 TXDR_SECONDARY="${TXDR_SECONDARY:-}"
 DSPARK_GGUF="${DSPARK_GGUF:-}"
 PORT="${PORT:-18445}"
-CACHE_GB="${CACHE_GB:-98.0}"
+# Dual-Path TXDR scratch (~5.15 GiB) + EB64 (2.40 GiB, auto-deducted from --cache-gb) + Dense + DSpark:
+# 91.5 GiB leaves ~3.5 GiB OS headroom on 117 GiB GB10 UMA (strict Swap=0 B).
+CACHE_GB="${CACHE_GB:-91.5}"
 PM_ANGLE="${PM_ANGLE:-0.45}"
 PM_SUB_FF="${PM_SUB_FF:-1152}"
 KL_LAYER="${KL_LAYER:-30}"
@@ -37,8 +39,19 @@ if [[ -n "${DSPARK_GGUF}" ]]; then
   DSPARK_ARGS=(--dspark "${DSPARK_GGUF}")
 fi
 
+SD_SERVER_BIN="${SD_SERVER_BIN:-}"
+if [[ -z "${SD_SERVER_BIN}" ]]; then
+  if [[ -x "${ROOT_DIR}/build/sd_server" ]]; then
+    SD_SERVER_BIN="${ROOT_DIR}/build/sd_server"
+  elif [[ -x "${ROOT_DIR}/bin/sd_server" ]]; then
+    SD_SERVER_BIN="${ROOT_DIR}/bin/sd_server"
+  else
+    SD_SERVER_BIN="${ROOT_DIR}/build/sd_server"
+  fi
+fi
+
 exec env SD_GPU_IO_URING=0 SD_TXDR_PREFIX="${SD_TXDR_PREFIX:-0}" SD_GPU_DELTA_SECONDARY="${TXDR_SECONDARY}" \
-  "${ROOT_DIR}/build/sd_server" \
+  "${SD_SERVER_BIN}" \
   --gguf-dir "${GGUF_DIR}" \
   --pack-dir "${TIEQ1_DIR}" \
   --delta-dir "${TXDR_DIR}" \

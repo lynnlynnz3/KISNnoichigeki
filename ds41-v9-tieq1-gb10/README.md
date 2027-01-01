@@ -1,6 +1,6 @@
-# KISNnoichigeki V9 — Pure `TIEQ1` (`1.531 bpw`) + `TXDR-TIEQ1` Bit-Exact Residual + `PM6_Sim` Phase-Modulation Automaton
+# KISNnoichigeki V9 (`ds41-tieq`) — Pure `TIEQ1` (`1.531 bpw`) + `EB64` Eigen-Bypass (`+0.038 bpp`) + `TXDR-TIEQ1` + `PM6_Sim`
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · [⬆️ Repository Root](../README.md) · 📦 **[Prebuilt ARM64 Release (`v9.0-tieq1-pm6`, 3.9 MiB / 10 binaries)](https://github.com/lynnlynnz3/KISNnoichigeki/releases/tag/v9.0-tieq1-pm6)** · 📊 **[Raw Benchmark JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)**
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 📦 **[Standalone Repo (`lynnlynnz3/ds41-tieq`) & Prebuilt ARM64 Release (`v1.0-tieq1`, 13 binaries)](https://github.com/lynnlynnz3/ds41-tieq/releases/tag/v1.0-tieq1)** · 📊 **[Raw Benchmark JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)**
 
 <p align="center">
   <img src="docs/kisn_v9_tieq1_poster_en.jpg" alt="KISNnoichigeki V9 Pure TIEQ1 + TXDR-TIEQ1 + PM6_Sim Technical Poster (English)" width="960" />
@@ -17,7 +17,9 @@
 
 Zero-dependency MIT CUDA (`sm_121a`) engine, pack builders, and zero-copy `sendfile()` streamer for running **`DeepSeek-V4.1-Flash-1214` (552B MoE, 40 layers × 384 experts)** with a **100% Pure `TIEQ1` stack** (no runtime MXFP4) on **1× NVIDIA DGX Spark (`128 GB` UMA, `Swap = 0 B`, `0 B` register spill)**:
 
-1. **In-RAM Base Model (`SynapseDirect-TIEQ1`, `97.03 GiB`, `1.531 bpw`)**: 100% resident (`15,360 / 15,360` experts, `SSD I/O = 0.0 ms` on the fast path) using 3-Tier DP (`L=10` trellis + `pi_e` neuron budgeting) in Walsh–Hadamard `FWHT-64` space.
+1. **In-RAM Base Model (`SynapseDirect-TIEQ1` Block-LDLQ + `EB64` Rank-64 Gate/Up INT4 Eigen-Bypass — DEFAULT)**:
+   - Base `TIEQ1` (`97.03 GiB`, `1.531 bpw`) uses 3-Tier DP (`L=10` trellis + `pi_e` neuron budgeting + Block-LDLQ) in Walsh–Hadamard `FWHT-64` space (`WikiText-2 Base_PPL = 2.9983`).
+   - **Rank-64 Gate/Up INT4 Eigen-Bypass (`EB64`, `+2.40 GiB`, `+0.038 bpp`, built by `convert_eb64_bypass`)** projects exact Gate/Up residuals onto top-64 activation eigenvectors $U_{64}$ (`cuSOLVER`), lowering `WikiText-2 Base_PPL` to **`2.9447`** (`-0.0536`, nearly `2×` better than `Orig TIEQ v1` `5.6258`) and reducing `PM6_Sim` trigger rate (`30.9% → 28.1%`). `sd_server` auto-detects `eb64_u.bin` inside `--pack-dir` (or via `SD_EIGEN_BYPASS_DIR`) and automatically deducts `2.40 GiB` from `--cache-gb` so `Swap = 0 B` is strictly preserved (`CACHE_GB=91.5` default with TXDR leaves `~3.5 GiB` OS headroom on 117 GiB GB10 UMA).
 2. **Bit-Exact Lossless Residual (`TXDR-TIEQ1`, `184 GiB`, `-32.2%` vs. 271 GiB)**: On-demand pure-TIEQ lossless reconstruction (**`0 / 543.6B` weight errors** verified at Gate-1; `ch = 1, 4, 6, 12` multi-token bit-exact verified) stored on local GB10 NVMe SSD, with optional **Dual-Path (`Local NVMe 3/8 + 100GbE sendfile 5/8`) + Pass-1 Cross-Layer Prefetch** (`922 ms → 461–494 ms` per correction, **`1.9×` faster**).
 3. **Zero-Parameter Unitary Similarity Phase-Modulation Automaton (`PM6_Sim`, `0 GiB` extra RAM, `0` probability thresholds)**:
    - Applies a **100% norm-preserving Givens phase rotation** in `FWHT-64` space ($R_{-\theta} \circ \mathrm{MoE}_{\text{sub}} \circ R_{+\theta}$, default `L30–L39`, $\theta = 0.45\text{ rad}$, **`--pm-sub-ff 1152`** = top `1/2` importance-ranked reduced submatrix) to the active verify batch (`1..6` tokens) without mutating KV cache.
@@ -140,23 +142,40 @@ The engine and all 4 quantization stages are portable across **ARM64 & x86_64 Li
 - **Memory note**: Offline quantization (`convert_mxfp4_to_tieq1x3`, `convert_tieq1x3_ldlq`, `convert_txdr_tieq1`, `bench_txdr_tieq1_gate1`) needs **< 1 GiB VRAM** per GPU (runs on any RTX 3090/4090/5090). Full 552B serving (`sd_server`) requires ~22 GiB GPU VRAM (dense + KV + scratch) plus host RAM matching `--cache-gb` (or 128 GB UMA on DGX Spark GB10 for 100% resident `97.03 GiB` TIEQ1).
 
 ```bash
-# Option A: 1-Command Prebuilt ARM64 sm_121a Install (3.9 MiB / 10 binaries, SHA256 verified, no weights)
-./scripts/install_v9_tieq1_dgx_spark.sh
+# Option A (Easiest — All-in-One Script: Preflight -> Build -> Auto-Skip Existing Packs -> Handover -> Launch):
+git clone https://github.com/lynnlynnz3/ds41-tieq.git
+cd ds41-tieq
+# A1) When model packs are already on disk (preflight + build + safe handover + launch + smoke test):
+./scripts/setup_and_run_ds41_v9.sh \
+  --gguf-dir  /path/to/ds41_gguf \
+  --tieq1-dir /path/to/ds41_tieq1_153b_pack \
+  --txdr-dir  /path/to/ds41_txdr_tieq1_pack \
+  --dspark    /path/to/dspark-1214-exps-q2k.gguf \
+  --replace --daemon
+# A2) Full from-scratch pipeline (download safetensors -> GGUF -> TIEQ1+EB64+TXDR -> launch):
+# ./scripts/setup_and_run_ds41_v9.sh --work-dir /path/to/ds41_work --llama-cpp-dir /path/to/llama.cpp
+# Useful flags: --dry-run (preview plan), --build-only, --no-start, --prebuilt, --dual tcp://<PEER>:19895
 
-# Option B: Build all 10 binaries cleanly from source
-cd ds41-v9-tieq1-gb10
+# Option B: Manual Step-by-Step Build & Run (RECOMMENDED — compiles all 13 latest binaries in ~50 s)
 make -j8 all                         # DGX Spark GB10 (sm_121a, default)
 # make -j8 SM_ARCH=sm_86 all         # RTX 3090 / A100-class x86_64 (CUDA 12.8+, no liburing required)
 # make -j8 SM_ARCH=sm_89 all         # RTX 4090
 # make -j8 SM_ARCH=sm_90 all         # H100 / H200
 # make -j8 SM_ARCH=sm_120 all        # RTX 5090
 
-# 1) Standalone GB10 Local SSD (Zero peer / 0 W external node)
+# (Optional) Prebuilt ARM64 sm_121a release snapshot (source build above is recommended for latest fixes):
+# ./scripts/install_v9_tieq1_dgx_spark.sh
+
+# 1) Standalone GB10 Local SSD (binds 0.0.0.0:$PORT automatically; no --host flag needed):
 GGUF_DIR=/path/to/ds41_gguf \
 TIEQ1_DIR=/path/to/ds41_tieq1_153b_pack \
 TXDR_DIR=/path/to/ds41_txdr_tieq1_pack \
 DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
+PORT=18445 \
 ./scripts/run_ds41_v9_tieq1_local.sh
+
+# 1b) Original TIEQ v1 standalone (100% RAM-resident 15,360/15,360 experts, omit TXDR_DIR):
+# GGUF_DIR=/path/to/ds41_gguf TIEQ1_DIR=/path/to/ds41_orig_tieq_v1_pack CACHE_GB=97.5 PORT=8080 ./scripts/run_ds41_v9_tieq1_local.sh
 
 # 2) Optional Dual-Path (Local NVMe 3/8 + 100GbE sendfile 5/8, 1.9x faster TXDR):
 # On peer node hosting a mirror of TXDR_DIR:
@@ -167,38 +186,121 @@ TXDR_SECONDARY=tcp://<PEER-IP>:19895 ./scripts/run_ds41_v9_tieq1_dual.sh
 # 3) High-coverage Conjugate Phase Pair (+/-0.45 rad, 72.2% precision):
 ./scripts/run_ds41_v9_tieq1_dual.sh --pm-angle 0.45 --pm-conj
 
-# 4) Smoke test & Swap=0 verification:
+# 4) Smoke test & Swap=0 verification (~3–7 s once LISTENING appears; pass your PORT):
 ./scripts/test_smoke.sh 18445
 ```
 
+### Scripts Overview
+- **Standard workflow**: `setup_and_run_ds41_v9.sh` (all-in-one), `encode_ds41_v9_tieq1.sh` (offline encoder), `run_ds41_v9_tieq1_local.sh` (standalone launcher, listens on `0.0.0.0:$PORT`), `test_smoke.sh` (health + math + Swap check).
+- **Advanced / research**: `run_ds41_v9_tieq1_dual.sh` (100GbE Dual-Path TXDR), `run_ds41_v9_tieq1_full_cw.sh` (experimental Crossword verification), `install_v9_tieq1_dgx_spark.sh` (prebuilt ARM64 snapshot installer).
+
 ---
 
-## Re-Encoding from Original DS41-552B MXFP4 GGUF (`encode_ds41_v9_tieq1.sh`)
+## Step 0: Converting Official `safetensors` (`deepseek-ai/DeepSeek-V4.1-Flash-1214`) to `MXFP4` GGUF
 
-All offline conversion stages are bundled with **zero hardcoded paths** (`gguf_to_ds41_exact_pack`, `bench_collect_tieq1_calib`, **`convert_mxfp4_to_tieq_v1_e8`** for faithful Original TIEQ v1 with on-GPU `cuSOLVER` eigendecomposition $\Sigma_L = Q_L \Lambda_L Q_L^\top$, `convert_mxfp4_to_tieq1x3` / `convert_tieq1x3_ldlq`, and `convert_txdr_tieq1` with inline 0-error GPU verification). The only external input required is a directory of `DeepSeek-V4.1-Flash-1214` MXFP4 GGUF shards ([`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)):
+The official upstream checkpoint [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) is distributed as **48 Hugging Face `safetensors` shards (~510 GB)** with native `MXFP4` routed MoE experts and `FP8` dense/Engram weights — not as prebuilt GGUF files. Before running `encode_ds41_v9_tieq1.sh`, convert the official `safetensors` to a `llama.cpp`-compatible **`general.architecture = deepseek41`** GGUF while keeping routed experts in **native `GGML_TYPE_MXFP4` (type ID `39`)**.
+
+### Prerequisites
+- A recent [`llama.cpp`](https://github.com/ggml-org/llama.cpp) checkout with **`DeepseekV41ForCausalLM` (`deepseek41`) + `--dspark` + `MXFP4_MOE`** support (`convert_hf_to_gguf.py`, `llama-quantize`, and optionally `llama-gguf-split`).
+- **Disk & RAM planning on 1× DGX Spark (`128 GB` UMA)**:
+  - Official `safetensors`: `~510 GB`; raw `Q8_0`-Engram GGUF: `~480 GB`; after Engram `Q2_K` quantization: `~340 GB`; Stage 1 temporary `--mxfp4-dir`: `271 GiB`; final `TIEQ1+EB64`: `99.43 GiB`; final `TXDR-TIEQ1`: `183.05 GiB`.
+  - If your NVMe space is tight, delete the `510 GB` `safetensors` folder right after Steps 0.2 & 0.3, and delete `--mxfp4-dir` (`271 GiB`) once Stage 4 finishes with `Errs=0 PASS!`.
+  - `convert_hf_to_gguf.py` needs large host memory / swap during conversion of a 552B checkpoint; on a single `128 GB` DGX Spark, enable sufficient NVMe swap (or run Step 0 on a higher-RAM host / shard-by-shard streaming script).
+
+### 0.1 Download Official `safetensors`
+```bash
+# Verified reference commit: 1589ebaad349c28fa53ee02584ff0b48c1728522
+hf download deepseek-ai/DeepSeek-V4.1-Flash-1214 \
+  --local-dir /path/to/hf-ds41-1214
+```
+
+### 0.2 Convert Backbone `safetensors` → `MXFP4`-Experts GGUF (`--outtype q8_0`)
+```bash
+mkdir -p /path/to/ds41_1214_gguf_raw /path/to/ds41_1214_gguf
+
+# Converts FP8 dense weights -> Q8_0, keeps BF16 routers/compressors & F32 norms,
+# and repacks blk.{0..39}.ffn_{gate,up,down}_exps.weight natively as GGML_TYPE_MXFP4 (type 39).
+# Note: DeepseekV41ForCausalLM automatically excludes mtp.* (DSpark) and vision_tower by default
+# (do NOT pass --no-nextn, which llama.cpp rejects for DeepseekV41ForCausalLM):
+python3 /path/to/llama.cpp/convert_hf_to_gguf.py /path/to/hf-ds41-1214 \
+  --outtype q8_0 \
+  --outfile /path/to/ds41_1214_gguf_raw/ds41-1214-mxfp4-raw.gguf
+
+# Quantize ONLY the Engram table (per_layer_token_embd.weight in llama.cpp r853+,
+# or blk.{1,14}.engram_embd.weight in older r843) from ~208 GB -> Q2_K (~64.8 GB),
+# while keeping MXFP4 routed experts, Q8_0 dense weights, and BF16 routers/compressors:
+/path/to/llama.cpp/build/bin/llama-quantize --allow-requantize \
+  --tensor-type "(per_layer_token_embd|engram_embd)\.weight=q2_K" \
+  --tensor-type "ffn_gate_inp\.weight=bf16" \
+  --tensor-type "attn_compressor_(kv|gate)\.weight=bf16" \
+  --tensor-type "indexer\.(attn_k|proj)\.weight=bf16" \
+  --tensor-type "hc_(attn|ffn)_fn\.weight=f32" \
+  /path/to/ds41_1214_gguf_raw/ds41-1214-mxfp4-raw.gguf \
+  /path/to/ds41_1214_gguf/DeepSeek-V4.1-Flash-1214-MXFP4-Q8_0.gguf \
+  MXFP4_MOE
+
+# Optional: split into ~8 GB shards if you prefer multi-file GGUF (sd_server accepts single or split):
+# /path/to/llama.cpp/build/bin/llama-gguf-split --split --split-max-size 8G \
+#   /path/to/ds41_1214_gguf/DeepSeek-V4.1-Flash-1214-MXFP4-Q8_0.gguf \
+#   /path/to/ds41_1214_gguf/DeepSeek-V4.1-Flash-1214-MXFP4-Q8_0
+```
+*(Why `MXFP4_MOE` + `bf16` guards? In `llama-quantize`, `cur_type == new_type` copies tensors verbatim with zero re-quantization, so `MXFP4` experts and `Q8_0` dense weights remain bit-exact, while the `--tensor-type ...=bf16` guards keep `ffn_gate_inp`, `attn_compressor_{kv,gate}`, and `indexer.proj` in `BF16` as required by `sd_server`. You may optionally shrink dense VRAM from `~7.4 GiB` to `~5.0 GiB` by adding `--tensor-type "blk\.(?:[2-9]|[1-3][0-9])\.(?:attn_(?:q_b|output_[ab])|ffn_(?:gate|up|down)_shexp)\.weight=q4_K"`.)*
+
+### 0.3 Optional: Export & Quantize Official `DSpark` Speculative Drafter (`4.85 GiB` VRAM)
+```bash
+# 1) Export official 3-layer DSpark drafter (~7.5 GB Q8_0/BF16/F32):
+python3 /path/to/llama.cpp/convert_hf_to_gguf.py /path/to/hf-ds41-1214 \
+  --dspark \
+  --outtype q8_0 \
+  --outfile /path/to/dspark-1214-q8_0.gguf
+
+# 2) Quantize ONLY DSpark routed MoE experts to Q2_K (~4.85 GiB total VRAM):
+/path/to/llama.cpp/build/bin/llama-quantize --allow-requantize \
+  --tensor-type "blk\.[0-9]+\.ffn_(gate|up|down)_exps\.weight=q2_K" \
+  --tensor-type "markov_w[12]\.weight=bf16" \
+  /path/to/dspark-1214-q8_0.gguf \
+  /path/to/dspark-1214-exps-q2k.gguf \
+  Q8_0
+```
+*(DSpark is optional: omitting `DSPARK_GGUF` in `run_ds41_v9_tieq1_*.sh` automatically passes `--no-dspark`.)*
+
+### Exact Tensor-Type Contract Checked by `ds41-tieq`
+
+| Tensor Group | Required GGML Type | Consumer |
+|---|---|---|
+| `blk.{0..39}.ffn_{gate,up,down}_exps.weight` | **`MXFP4`** (type `39`, 17 B / 32-elem) | `gguf_to_ds41_exact_pack` only *(do NOT use re-quantized `Q4_K`/`Q8_0` experts)* |
+| `token_embd.weight` | **`Q8_0`** | `sd_server` (`launch_embed_q8_0_to_hc`) |
+| `output.weight`, `blk.*.attn_*`, `blk.*.ffn_*_shexp`, `blk.*.indexer.attn_q_b`, `blk.{1,14}.engram_{wkv,kv}` | **`Q8_0`** or **`Q4_K`** *(or `Q6_K` on dense GEMV)* | `sd_server` (`sd_dense_kernels.cu`) |
+| `blk.*.ffn_gate_inp`, `blk.*.attn_compressor_{kv,gate}`, `blk.*.indexer.{attn_k,proj}`, `blk.{1,14}.engram_{k,q,gate}` | **`BF16`** *(auto-cast from `F32`/`Q8_0` on load; `engram_gate` supports `F32`/`BF16`)* | `sd_server` (`sd_gguf.cpp` / `sd_engram.cu`) |
+| `*_norm.weight`, `attn_sinks`, `exp_probs_b`, `hc_*` | **`F32`** *(auto-dequantized from `Q8_0`/`BF16`/`F16` on load)* | `sd_server` (`sd_gguf.cpp`) |
+| `per_layer_token_embd.weight` *(r853+)* or `blk.{1,14}.engram_embd.weight` *(r843)* | **`Q2_K`** *(also decodes `Q8_0`/`BF16`/`F16`/`F32` on-demand from SSD; never loaded into GPU VRAM)* | `bench_collect_tieq1_calib` & `sd_server` *(or set `SD_GPU_ENGRAM_MODE=off`)* |
+| *(Optional)* `DSpark`: `blk.{0..2}.ffn_*_exps.weight` | **`Q2_K`** *(dense `Q8_0`, `markov_w{1,2}` `BF16`, router/norms/`conf_proj` `F32`)* | `sd_server --dspark` (`sd_dspark.cu`) |
+
+*(Tip: If you unpacked `hot-{00..39}.bin` (`8,192 B/unit` MXFP4) directly from `safetensors` via a custom streaming converter, pass `--skip-mxfp4 --mxfp4-dir /path/to/pack` to `encode_ds41_v9_tieq1.sh` below; `--gguf-dir` then only needs the dense + tokenizer + `Q2_K` Engram spine.)*
+
+---
+
+## Step 1–4: Re-Encoding from DS41-552B MXFP4 GGUF (`encode_ds41_v9_tieq1.sh`)
+
+All offline conversion stages are bundled with **zero hardcoded paths** (`gguf_to_ds41_exact_pack`, `bench_collect_tieq1_calib`, `convert_tieq1x3_ldlq` / `convert_mxfp4_to_tieq1x3`, **`convert_eb64_bypass`** for the default Rank-64 Gate/Up INT4 Eigen-Bypass via `cuSOLVER`, `convert_txdr_tieq1` with inline 0-error GPU verification, and optional `convert_mxfp4_to_tieq_v1_e8` for faithful Original TIEQ v1).
 
 ```bash
-# Option 1 (Faithful Original TIEQ v1: Q_L * blockdiag(H_64) + exact DP {4b LM, 2b E_8, 1b Sign})
+# Option 1 (DEFAULT — V9 Block-LDLQ + Rank-64 Eigen-Bypass EB64 + Bit-Exact TXDR-TIEQ1):
+# Base_PPL = 2.9447, auto-generates eb64_u.bin + eb64-{00..39}.bin inside TIEQ1_DIR (~3.5 min/40L):
+./scripts/encode_ds41_v9_tieq1.sh \
+  --gguf-dir  /path/to/ds41_1214_gguf \
+  --mxfp4-dir /path/to/staging_mxfp4_exact_pack \
+  --tieq1-dir /path/to/ds41_tieq1_153b_pack \
+  --txdr-dir  /path/to/ds41_txdr_tieq1_pack
+# Optional flags: --no-ldlq, --no-eb64, --skip-mxfp4, --skip-calib, --skip-tieq1 (resume safely)
+
+# Option 2 (Optional — Faithful Original TIEQ v1: Q_L * blockdiag(H_64) + exact DP {4b LM, 2b E_8, 1b Sign}):
 # ZERO Trellis, ZERO LDLQ, 97.25 GiB (1.534 bpp eff), auto-computes INT8 Q_L via cuSOLVER:
 ./scripts/encode_ds41_v9_tieq1.sh \
   --orig-tieq-v1 \
   --gguf-dir  /path/to/ds41_1214_gguf \
   --mxfp4-dir /path/to/staging_mxfp4_exact_pack \
   --tieq1-dir /path/to/ds41_orig_tieq_v1_pack
-
-# Launch Original TIEQ v1 (100% RAM-resident, 0 B SSD I/O, TXDR_DIR optional):
-GGUF_DIR=/path/to/ds41_1214_gguf \
-TIEQ1_DIR=/path/to/ds41_orig_tieq_v1_pack \
-DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf \
-  ./scripts/run_ds41_v9_tieq1_local.sh
-
-# Option 2 (V9 SynapseDirect-TIEQ1x3 + Bit-Exact TXDR-TIEQ1 + PM6_Sim):
-./scripts/encode_ds41_v9_tieq1.sh \
-  --gguf-dir  /path/to/ds41_1214_gguf \
-  --mxfp4-dir /path/to/staging_mxfp4_exact_pack \
-  --tieq1-dir /path/to/ds41_tieq1_153b_pack \
-  --txdr-dir  /path/to/ds41_txdr_tieq1_pack
-# Add --ldlq for Block-LDLQ base optimization, or --skip-mxfp4 to resume.
 ```
 
 ### Faithful Original TIEQ v1 vs. V9 Block-LDLQ (`1× DGX Spark GB10`, `max_tokens=512`, `T=0.0`, `Swap = 0 B`)

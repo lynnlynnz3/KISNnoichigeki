@@ -152,7 +152,7 @@ int main(int argc, char** argv) {
 
     // Phase 1 安全ロード: blk.0 (Q8_0) + blk.1 (Engram) + blk.2 (Q4_K) + output (Q6_K) だけ GPU に載せる (< 950 MiB!)
     // ※ ライブサーバが動いていても Swap=0 B を壊さない安全サイズ（max_layers_to_load=3、engram_embd/token_embd 除外）
-    if (!store.load_dense_to_gpu({"_exps.", "engram_embd", "token_embd", "engram_wkv"}, /*max_layers_to_load=*/3)) {
+    if (!store.load_dense_to_gpu({"_exps.", "engram_embd", "per_layer_token_embd", "token_embd", "engram_wkv", "engram_kv"}, /*max_layers_to_load=*/3)) {
         return 1;
     }
     std::printf("[INIT] Loaded %zu tensors (%.1f MiB) into 256B-aligned GPU arena\n",

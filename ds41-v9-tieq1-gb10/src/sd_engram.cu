@@ -91,6 +91,45 @@ void dequantize_row_q2_k(const uint8_t* src, float* dst, int64_t k) {
     }
 }
 
+void dequantize_row_engram(const uint8_t* src, float* dst, int64_t k, GgmlType type) {
+    if (type == GgmlType::kQ2_K) {
+        dequantize_row_q2_k(src, dst, k);
+        return;
+    }
+    if (type == GgmlType::kQ8_0) {
+        const int64_t nb = k / kQ8_0BlockElems;
+        for (int64_t i = 0; i < nb; ++i) {
+            const uint8_t* bp = src + i * kQ8_0BlockBytes;
+            uint16_t d_bits = 0;
+            std::memcpy(&d_bits, bp, 2);
+            const float d = fp16_bits_to_f32(d_bits);
+            const int8_t* qs = reinterpret_cast<const int8_t*>(bp + 2);
+            for (int j = 0; j < kQ8_0BlockElems; ++j) {
+                dst[i * kQ8_0BlockElems + j] = d * static_cast<float>(qs[j]);
+            }
+        }
+        return;
+    }
+    if (type == GgmlType::kBF16) {
+        const uint16_t* bp = reinterpret_cast<const uint16_t*>(src);
+        for (int64_t i = 0; i < k; ++i) {
+            const uint32_t u = static_cast<uint32_t>(bp[i]) << 16;
+            std::memcpy(dst + i, &u, sizeof(float));
+        }
+        return;
+    }
+    if (type == GgmlType::kF16) {
+        const uint16_t* hp = reinterpret_cast<const uint16_t*>(src);
+        for (int64_t i = 0; i < k; ++i) dst[i] = fp16_bits_to_f32(hp[i]);
+        return;
+    }
+    if (type == GgmlType::kF32) {
+        std::memcpy(dst, src, static_cast<size_t>(k) * sizeof(float));
+        return;
+    }
+    std::memset(dst, 0, static_cast<size_t>(k) * sizeof(float));
+}
+
 inline int64_t engram_hash_set(int32_t row_id, int64_t set_mask) {
     uint64_t h = static_cast<uint64_t>(static_cast<uint32_t>(row_id)) * 0x9e3779b97f4a7c15ULL;
     h ^= h >> 32;
@@ -190,6 +229,87 @@ __global__ void kernel_engram_gate_add(
     }
 }
 
+// 新版 llama.cpp (DeepseekV41Model) 用: q_weight * k_weight を事前結合した engram_gate (F32/BF16) 版
+__global__ void kernel_engram_gate_add_folded(
+    const float* __restrict__ kv_out,
+    const void* __restrict__ w_gate,
+    bool gate_is_f32,
+    float* __restrict__ x_hc,
+    int M, int H, float rms_eps) {
+
+    const int c   = blockIdx.x;
+    const int m   = blockIdx.y;
+    const int tid = threadIdx.x;
+    const int warp = tid >> 5;
+    const int lane = tid & 31;
+    if (c >= kHcStreamCount || m >= M) return;
+
+    const float* key_c = kv_out + static_cast<size_t>(m) * 5 * H + static_cast<size_t>(c) * H;
+    const float* val_m = kv_out + static_cast<size_t>(m) * 5 * H + static_cast<size_t>(4) * H;
+    float*       x_c   = x_hc   + static_cast<size_t>(m) * 4 * H + static_cast<size_t>(c) * H;
+
+    float sq_k = 0.0f;
+    float sq_q = 0.0f;
+    for (int i = tid; i < H; i += 256) {
+        const float kv = key_c[i];
+        const float qv = x_c[i];
+        sq_k += kv * kv;
+        sq_q += qv * qv;
+    }
+    __shared__ float sm_k[8];
+    __shared__ float sm_q[8];
+    sq_k = warp_sum(sq_k);
+    sq_q = warp_sum(sq_q);
+    if (lane == 0) { sm_k[warp] = sq_k; sm_q[warp] = sq_q; }
+    __syncthreads();
+    if (warp == 0) {
+        float tk = (lane < 8) ? sm_k[lane] : 0.0f;
+        float tq = (lane < 8) ? sm_q[lane] : 0.0f;
+        tk = warp_sum(tk);
+        tq = warp_sum(tq);
+        if (lane == 0) {
+            sm_k[0] = rsqrtf(tk / static_cast<float>(H) + rms_eps);
+            sm_q[0] = rsqrtf(tq / static_cast<float>(H) + rms_eps);
+        }
+    }
+    __syncthreads();
+    const float inv_kq = sm_k[0] * sm_q[0];
+    __syncthreads();
+
+    float dot = 0.0f;
+    if (gate_is_f32) {
+        const float* wg_c = reinterpret_cast<const float*>(w_gate) + static_cast<size_t>(c) * H;
+        for (int i = tid; i < H; i += 256) {
+            dot = fmaf(key_c[i] * x_c[i], wg_c[i], dot);
+        }
+    } else {
+        const __nv_bfloat16* wg_c = reinterpret_cast<const __nv_bfloat16*>(w_gate) + static_cast<size_t>(c) * H;
+        for (int i = tid; i < H; i += 256) {
+            dot = fmaf(key_c[i] * x_c[i], __bfloat162float(wg_c[i]), dot);
+        }
+    }
+    dot *= inv_kq;
+    dot = warp_sum(dot);
+    if (lane == 0) sm_k[warp] = dot;
+    __syncthreads();
+    if (warp == 0) {
+        float td = (lane < 8) ? sm_k[lane] : 0.0f;
+        td = warp_sum(td);
+        if (lane == 0) {
+            const float s = td * rsqrtf(static_cast<float>(H));
+            const float mag = sqrtf(fmaxf(fabsf(s), kEngramGateClampMin));
+            const float sgn = (s > 0.0f) ? 1.0f : ((s < 0.0f) ? -1.0f : 0.0f);
+            sm_k[0] = 1.0f / (1.0f + expf(-(sgn * mag)));
+        }
+    }
+    __syncthreads();
+    const float gate = sm_k[0];
+
+    for (int i = tid; i < H; i += 256) {
+        x_c[i] = fmaf(val_m[i], gate, x_c[i]);
+    }
+}
+
 }  // namespace
 
 EngramMode parse_engram_mode_from_env() {
@@ -255,18 +375,23 @@ bool Ds41EngramEngine::init(const GgufGpuStore& store,
         lt.layer_id = cfg_.engram_layer_ids[e];
         const std::string pfx = "blk." + std::to_string(lt.layer_id) + ".";
         lt.wkv = store.find_gpu(pfx + "engram_wkv.weight");
-        lt.wk  = store.find_gpu(pfx + "engram_k.weight");
-        lt.wq  = store.find_gpu(pfx + "engram_q.weight");
+        if (lt.wkv == nullptr) lt.wkv = store.find_gpu(pfx + "engram_kv.weight");
+        lt.wk    = store.find_gpu(pfx + "engram_k.weight");
+        lt.wq    = store.find_gpu(pfx + "engram_q.weight");
+        lt.wgate = store.find_gpu(pfx + "engram_gate.weight");
 
         if (mode_ == EngramMode::kTable) {
             const GgufTensorMeta* meta = store.find_meta(pfx + "engram_embd.weight");
-            if (meta == nullptr || lt.wkv == nullptr || lt.wk == nullptr || lt.wq == nullptr) {
+            if (meta == nullptr) meta = store.find_meta("per_layer_token_embd.weight");
+            const bool has_gate = (lt.wk != nullptr && lt.wq != nullptr) || (lt.wgate != nullptr);
+            if (meta == nullptr || lt.wkv == nullptr || !has_gate) {
                 std::fprintf(stderr, "[sd_engram] ERROR: missing engram tensors for layer %d\n", lt.layer_id);
                 return false;
             }
             lt.file_off  = meta->file_offset;
             lt.key_len   = meta->ne[0];
             lt.n_rows    = meta->ne[1];
+            lt.type      = meta->type;
             lt.row_bytes = static_cast<int64_t>(ggml_row_bytes(meta->type, meta->ne[0]));
             lt.fd = ::open(store.shard_path(meta->shard_idx).c_str(), O_RDONLY);
             if (lt.fd < 0) {
@@ -537,7 +662,7 @@ void Ds41EngramEngine::fetch_rows_f32(LayerTable& lt,
                 std::memset(slot_ptr, 0, static_cast<size_t>(rb));
             }
         }
-        dequantize_row_q2_k(slot_ptr, out_f32 + i * static_cast<size_t>(kl), kl);
+        dequantize_row_engram(slot_ptr, out_f32 + i * static_cast<size_t>(kl), kl, lt.type);
     }
 }
 
@@ -597,8 +722,8 @@ bool Ds41EngramEngine::apply_layer(
         }
         const size_t n_req = pf_n_req_[e];
         for (size_t i = 0; i < n_req; ++i) {
-            dequantize_row_q2_k(pf_raw_[e].data() + i * static_cast<size_t>(rb),
-                                h_emb_pinned_ + i * static_cast<size_t>(kl), kl);
+            dequantize_row_engram(pf_raw_[e].data() + i * static_cast<size_t>(rb),
+                                  h_emb_pinned_ + i * static_cast<size_t>(kl), kl, lt.type);
         }
         pf_active_[e] = false;
     } else {
@@ -617,12 +742,101 @@ bool Ds41EngramEngine::apply_layer(
     launch_dense_gemv_multi(lt.wkv->d_ptr, lt.wkv->type, d_emb_q8_1_, d_kv_out_,
                             M, 5 * H, emb_dim, stream);
     const dim3 grid(kHcStreamCount, M, 1);
-    kernel_engram_gate_add<<<grid, 256, 0, stream>>>(
-        d_kv_out_,
-        reinterpret_cast<const __nv_bfloat16*>(lt.wk->d_ptr),
-        reinterpret_cast<const __nv_bfloat16*>(lt.wq->d_ptr),
-        d_x_hc, M, H, cfg_.rms_norm_eps);
+    if (lt.wk != nullptr && lt.wq != nullptr) {
+        kernel_engram_gate_add<<<grid, 256, 0, stream>>>(
+            d_kv_out_,
+            reinterpret_cast<const __nv_bfloat16*>(lt.wk->d_ptr),
+            reinterpret_cast<const __nv_bfloat16*>(lt.wq->d_ptr),
+            d_x_hc, M, H, cfg_.rms_norm_eps);
+    } else {
+        kernel_engram_gate_add_folded<<<grid, 256, 0, stream>>>(
+            d_kv_out_,
+            lt.wgate->d_ptr,
+            lt.wgate->type == GgmlType::kF32,
+            d_x_hc, M, H, cfg_.rms_norm_eps);
+    }
     return true;
+}
+
+// 新版 llama.cpp (DeepseekV41Model) 用: q_weight * k_weight を事前結合した engram_gate (F32/BF16) 版
+__global__ void kernel_engram_gate_add_folded(
+    const float* __restrict__ kv_out,
+    const void* __restrict__ w_gate,
+    bool gate_is_f32,
+    float* __restrict__ x_hc,
+    int M, int H, float rms_eps) {
+
+    const int c   = blockIdx.x;
+    const int m   = blockIdx.y;
+    const int tid = threadIdx.x;
+    const int warp = tid >> 5;
+    const int lane = tid & 31;
+    if (c >= kHcStreamCount || m >= M) return;
+
+    const float* key_c = kv_out + static_cast<size_t>(m) * 5 * H + static_cast<size_t>(c) * H;
+    const float* val_m = kv_out + static_cast<size_t>(m) * 5 * H + static_cast<size_t>(4) * H;
+    float*       x_c   = x_hc   + static_cast<size_t>(m) * 4 * H + static_cast<size_t>(c) * H;
+
+    float sq_k = 0.0f;
+    float sq_q = 0.0f;
+    for (int i = tid; i < H; i += 256) {
+        const float kv = key_c[i];
+        const float qv = x_c[i];
+        sq_k += kv * kv;
+        sq_q += qv * qv;
+    }
+    __shared__ float sm_k[8];
+    __shared__ float sm_q[8];
+    sq_k = warp_sum(sq_k);
+    sq_q = warp_sum(sq_q);
+    if (lane == 0) { sm_k[warp] = sq_k; sm_q[warp] = sq_q; }
+    __syncthreads();
+    if (warp == 0) {
+        float tk = (lane < 8) ? sm_k[lane] : 0.0f;
+        float tq = (lane < 8) ? sm_q[lane] : 0.0f;
+        tk = warp_sum(tk);
+        tq = warp_sum(tq);
+        if (lane == 0) {
+            sm_k[0] = rsqrtf(tk / static_cast<float>(H) + rms_eps);
+            sm_q[0] = rsqrtf(tq / static_cast<float>(H) + rms_eps);
+        }
+    }
+    __syncthreads();
+    const float inv_kq = sm_k[0] * sm_q[0];
+    __syncthreads();
+
+    float dot = 0.0f;
+    if (gate_is_f32) {
+        const float* wg_c = reinterpret_cast<const float*>(w_gate) + static_cast<size_t>(c) * H;
+        for (int i = tid; i < H; i += 256) {
+            dot = fmaf(key_c[i] * x_c[i], wg_c[i], dot);
+        }
+    } else {
+        const __nv_bfloat16* wg_c = reinterpret_cast<const __nv_bfloat16*>(w_gate) + static_cast<size_t>(c) * H;
+        for (int i = tid; i < H; i += 256) {
+            dot = fmaf(key_c[i] * x_c[i], __bfloat162float(wg_c[i]), dot);
+        }
+    }
+    dot *= inv_kq;
+    dot = warp_sum(dot);
+    if (lane == 0) sm_k[warp] = dot;
+    __syncthreads();
+    if (warp == 0) {
+        float td = (lane < 8) ? sm_k[lane] : 0.0f;
+        td = warp_sum(td);
+        if (lane == 0) {
+            const float s = td * rsqrtf(static_cast<float>(H));
+            const float mag = sqrtf(fmaxf(fabsf(s), kEngramGateClampMin));
+            const float sgn = (s > 0.0f) ? 1.0f : ((s < 0.0f) ? -1.0f : 0.0f);
+            sm_k[0] = 1.0f / (1.0f + expf(-(sgn * mag)));
+        }
+    }
+    __syncthreads();
+    const float gate = sm_k[0];
+
+    for (int i = tid; i < H; i += 256) {
+        x_c[i] = fmaf(val_m[i], gate, x_c[i]);
+    }
 }
 
 }  // namespace sd_gpu

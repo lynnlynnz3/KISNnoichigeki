@@ -394,36 +394,73 @@ bool compute_ql_eigen_gpu(
     int H,
     std::vector<float>& h_Q,
     std::vector<float>& h_evals) {
-    float* d_cov = nullptr;
-    float* d_W   = nullptr;
-    int*   d_info = nullptr;
-    if (cudaMalloc(&d_cov, static_cast<size_t>(H) * H * sizeof(float)) != cudaSuccess ||
-        cudaMalloc(&d_W,   static_cast<size_t>(H) * sizeof(float)) != cudaSuccess ||
-        cudaMalloc(&d_info, sizeof(int)) != cudaSuccess) {
+    float*  d_cov_f32 = nullptr;
+    double* d_cov     = nullptr;
+    double* d_W       = nullptr;
+    int*    d_info    = nullptr;
+    if (cudaMalloc(&d_cov_f32, static_cast<size_t>(H) * H * sizeof(float)) != cudaSuccess ||
+        cudaMalloc(&d_cov,     static_cast<size_t>(H) * H * sizeof(double)) != cudaSuccess ||
+        cudaMalloc(&d_W,       static_cast<size_t>(H) * sizeof(double)) != cudaSuccess ||
+        cudaMalloc(&d_info,    sizeof(int)) != cudaSuccess) {
+        if (d_cov_f32) cudaFree(d_cov_f32);
+        if (d_cov) cudaFree(d_cov);
+        if (d_W) cudaFree(d_W);
+        if (d_info) cudaFree(d_info);
         return false;
     }
     const float alpha = 1.0f / static_cast<float>(std::max(1, n_cal));
     const float beta  = 0.0f;
     // Column-major view of row-major X[n_cal, H] is X^T [H, n_cal].
     // Sigma = alpha * (X^T) * (X^T)^T = alpha * X^T X [H, H] symmetric!
-    cublasSgemm(cublas, CUBLAS_OP_N, CUBLAS_OP_T, H, H, n_cal, &alpha, d_X, H, d_X, H, &beta, d_cov, H);
-    std::vector<float> h_cov(static_cast<size_t>(H) * H);
-    cudaMemcpy(h_cov.data(), d_cov, h_cov.size() * sizeof(float), cudaMemcpyDeviceToHost);
-    for (int i = 0; i < H; ++i) h_cov[static_cast<size_t>(i) * H + i] += 1e-6f;
-    cudaMemcpy(d_cov, h_cov.data(), h_cov.size() * sizeof(float), cudaMemcpyHostToDevice);
+    cublasSgemm(cublas, CUBLAS_OP_N, CUBLAS_OP_T, H, H, n_cal, &alpha, d_X, H, d_X, H, &beta, d_cov_f32, H);
+    std::vector<float> h_cov_f32(static_cast<size_t>(H) * H);
+    cudaMemcpy(h_cov_f32.data(), d_cov_f32, h_cov_f32.size() * sizeof(float), cudaMemcpyDeviceToHost);
+    cudaFree(d_cov_f32);
+
+    // Check for NaN/Inf in calibration covariance & symmetrize into FP64 for rock-solid Dsyevd convergence
+    size_t n_bad = 0;
+    double trace = 0.0;
+    std::vector<double> h_cov(static_cast<size_t>(H) * H, 0.0);
+    for (int i = 0; i < H; ++i) {
+        for (int j = i; j < H; ++j) {
+            const float a = h_cov_f32[static_cast<size_t>(i) * H + j];
+            const float b = h_cov_f32[static_cast<size_t>(j) * H + i];
+            if (!std::isfinite(a) || !std::isfinite(b)) {
+                ++n_bad;
+            } else {
+                const double sym = 0.5 * (static_cast<double>(a) + static_cast<double>(b));
+                h_cov[static_cast<size_t>(i) * H + j] = sym;
+                h_cov[static_cast<size_t>(j) * H + i] = sym;
+            }
+        }
+        trace += h_cov[static_cast<size_t>(i) * H + i];
+    }
+    if (n_bad > 0 || !std::isfinite(trace) || trace <= 0.0) {
+        std::fprintf(stderr,
+                     "[TIEQ-v1] ERROR: calibration covariance contains %zu non-finite entries (trace=%.3e). "
+                     "Delete stale ds41_tieq1_calib40.bin and re-run Stage 2 after rebuilding!\n",
+                     n_bad, trace);
+        cudaFree(d_info);
+        cudaFree(d_W);
+        cudaFree(d_cov);
+        return false;
+    }
+    const double jitter = std::max(1e-6, 1e-6 * (trace / static_cast<double>(H)));
+    for (int i = 0; i < H; ++i) h_cov[static_cast<size_t>(i) * H + i] += jitter;
+    cudaMemcpy(d_cov, h_cov.data(), h_cov.size() * sizeof(double), cudaMemcpyHostToDevice);
 
     cusolverDnHandle_t solver = nullptr;
     cusolverDnCreate(&solver);
     int lwork = 0;
-    cusolverDnSsyevd_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_UPPER, H, d_cov, H, d_W, &lwork);
-    float* d_work = nullptr;
-    cudaMalloc(&d_work, static_cast<size_t>(std::max(1, lwork)) * sizeof(float));
-    cusolverDnSsyevd(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_UPPER, H, d_cov, H, d_W, d_work, lwork, d_info);
+    cusolverDnDsyevd_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_UPPER, H, d_cov, H, d_W, &lwork);
+    double* d_work = nullptr;
+    cudaMalloc(&d_work, static_cast<size_t>(std::max(1, lwork)) * sizeof(double));
+    cusolverDnDsyevd(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_UPPER, H, d_cov, H, d_W, d_work, lwork, d_info);
     int h_info = 0;
     cudaMemcpy(&h_info, d_info, sizeof(int), cudaMemcpyDeviceToHost);
-    std::vector<float> h_eig_asc(H), h_V_col(static_cast<size_t>(H) * H);
-    cudaMemcpy(h_eig_asc.data(), d_W, static_cast<size_t>(H) * sizeof(float), cudaMemcpyDeviceToHost);
-    cudaMemcpy(h_V_col.data(), d_cov, h_V_col.size() * sizeof(float), cudaMemcpyDeviceToHost);
+    std::vector<double> h_eig_asc(H), h_V_col(static_cast<size_t>(H) * H);
+    cudaMemcpy(h_eig_asc.data(), d_W, static_cast<size_t>(H) * sizeof(double), cudaMemcpyDeviceToHost);
+    cudaMemcpy(h_V_col.data(), d_cov, h_V_col.size() * sizeof(double), cudaMemcpyDeviceToHost);
 
     cudaFree(d_work);
     cusolverDnDestroy(solver);
@@ -431,7 +468,7 @@ bool compute_ql_eigen_gpu(
     cudaFree(d_W);
     cudaFree(d_cov);
     if (h_info != 0) {
-        std::fprintf(stderr, "[TIEQ-v1] ERROR: cusolverDnSsyevd failed info=%d\n", h_info);
+        std::fprintf(stderr, "[TIEQ-v1] ERROR: cusolverDnDsyevd failed info=%d\n", h_info);
         return false;
     }
 
@@ -441,18 +478,18 @@ bool compute_ql_eigen_gpu(
     h_Q.resize(static_cast<size_t>(H) * H);
     for (int r = 0; r < H; ++r) {
         const int src_col = H - 1 - r;
-        h_evals[r] = std::max(0.0f, h_eig_asc[src_col]);
-        const float* v = &h_V_col[static_cast<size_t>(src_col) * H];
+        h_evals[r] = static_cast<float>(std::max(0.0, h_eig_asc[src_col]));
+        const double* v = &h_V_col[static_cast<size_t>(src_col) * H];
         // Deterministic sign canonicalization (largest-magnitude coordinate positive)
+        double max_a = -1.0;
         int max_k = 0;
-        float max_a = -1.0f;
         for (int k = 0; k < H; ++k) {
-            const float a = std::fabs(v[k]);
+            const double a = std::fabs(v[k]);
             if (a > max_a) { max_a = a; max_k = k; }
         }
-        const float sgn = (v[max_k] < 0.0f) ? -1.0f : 1.0f;
+        const double sgn = (v[max_k] < 0.0) ? -1.0 : 1.0;
         float* dst = &h_Q[static_cast<size_t>(r) * H];
-        for (int k = 0; k < H; ++k) dst[k] = v[k] * sgn;
+        for (int k = 0; k < H; ++k) dst[k] = static_cast<float>(v[k] * sgn);
     }
     return true;
 }

@@ -29,14 +29,15 @@ TXDR_DIR="${TXDR_DIR:-}"
 
 START_LAYER=0
 END_LAYER=40
-USE_LDLQ=0
+USE_LDLQ=1
+USE_EB64=1
 USE_ORIG_V1=0
 SKIP_MXFP4=0
 SKIP_CALIB=0
 SKIP_TIEQ1=0
 SKIP_TXDR=0
 VERIFY_TXDR=1
-CACHE_GB="96.0"
+CACHE_GB="88.0"
 DRY_RUN=0
 
 usage() {
@@ -54,9 +55,11 @@ Optional flags:
   --bin-dir DIR        Directory containing compiled binaries (default: auto bin/ or build/)
   --start-layer N      First layer index inclusive (default: 0)
   --end-layer N        Last layer index exclusive (default: 40)
+  --ldlq               Use Block-LDLQ base encoder (DEFAULT)
+  --no-ldlq            Use faster non-LDLQ TIEQ1x3 base encoder
+  --no-eb64            Skip Stage 3B Rank-64 Gate/Up INT4 Eigen-Bypass (enabled by DEFAULT, +2.40 GiB)
   --orig-tieq-v1       Encode faithful Original TIEQ v1 (Q_L * blockdiag(H_64) + exact DP {4b LM, 2b E_8, 1b Sign}, ZERO Trellis, ZERO LDLQ, 97.25 GiB = 1.534 bpp eff)
-  --ldlq               Use convert_tieq1x3_ldlq instead of convert_mxfp4_to_tieq1x3
-  --cache-gb F         RAM cache budget for calibration collection (default: 96.0)
+  --cache-gb F         RAM cache budget for calibration collection (default: 88.0)
   --no-verify          Skip inline GPU 0-error verification in Stage 4 (not recommended)
   --skip-mxfp4         Skip Stage 1 (reuse existing --mxfp4-dir)
   --skip-calib         Skip Stage 2 (reuse existing --calib)
@@ -85,8 +88,10 @@ while [[ $# -gt 0 ]]; do
     --start-layer) START_LAYER="$2"; shift 2 ;;
     --end-layer)   END_LAYER="$2"; shift 2 ;;
     --cache-gb)    CACHE_GB="$2"; shift 2 ;;
-    --orig-tieq-v1) USE_ORIG_V1=1; SKIP_TXDR=1; shift ;;
+    --orig-tieq-v1) USE_ORIG_V1=1; USE_EB64=0; SKIP_TXDR=1; shift ;;
     --ldlq)        USE_LDLQ=1; shift ;;
+    --no-ldlq)     USE_LDLQ=0; shift ;;
+    --no-eb64)     USE_EB64=0; shift ;;
     --no-verify)   VERIFY_TXDR=0; shift ;;
     --skip-mxfp4)  SKIP_MXFP4=1; shift ;;
     --skip-calib)  SKIP_CALIB=1; shift ;;
@@ -141,6 +146,8 @@ echo "  CALIB_FILE : ${CALIB_FILE}"
 MODE_LABEL="TIEQ1x3"
 if [[ "${USE_ORIG_V1}" -eq 1 ]]; then
   MODE_LABEL="Original-TIEQ-v1 (Q_L * H_64 + E8/LM/1b, ZERO Trellis)"
+elif [[ "${USE_LDLQ}" -eq 1 && "${USE_EB64}" -eq 1 ]]; then
+  MODE_LABEL="V9-Default (Block-LDLQ + Rank-64 Eigen-Bypass EB64 + TXDR-TIEQ1)"
 elif [[ "${USE_LDLQ}" -eq 1 ]]; then
   MODE_LABEL="TIEQ1x3-LDLQ"
 fi
@@ -263,6 +270,34 @@ if [[ "${SKIP_TIEQ1}" -eq 0 ]]; then
   fi
 else
   echo "[Stage 3/4] Skipped (--skip-tieq1)"
+fi
+
+# ------------------------------------------------------------------------------
+# Stage 3B (Default for V9): Rank-64 Gate/Up INT4 Eigen-Residual Bypass (+2.40 GiB)
+#   Outputs eb64_u.bin + eb64-{00..39}.bin directly inside TIEQ1_DIR so sd_server
+#   auto-enables EB64 and auto-deducts 2.40 GiB from --cache-gb (Swap = 0 B!).
+# ------------------------------------------------------------------------------
+if [[ "${USE_ORIG_V1}" -eq 0 && "${USE_EB64}" -eq 1 ]]; then
+  require_bin convert_eb64_bypass
+  echo "[Stage 3B/4] Encoding Rank-64 Gate/Up INT4 Eigen-Bypass (EB64, +2.40 GiB) -> ${TIEQ1_DIR}"
+  for (( il = START_LAYER; il < END_LAYER; ++il )); do
+    LSTR=$(printf "%02d" "${il}")
+    OUT_EB="${TIEQ1_DIR}/eb64-${LSTR}.bin"
+    OUT_U="${TIEQ1_DIR}/eb64_u-${LSTR}.bin"
+    if [[ -s "${OUT_EB}" && -s "${OUT_U}" ]]; then
+      echo "  [EB64 L${LSTR}] Already encoded, skipping."
+      continue
+    fi
+    run_cmd "${BIN_DIR}/convert_eb64_bypass" \
+      --layer "${il}" \
+      --mxfp4-dir "${MXFP4_DIR}" \
+      --tieq1-dir "${TIEQ1_DIR}" \
+      --calib "${CALIB_FILE}" \
+      --out-dir "${TIEQ1_DIR}"
+  done
+  if [[ "${START_LAYER}" -eq 0 && "${END_LAYER}" -eq 40 ]]; then
+    run_cmd "${BIN_DIR}/convert_eb64_bypass" --finalize-u --out-dir "${TIEQ1_DIR}"
+  fi
 fi
 
 # ------------------------------------------------------------------------------

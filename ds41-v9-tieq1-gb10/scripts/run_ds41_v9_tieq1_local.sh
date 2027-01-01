@@ -11,7 +11,11 @@ TIEQ1_DIR="${TIEQ1_DIR:-}"
 TXDR_DIR="${TXDR_DIR:-}"
 DSPARK_GGUF="${DSPARK_GGUF:-}"
 PORT="${PORT:-18445}"
-CACHE_GB="${CACHE_GB:-98.0}"
+# With TXDR scratch (~5.15 GiB) + EB64 (2.40 GiB, auto-deducted from --cache-gb) + Dense (5.7) + DSpark (4.85),
+# 91.5 GiB leaves ~3.5 GiB OS headroom on 117 GiB GB10 UMA (strict Swap=0 B). Without TXDR, 96.5 GiB fits cleanly.
+if [[ -z "${CACHE_GB:-}" ]]; then
+  if [[ -n "${TXDR_DIR}" ]]; then CACHE_GB="91.5"; else CACHE_GB="96.5"; fi
+fi
 PM_ANGLE="${PM_ANGLE:-0.45}"
 PM_SUB_FF="${PM_SUB_FF:-1152}"
 KL_LAYER="${KL_LAYER:-30}"
@@ -22,8 +26,8 @@ Error: Required directory environment variables are not set.
 
 Usage:
   GGUF_DIR=/path/to/ds41_gguf \
-  TIEQ1_DIR=/path/to/ds41_orig_tieq_v1_pack \
-  [TXDR_DIR=/path/to/ds41_txdr_tieq1_pack] \
+  TIEQ1_DIR=/path/to/ds41_tieq1_153b_pack \
+  TXDR_DIR=/path/to/ds41_txdr_tieq1_pack \
   [DSPARK_GGUF=/path/to/dspark-1214-exps-q2k.gguf] \
   ./scripts/run_ds41_v9_tieq1_local.sh [extra sd_server flags...]
 USAGE
@@ -47,11 +51,22 @@ if [[ -n "${TXDR_DIR}" ]]; then
   )
 fi
 
+SD_SERVER_BIN="${SD_SERVER_BIN:-}"
+if [[ -z "${SD_SERVER_BIN}" ]]; then
+  if [[ -x "${ROOT_DIR}/build/sd_server" ]]; then
+    SD_SERVER_BIN="${ROOT_DIR}/build/sd_server"
+  elif [[ -x "${ROOT_DIR}/bin/sd_server" ]]; then
+    SD_SERVER_BIN="${ROOT_DIR}/bin/sd_server"
+  else
+    SD_SERVER_BIN="${ROOT_DIR}/build/sd_server"
+  fi
+fi
+
 exec env SD_GPU_IO_URING=0 SD_TXDR_PREFIX="${SD_TXDR_PREFIX:-0}" \
-  "${ROOT_DIR}/build/sd_server" \
+  "${SD_SERVER_BIN}" \
   --gguf-dir "${GGUF_DIR}" \
   --pack-dir "${TIEQ1_DIR}" \
-  "${CORR_ARGS[@]}" \
+  ${CORR_ARGS[@]+"${CORR_ARGS[@]}"} \
   "${DSPARK_ARGS[@]}" \
   --cache-gb "${CACHE_GB}" \
   --port "${PORT}" \

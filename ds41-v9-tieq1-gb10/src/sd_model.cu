@@ -275,9 +275,9 @@ bool Ds41GpuModel::init(const Ds41EngineOptions& opts) {
         return false;
     }
 
-    // 1. GGUF インデックス解析＆全 40 層密テンソル（_exps, engram_embd 除外）を GPU ロード
+    // 1. GGUF インデックス解析＆全 40 層密テンソル（_exps, engram_embd / per_layer_token_embd 除外）を GPU ロード
     if (!store_.index_directory(opts_.gguf_dir)) return false;
-    if (!store_.load_dense_to_gpu({"_exps", "engram_embd", "nextn."}, -1)) return false;
+    if (!store_.load_dense_to_gpu({"_exps", "engram_embd", "per_layer_token_embd", "nextn."}, -1)) return false;
 
     const ModelConfig& cfg = store_.config();
     const int L = cfg.n_layers;
