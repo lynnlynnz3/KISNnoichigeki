@@ -6,15 +6,16 @@
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
-  echo "Usage: $0 <gguf_dir_with_mxfp4_shards> <out_exact_pack_dir> [threads]" >&2
+  echo "Usage: $0 <gguf_dir_with_mxfp4_shards> <out_exact_pack_dir> [start_layer] [end_layer_excl]" >&2
   echo "Example:" >&2
-  echo "  $0 /data/ds41_mxfp4_gguf /data/ds41_1214_exact_pack 16" >&2
+  echo "  $0 /data/ds41_mxfp4_gguf /data/ds41_1214_exact_pack" >&2
   exit 1
 fi
 
 GGUF_DIR="$1"
 OUT_DIR="$2"
-THREADS="${3:-16}"
+START_LAYER="${3:-0}"
+END_LAYER="${4:-40}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -32,4 +33,4 @@ if [[ ! -x "${BIN_PATH}" ]]; then
 fi
 
 mkdir -p "${OUT_DIR}"
-exec "${BIN_PATH}" --gguf-dir "${GGUF_DIR}" --out-dir "${OUT_DIR}" --threads "${THREADS}"
+exec "${BIN_PATH}" "${GGUF_DIR}" "${OUT_DIR}" "${START_LAYER}" "${END_LAYER}"

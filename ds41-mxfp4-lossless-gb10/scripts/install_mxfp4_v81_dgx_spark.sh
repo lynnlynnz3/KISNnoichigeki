@@ -62,7 +62,7 @@ echo "  1. Prepare official DeepSeek-V4.1-Flash-1214 MXFP4 GGUF shards (from Hug
 echo "     https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214 ) and generate the 271 GiB"
 echo "     unmodified 4-bit MXFP4 exact pack (hot-00.bin..hot-39.bin) on local NVMe:"
 echo "       ${INSTALL_PREFIX}/scripts/build_ds41_exact_pack.sh \\"
-echo "         /path/to/ds41_mxfp4_gguf_dir /path/to/ds41_1214_exact_pack 16"
+echo "         /path/to/ds41_mxfp4_gguf_dir /path/to/ds41_1214_exact_pack"
 echo "  2. Compact official DSpark experts to Q2_K (~4.8 GiB, ~43 s):"
 echo "       python3 ${INSTALL_PREFIX}/scripts/quantize_dspark_q2k.py \\"
 echo "         --quantize-bin ${INSTALL_PREFIX}/bin/llama-quantize \\"

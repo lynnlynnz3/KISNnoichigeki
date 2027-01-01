@@ -12,7 +12,7 @@
 #   - Always run build/bench_txdr_tieq1_gate1 to verify TXDR residual stats & 0-error TXDR bit-exactness
 # ==============================================================================
 
-NVCC         ?= $(shell command -v nvcc 2>/dev/null || echo /usr/local/cuda/bin/nvcc)
+NVCC         ?= $(shell if [ -x /usr/local/cuda/bin/nvcc ]; then echo /usr/local/cuda/bin/nvcc; else command -v nvcc 2>/dev/null || echo nvcc; fi)
 CXX          ?= g++
 SM_ARCH      ?= sm_121a
 COMPUTE_ARCH ?= $(patsubst sm_%,compute_%,$(SM_ARCH))
