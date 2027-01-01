@@ -34,28 +34,30 @@
 | V9 クリーンビルド実測 `DS41-552B`（`1× DGX Spark GB10`, `T=0.0`, `Swap = 0 B`, 確率閾値 0 個） | 6 ドメイン平均 E2E | `code_py` / `math` | `ja_jokyu` | 全 8 問監査（`承久の乱`, `4385`, `32278`） |
 |---|---:|---:|---:|---|
 | `Base TIEQ1`（補正なし・100% RAM 基準） | `28.00 tok/s` | `37.43` / `35.70` | `24.93` | ❌ `藤原定家` 誤人名 *(補正が必要な実証)* |
-| **★ V9 `Sub1152_PM6_45`（1/2 縮退・40層 Full Dual, 既定）** | **`11.61 tok/s`** *(暖機)* | **`30.98`** (`34.51` dec) / **`17.09`** | `9.08` | **`8 / 8` 完全正解**（`後鳥羽上皇・北条義時`、`Arith 25.55 tok/s`） |
-| **V9 `PM6_Sim 0.60 rad (1×)` ローカル SSD 単体** *(外部 0 W・40層 Full)* | **`9.62 tok/s`** | **`26.83`** / **`15.90`** | `7.40` | **`8 / 8` 完全正解**（`後鳥羽上皇・北条義時`、誤人名ゼロ） |
-| **V9 `L10–L29` 20層 Full TXDR デュアルパス** (`--delta-layers 10-29`) | **`14.18 tok/s`** | **`29.08`** / **`20.99`** | **`12.13`** | **`8 / 8` 完全正解**（`267.5 ms/trig`、`L20–39` は誤答を確認） |
-| **V9 `SD_TXDR_PREFIX=1` Tier-2 残差のみ** *(ローカル SSD 単体・外部 0 W)* | **`15.06 tok/s`** | **`30.00`** / **`24.21`** | **`12.35`** | **`8 / 8` 完全正解**（`216.9 ms/trig`、`0.66 MiB/exp` 高速モード） |
-| **V9 `PM6_Sim ±0.45 rad (±θ 共役)` デュアルパス** (`--pm-angle 0.45 --pm-conj`) | **`8.43 tok/s`** | **`24.61`** / **`13.08`** | `6.26` | **`8 / 8` 完全正解**（`後鳥羽上皇・藤原光親・大江親広・北条義時・泰時`） |
-| **V9 確率許容型フル Crossword (`B=12`, `--crossword-full`)** | `1.48 tok/s` | — | — | **`8 / 8` 分布保存ロスレス**（`6.4〜10.1 / 12` tok/盤面） |
+| **★ V9 `Sub1152_PM6_45`（1/2 縮退・40層 Full Dual, 既定）** | **`11.61 tok/s`** *(暖機)* | **`30.98`** (`34.51` dec) / **`17.09`** | `9.08` | 完走 `5/5` 正解（`後鳥羽上皇・北条義時`, `4385`）・`3` 問は `max=128` 途中終了 |
+| **V9 `PM6_Sim 0.60 rad (1×)` ローカル SSD 単体** *(外部 0 W・40層 Full)* | **`9.62 tok/s`** *(6分野総和)* | **`26.83`** / **`15.90`** | `7.40` | 完走 `7/7` 正解（`後鳥羽上皇・北条義時`, `4385`）・`arith_32278` は `192` 上限で途中終了 |
+| **V9 `L10–L29` 20層 Full TXDR デュアルパス** (`--delta-layers 10-29`) | **`14.18 tok/s`** *(8問総和)* | **`29.08`** / **`20.99`** | **`12.13`** | 完走 `5/5` 正解・`3` 問は `max=128` 途中終了（`L20–39` は `ja_jokyu` 誤答） |
+| **V9 `SD_TXDR_PREFIX=1` Tier-2 残差のみ** *(ローカル SSD 単体・外部 0 W)* | **`15.06 tok/s`** *(8問総和)* | **`30.00`** / **`24.21`** | **`12.35`** | 完走 `5/5` 正解・`3` 問は `max=128` 途中終了（`216.9 ms/trig`・高速近似残差） |
+| **V9 `PM6_Sim ±0.45 rad (±θ 共役)` デュアルパス** (`--pm-angle 0.45 --pm-conj`) | **`8.43 tok/s`** *(6分野総和)* | **`24.61`** / **`13.08`** | `6.26` | 完走 `7/7` 正解（`後鳥羽上皇・藤原光親・大江親広・北条義時・泰時`）・`arith_32278` は `192` 上限 |
+| **V9 確率許容型フル Crossword (`B=12`, `--crossword-full`)** | `1.48 tok/s` | — | — | 分布保存ロスレス（`6.4〜10.1 / 12` tok/盤面） |
 
 ### 同一マシン・単機完結比較 — Stock Gen4 NVMe DGX Spark (`4.85 GiB/s`, RDMA なし・外部 0 W, `Swap = 0 B`)
 
-**同一の Stock PCIe Gen4 NVMe DGX Spark GB10 単体**（CUDA 13.0・RDMA/100GbE なし・外部サーバ 0 W・`T = 0.0`）での直接実測比較です：[`ds41-fast` 8問 JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41-fast` `speedbench balanced` JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 単機40層フル JSON](ds41-v9-tieq1-gb10/benchmarks/v9_tieq1_pm6_live_8prompt.json) · [KISN V9 単機Prefix-1 JSON](ds41-v9-tieq1-gb10/benchmarks/v9_layer_prefix_ab.json)。
+**同一の Stock PCIe Gen4 NVMe DGX Spark GB10 単体**（CUDA 13.0・RDMA/100GbE なし・外部サーバ 0 W・`T = 0.0`・**完全同一の集計法で統一**）での直接実測比較です：[`ds41-fast` 8問 JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41-fast` `speedbench balanced` JSON](ds41-v9-tieq1-gb10/benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 単機40層フル JSON](ds41-v9-tieq1-gb10/benchmarks/v9_tieq1_pm6_live_8prompt.json) · [KISN V9 単機Prefix-1 JSON](ds41-v9-tieq1-gb10/benchmarks/v9_layer_prefix_ab.json)。
 
-| 単機 Gen4 NVMe・RDMA なし比較 | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 常駐 125/384体)* | **KISN V9 `PM6_Sim 0.60`** *(単体ローカル 40層 Full TXDR)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(単体ローカル Tier-2 残差)* |
+| 単機 Gen4 NVMe・RDMA なし比較 *(同一集計法)* | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 常駐 125/384体)* | **KISN V9 `PM6_Sim 0.60`** *(単体ローカル 40層 Full TXDR)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(単体ローカル Tier-2 残差)* |
 |---|---:|---:|---:|
-| **6 ドメイン平均 E2E** *(同一 8 問)* | `9.34` (Cold) / **`10.53 tok/s`** (Warm) | `9.62 tok/s` | **`15.06 tok/s`** *(Warm 比 **+43%**)* |
+| **8 問 総トークン ÷ 総時間** (`Σtok / Σs`) | `9.72` (Cold) / **`11.32 tok/s`** (Warm) | `10.72 tok/s` | **`15.06 tok/s`** *(Warm 比 **+33.0%**)* |
+| **6 分野 総トークン ÷ 総時間** (`Σtok / Σs`) | `9.03` (Cold) / **`10.44 tok/s`** (Warm) | `9.62 tok/s` | **`14.56 tok/s`** *(Warm 比 **+39.4%**)* |
+| **6 分野 速度の算術平均** (`6問 tps 平均`) | `9.34` (Cold) / **`10.53 tok/s`** (Warm) | **`11.95 tok/s`** *(Warm 比 **+13.5%**)* | **`16.82 tok/s`** *(Warm 比 **+59.7%**)* |
 | **コード生成 (`code_py`) E2E** | `6.69` (Cold) / **`8.57 tok/s`** (Warm; Dec `11.20`) | **`26.83 tok/s`** *(**3.1×**)* | **`30.00 tok/s`** *(**3.5×**)* |
 | **数学証明 (`math_proof`) E2E** | `8.31` (Cold) / **`10.67 tok/s`** (Warm) | **`15.90 tok/s`** *(**1.5×**)* | **`24.21 tok/s`** *(**2.3×**)* |
 | **承久の乱 (`ja_jokyu`) E2E** | `12.40` (Cold) / **`13.99 tok/s`** (Warm) | `7.40 tok/s` | `12.35 tok/s` |
 | **短文 TTFT（初回応答待ち）** | `2.08–4.62 秒` *(speedbench 中央値 `4.76 秒`)* | **`~0.15–0.4 秒`** | **`~0.15–0.4 秒`** |
 | **通常推論の Expert SSD 読込** | あり（`259/384` 体が非常駐） | **なし**（`384/384` 100% RAM 常駐） | **なし**（`384/384` 100% RAM 常駐） |
-| **8 問品質 & 仕様** | **8 / 8** *(原モデル完全一致・1M ctx・Vision)* | **8 / 8 完全正解** *(発火部 0 bit差復元)* | **8 / 8 完全正解** *(高速 Tier-2 残差)* |
+| **出力上限・精度契約** | `8/8` 完走 (`max=192`・原モデル無改変・1M ctx・Vision) | `7/8` 完走＋`1` 問 `192` 上限 *(発火部 0-bit 重み復元・選択的補正)* | `5/8` 完走＋`3` 問 `128` 上限 *(Tier-2 高速残差・選択的補正)* |
 
-*※同一 Stock Gen4 GB10 (CUDA 13.0) での `ds41-fast v0.22.1` 公式 `speedbench --mode balanced` 実測は C1 geomean **`11.2 tok/s`** Decode / **`7.18 tok/s`** E2E（C4 `11.83` / C8 `11.89 tok/s`, `18/18` valid, `Swap = 0 B`）。公式公表値 `21.8 tok/s` は PCIe Gen5 (`10 GB/s`) NVMe ＋ CUDA 13.5.79 環境での数値です。*
+*※誠実注記：`ds41-fast v0.22.1` と `V9 単機40層フル` は `max_tokens=192`（計 `939` / `867` tok）、`V9 Prefix-1` (`v9_layer_prefix_ab.json`) は `max_tokens=128`（計 `776` tok、`ja_history`・`math_proof`・`arith_32278` が 128 tok 上限で途中終了）で出力長が異なります。また「重みのビット完全復元（`TXDR-TIEQ1`: 誤差 `0 / 543.6B`）」と「選択的補正後の全トークン推論同等性」は区別されます。同一 Stock Gen4 GB10 (CUDA 13.0) での `ds41-fast v0.22.1` 公式 `speedbench --mode balanced` 実測は C1 geomean **`11.2 tok/s`** Decode / **`7.18 tok/s`** E2E（C4 `11.83` / C8 `11.89 tok/s`, `18/18` valid, `Swap = 0 B`）。公式公表値 `21.8 tok/s` は PCIe Gen5 (`10 GB/s`) NVMe ＋ CUDA 13.5.79 環境での数値です。*
 
 ---
 

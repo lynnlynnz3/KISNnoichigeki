@@ -71,11 +71,11 @@ All 4 arms were freshly measured using the **identical clean-built MIT release b
 
 | Mode (`Pure TIEQ1 1.531 bpw` + `TXDR-TIEQ1` Bit-Exact Residual) | 6-Domain Avg E2E | `code_py` | `math_proof` | `ja_jokyu` (承久の乱) | `arith_4385` / `arith_32278` | Full 8-Prompt Audit |
 |---|---:|---:|---:|---|---|---|
-| `Base TIEQ1` (No Correction, 100% RAM Baseline) | `28.00 tok/s` | `37.43` | `35.70` | `24.93` · ❌ `藤原定家` hallucination | `4385` ✅ / `40.19` ✅ | `7 / 8` *(proves correction needed)* |
-| **★ `V9 PM6_Sim 0.60 rad (1×)` Standalone Local SSD** *(0 W peer)* | **`9.62 tok/s`** | **`26.83`** | **`15.90`** | **`7.40`** · 後鳥羽上皇・北条義時 *(0 hallucinations)* | `4385` ✅ / `17.79` ✅ | **`8 / 8` SPOTLESS** |
-| **★ `V9 PM6_Sim 0.60 rad (1×)` Dual-Path** *(Default `--corr-automaton`)* | **`11.44 tok/s`** | **`27.77`** | **`17.04`** | **`11.03`** · 後鳥羽上皇・北条義時 *(0 hallucinations)* | `4385` ✅ / `18.54` ✅ | **`8 / 8` SPOTLESS** |
-| **`V9 PM6_Sim ±0.45 rad (±θ Conj)` Dual-Path** (`--pm-angle 0.45 --pm-conj`) | **`8.43 tok/s`** | **`24.61`** | **`13.08`** | `6.26` · 後鳥羽上皇・**藤原光親・大江親広**・北条義時・泰時 | `4385` ✅ / `12.61` ✅ | **`8 / 8` SPOTLESS** |
-| Soft-Accept Full Crossword (`B=12`, `--crossword-full`) | `1.48 tok/s` | — | — | `mean = 6.43–10.11 / 12` tok/board | `4385` ✅ / `32278` ✅ | **`8 / 8` Distribution-Preserving** |
+| `Base TIEQ1` (No Correction, 100% RAM Baseline) | `28.00 tok/s` | `37.43` | `35.70` | `24.93` · ❌ `藤原定家` hallucination | `4385` ✅ / `40.19` *(cap 192)* | `7 / 8` *(proves correction needed)* |
+| **★ `V9 PM6_Sim 0.60 rad (1×)` Standalone Local SSD** *(0 W peer)* | **`9.62 tok/s`** | **`26.83`** | **`15.90`** | **`7.40`** · 後鳥羽上皇・北条義時 *(0 hallucinations)* | `4385` ✅ / `17.79` *(cap 192 at `34113`)* | `7/7` complete OK · `1` hit `192` cap |
+| **★ `V9 PM6_Sim 0.60 rad (1×)` Dual-Path** *(Default `--corr-automaton`)* | **`11.44 tok/s`** | **`27.77`** | **`17.04`** | **`11.03`** · 後鳥羽上皇・北条義時 *(0 hallucinations)* | `4385` ✅ / `18.54` *(cap 192 at `34113`)* | `7/7` complete OK · `1` hit `192` cap |
+| **`V9 PM6_Sim ±0.45 rad (±θ Conj)` Dual-Path** (`--pm-angle 0.45 --pm-conj`) | **`8.43 tok/s`** | **`24.61`** | **`13.08`** | `6.26` · 後鳥羽上皇・**藤原光親・大江親広**・北条義時・泰時 | `4385` ✅ / `12.61` *(cap 192 at `34113`)* | `7/7` complete OK · `1` hit `192` cap |
+| Soft-Accept Full Crossword (`B=12`, `--crossword-full`) | `1.48 tok/s` | — | — | `mean = 6.43–10.11 / 12` tok/board | `4385` ✅ / `32278` ✅ | Distribution-Preserving |
 
 *Pure `TXDR-TIEQ1` (`--delta-layers 0-39`) bit-exactness across all 3 I/O paths (`tcp_only`, `local_only`, `dual_path`): 100% character-for-character identical (`承久の乱（1221年）における中心人物は以下の通りです`).*
 
@@ -85,27 +85,29 @@ Measured across the same 8 prompts (`T = 0.0`, `Swap = 0 B`, `Sub1152_PM6_45` / 
 
 | Correction Band / Tier | 8-Prompt Avg E2E | `code_py` | `math_proof` | `ja_jokyu` (承久の乱) | Audit |
 |---|---:|---:|---:|---|---|
-| `L0–L19` Full TXDR Dual-Path | `14.09 tok/s` *(warm)* | **`33.73`** | `17.22` | `12.28` · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** |
-| **`L10–L29` Full TXDR Dual-Path** (`--delta-layers 10-29`) | **`14.18 tok/s`** | **`29.08`** | **`20.99`** | **`12.13`** · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** (`267.5 ms/trig`) |
-| `L20–L39` Full TXDR Dual-Path | `12.81 tok/s` | `26.87` | `20.51` | `8.31` · ❌ `藤原信頼・三浦義村` *(wrong side)* | `7 / 8` *(proves facts live in `L0–L29`)* |
-| **★ `L0–L39 SD_TXDR_PREFIX=1`** *(Tier-2 outlier only, Local SSD 0 W peer)* | **`15.06 tok/s`** | **`30.00`** | **`24.21`** | **`12.35`** · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** (`216.9 ms/trig`, `3.4×` faster local) |
-| `L0–L39 SD_TXDR_PREFIX=2` *(Tier-2 + Tier-1, Local SSD)* | `11.31 tok/s` | `27.50` | `17.07` | `10.92` · 後鳥羽上皇・北条義時 | **`8 / 8` SPOTLESS** |
+| `L0–L19` Full TXDR Dual-Path | `14.09 tok/s` *(warm)* | **`33.73`** | `17.22` | `12.28` · 後鳥羽上皇・北条義時 | `5/5` complete OK · `3` hit `128` cap |
+| **`L10–L29` Full TXDR Dual-Path** (`--delta-layers 10-29`) | **`14.18 tok/s`** | **`29.08`** | **`20.99`** | **`12.13`** · 後鳥羽上皇・北条義時 | `5/5` complete OK · `3` hit `128` cap (`267.5 ms/trig`) |
+| `L20–L39` Full TXDR Dual-Path | `12.81 tok/s` | `26.87` | `20.51` | `8.31` · ❌ `藤原信頼・三浦義村` *(wrong side)* | `4/5` complete OK *(proves facts live in `L0–L29`)* |
+| **★ `L0–L39 SD_TXDR_PREFIX=1`** *(Tier-2 outlier only, Local SSD 0 W peer)* | **`15.06 tok/s`** | **`30.00`** | **`24.21`** | **`12.35`** · 後鳥羽上皇・北条義時 | `5/5` complete OK · `3` hit `128` cap (`216.9 ms/trig`) |
+| `L0–L39 SD_TXDR_PREFIX=2` *(Tier-2 + Tier-1, Local SSD)* | `11.31 tok/s` | `27.50` | `17.07` | `10.92` · 後鳥羽上皇・北条義時 | `5/5` complete OK · `3` hit `128` cap |
 
 ### 2C. Same-Machine Standalone Comparison (`ds41-fast v0.22.1` vs. KISN V9 — Stock Gen4 NVMe `4.85 GiB/s`, No RDMA / 0 W Peer)
 
-Measured back-to-back on the **exact same stock PCIe Gen4 NVMe DGX Spark GB10** (CUDA 13.0, zero RDMA, zero external server, `Swap = 0 B`): [`ds41_fast` 8-prompt JSON](benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41_fast` `speedbench balanced` JSON](benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 Local Full JSON](benchmarks/v9_tieq1_pm6_live_8prompt.json) · [KISN V9 Local Prefix-1 JSON](benchmarks/v9_layer_prefix_ab.json).
+Measured back-to-back on the **exact same stock PCIe Gen4 NVMe DGX Spark GB10** (CUDA 13.0, zero RDMA, zero external server, `Swap = 0 B`, **strictly matched aggregation formulas**): [`ds41_fast` 8-prompt JSON](benchmarks/ds41_fast_v0221_gb10_gen4_8prompt.json) · [`ds41_fast` `speedbench balanced` JSON](benchmarks/ds41_fast_v0221_gb10_gen4_speedbench_balanced.json) · [KISN V9 Local Full JSON](benchmarks/v9_tieq1_pm6_live_8prompt.json) · [KISN V9 Local Prefix-1 JSON](benchmarks/v9_layer_prefix_ab.json).
 
-| Standalone Gen4 / No-RDMA Metric | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 125/384 exp RAM)* | **KISN V9 `PM6_Sim 0.60`** *(Local 40L Full TXDR, 0 W)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(Local Tier-2 Residual, 0 W)* |
+| Standalone Gen4 / No-RDMA Metric *(matched formulas)* | **`ds41-fast v0.22.1`** *(TP=1, CUDA 13.0, 125/384 exp RAM)* | **KISN V9 `PM6_Sim 0.60`** *(Local 40L Full TXDR, 0 W)* | **★ KISN V9 `SD_TXDR_PREFIX=1`** *(Local Tier-2 Residual, 0 W)* |
 |---|---:|---:|---:|
-| **6-Domain Avg E2E** *(same 8 prompts)* | `9.34` (Cold) / **`10.53 tok/s`** (Warm) | `9.62 tok/s` | **`15.06 tok/s`** *(**+43%** vs Warm)* |
+| **8-Prompt Total Tokens ÷ Total Time** (`Σtok / Σs`) | `9.72` (Cold) / **`11.32 tok/s`** (Warm) | `10.72 tok/s` | **`15.06 tok/s`** *(**+33.0%** vs Warm)* |
+| **6-Domain Total Tokens ÷ Total Time** (`Σtok / Σs`) | `9.03` (Cold) / **`10.44 tok/s`** (Warm) | `9.62 tok/s` | **`14.56 tok/s`** *(**+39.4%** vs Warm)* |
+| **6-Domain Arithmetic Mean E2E** (`mean of 6 tps`) | `9.34` (Cold) / **`10.53 tok/s`** (Warm) | **`11.95 tok/s`** *(**+13.5%**)* | **`16.82 tok/s`** *(**+59.7%** vs Warm)* |
 | **Code (`code_py`) E2E** | `6.69` / **`8.57 tok/s`** (`11.20` dec) | **`26.83 tok/s`** *(**3.1×**)* | **`30.00 tok/s`** *(**3.5×**)* |
 | **Math (`math_proof`) E2E** | `8.31` / **`10.67 tok/s`** | **`15.90 tok/s`** *(**1.5×**)* | **`24.21 tok/s`** *(**2.3×**)* |
 | **`ja_jokyu` (承久の乱) E2E** | `12.40` / **`13.99 tok/s`** | `7.40 tok/s` | `12.35 tok/s` |
 | **Short-Prompt TTFT** | `2.08–4.62 s` *(speedbench med `4.76 s`)* | **`~0.15–0.4 s`** | **`~0.15–0.4 s`** |
 | **Normal-Path Expert SSD I/O** | Yes (`259/384` cold experts/layer) | **Zero** (`384/384` RAM) | **Zero** (`384/384` RAM) |
-| **8-Prompt Audit** | **8 / 8** *(Full unmodified weights, 1M ctx, Vision)* | **8 / 8 SPOTLESS** *(0-bit-diff TXDR)* | **8 / 8 SPOTLESS** *(Tier-2 fast residual)* |
+| **Output Cap & Precision Contract** | `8/8` complete (`max=192`, unmodified weights, 1M ctx, Vision) | `7/8` complete + 1 hit `192` cap *(0-bit weight restore on triggers; selective inference)* | `5/8` complete + 3 hit `128` cap *(Tier-2 fast residual; selective inference)* |
 
-*(On official `speedbench --mode balanced` on this same stock Gen4 Spark + CUDA 13.0, `ds41-fast v0.22.1` measured `11.2 tok/s` C1 geomean Decode / `7.18 tok/s` E2E, `11.83` C4, `11.89` C8; its published `21.8 tok/s` uses Gen5 `10 GB/s` NVMe + CUDA 13.5.79.)*
+*(Honesty note: `ds41-fast` and `V9 Local Full` used `max_tokens=192`, while `V9 Prefix-1` in `v9_layer_prefix_ab.json` used `max_tokens=128`, truncating `ja_history`, `math_proof`, and `arith_32278` before EOG. Bit-exact weight restoration (`0 / 543.6B` bit diffs in `TXDR-TIEQ1`) is distinct from end-to-end logit identity under selective triggering. On official `speedbench --mode balanced` on this same stock Gen4 Spark + CUDA 13.0, `ds41-fast v0.22.1` measured `11.2 tok/s` C1 geomean Decode / `7.18 tok/s` E2E, `11.83` C4, `11.89` C8; its published `21.8 tok/s` uses Gen5 `10 GB/s` NVMe + CUDA 13.5.79.)*
 
 ---
 
