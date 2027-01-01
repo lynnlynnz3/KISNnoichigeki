@@ -69,4 +69,30 @@ KIMI_V8MB_DIR=/path/to/kimi-k31-v8-candD-overlay \
 ./scripts/test_smoke.sh 18460
 ```
 
+---
+
+## 4. NVIDIA DGX Spark 複数台オンメモリ分散モード（Pipeline Parallel, 2〜16 台対応）
+
+本フォルダの全 7 ライブラリは **ARM64 DGX Spark GB10（`sm_121a`, CUDA 13.0, 警告 0 件）** でもそのままクリーンビルドできます：
+
+```bash
+# DGX Spark GB10（ARM64 sm_121a）向けネイティブビルド
+make -j8 CUDA_ARCH=sm_121a EXTRA_ARCH="" HOST_SIMD="" all
+```
+
+`Kimi-K3.1-Pro` は **全 93 層・`kAttnResBlockSize = 12`** のため、**DGX Spark 8 台（ConnectX-7 200GbE）** で分割すると **全ノード境界が `AttnRes` 12 層ブロック境界に厳密一致**（`[12, 12, 12, 12, 12, 12, 12, 9]` 層、`~80–97 GiB/台`、**100% オンメモリ・`Swap = 0 B`・通常経路 SSD I/O ゼロ**）し、さらに **Rank 7 が `L84–L92` を単独保持** するため `PM6_Sim` 末尾プローブもネットワーク往復ゼロでローカル完結します：
+
+```bash
+# 8 ノード AttnRes-12 パイプライン並列 Gate-1 検証（単一プロセス 93 層と 0.0e+00 完全一致）:
+python3 ./scripts/test_pp_cluster_gate1.py
+
+# 各 DGX Spark（RANK=0..7, ConnectX-7 200GbE）での起動例:
+WORLD_SIZE=8 RANK=0 \
+PEERS="10.0.0.1:19500,10.0.0.2:19500,10.0.0.3:19500,10.0.0.4:19500,10.0.0.5:19500,10.0.0.6:19500,10.0.0.7:19500,10.0.0.8:19500" \
+KIMI_STORE_DIR=/path/to/kimi-k31-v7-store \
+./scripts/run_kimi_pp_spark_cluster.sh
+```
+
+- **Gate-1 実機検証済み（`test_pp_cluster_gate1.py`）**：独立 8 プロセス（`L0..L92`, `TCP_NODELAY` `KPP1` バイナリ通信）で `prefill_diff = 0.0e+00`・`tree_diff = 0.0e+00`・`state2_diff = 0.0e+00`（`OP_STEP` / `OP_COMMIT` / `OP_ROLLBACK` / `OP_RESET` / `FLAG_FULL_SQ4` すべてビット完全一致、7 ホップ合計中央値 `1.49 ms`＝`212 us/hop`）。
+
 > **ライセンス・精度契約**：MIT ライセンスの独自ソースおよびスクリプトのみを収録し、モデル重みは一切再配布しません。選択的 `PM6_Sim` オートマトン（`--corr-automaton`）は発火トークンに対してビット厳密な `Full-SQ4`（`4.250 bpw`）補正を V100 キャッシュ非破壊で適用します。

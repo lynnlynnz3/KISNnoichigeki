@@ -3,11 +3,11 @@
 # Default target: dual Volta sm_70 (V100) + Ampere sm_86 (RTX 3090) + AVX2/FMA/F16C.
 # Override GENCODE or HOST_SIMD for other GPUs / CPUs (e.g., SM_ARCH=sm_89 or HOST_SIMD="").
 
-NVCC       ?= $(shell command -v nvcc || echo /usr/local/cuda/bin/nvcc)
+NVCC       ?= $(shell [ -x /usr/local/cuda/bin/nvcc ] && echo /usr/local/cuda/bin/nvcc || command -v nvcc)
 HOST_CXX   ?= $(shell command -v g++-13 || command -v g++-12 || command -v g++)
 CUDA_ARCH  ?= sm_70
 EXTRA_ARCH ?= sm_86
-HOST_SIMD  ?= -mavx2 -mfma -mf16c
+HOST_SIMD  ?= $(if $(filter x86_64 amd64,$(shell uname -m)),-mavx2 -mfma -mf16c,)
 BUILD_DIR  ?= build
 SRC_DIR    ?= src
 

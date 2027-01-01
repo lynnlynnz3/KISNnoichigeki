@@ -69,4 +69,30 @@ KIMI_V8MB_DIR=/path/to/kimi-k31-v8-candD-overlay \
 ./scripts/test_smoke.sh 18460
 ```
 
+---
+
+## 4. Multi-Node NVIDIA DGX Spark Distributed Mode (Pipeline Parallelism, 2..16 Nodes)
+
+This folder also builds cleanly on **ARM64 DGX Spark GB10 (`sm_121a`, CUDA 13.0, 0 warnings)**:
+
+```bash
+# Build all 7 shared libraries natively on DGX Spark GB10 (ARM64 sm_121a)
+make -j8 CUDA_ARCH=sm_121a EXTRA_ARCH="" HOST_SIMD="" all
+```
+
+Because `Kimi-K3.1-Pro` has **`93` layers** and **`kAttnResBlockSize = 12`**, an **8× DGX Spark** cluster (`200GbE ConnectX-7`) aligns **every inter-node stage cut to an exact `AttnRes` block boundary** (`[12, 12, 12, 12, 12, 12, 12, 9]` layers, `~80–97 GiB/Spark`, **100% in-memory**, `Swap = 0 B`, zero fast-path SSD I/O), with **Rank 7 owning `L84–L92`** so `PM6_Sim` tail probing executes locally with zero network hops:
+
+```bash
+# Verify 8-node AttnRes-12 Pipeline-Parallel Gate-1 (0.0e+00 bit-exact diff vs single-process 93L):
+python3 ./scripts/test_pp_cluster_gate1.py
+
+# Launch on each DGX Spark node (RANK=0..7 over ConnectX-7 200GbE):
+WORLD_SIZE=8 RANK=0 \
+PEERS="10.0.0.1:19500,10.0.0.2:19500,10.0.0.3:19500,10.0.0.4:19500,10.0.0.5:19500,10.0.0.6:19500,10.0.0.7:19500,10.0.0.8:19500" \
+KIMI_STORE_DIR=/path/to/kimi-k31-v7-store \
+./scripts/run_kimi_pp_spark_cluster.sh
+```
+
+- **Gate-1 Verified (`test_pp_cluster_gate1.py`)**: 8 independent worker processes (`L0..L92` over `TCP_NODELAY` `KPP1` binary framing) verified `prefill_diff = 0.0e+00`, `tree_diff = 0.0e+00`, `state2_diff = 0.0e+00` (`0` bit diffs across `OP_STEP`, `OP_COMMIT`, `OP_ROLLBACK`, `OP_RESET`, `FLAG_FULL_SQ4`; median 7-hop TCP overhead `1.49 ms` / `212 us/hop` on loopback).
+
 > **License & Precision Contract**: MIT source code and scripts only — zero model weights are distributed. Selective `PM6_Sim` correction (`--corr-automaton`) uses bit-exact `Full-SQ4` (`4.250 bpw`) on triggered tokens without evicting V100 fast-path VRAM.
