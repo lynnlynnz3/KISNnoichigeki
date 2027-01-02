@@ -1,6 +1,8 @@
 # KISNnoichigeki V9 (`ds41-tieq`) — 純 `TIEQ1` (`1.531 bpw`) ＋ `EB64` 固有残差バイパス (`+0.038 bpp`) ＋ `TXDR-TIEQ1` ＋ `PM6_Sim`
 
-[🇺🇸 English](README.md) · 📦 **[独立リポジトリ (`lynnlynnz3/ds41-tieq`) & ビルド済み ARM64 パッケージ (`v1.0-tieq1`, 全13バイナリ)](https://github.com/lynnlynnz3/ds41-tieq/releases/tag/v1.0-tieq1)** · 📊 **[生ベンチマーク JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)**
+[🇺🇸 English](README.md) · [⬆️ KISNnoichigeki トップへ戻る](../README_JA.md) · 🚀 **[独立リポジトリ (`lynnlynnz3/ds41-tieq`)](https://github.com/lynnlynnz3/ds41-tieq)** · 📦 **[ビルド済み ARM64 パッケージ (`v1.0-tieq1`, 全13バイナリ)](https://github.com/lynnlynnz3/ds41-tieq/releases/tag/v1.0-tieq1)** · 📊 **[生ベンチマーク JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)**
+
+> **🚀 DS41-TIEQ 独立リポジトリ**：V8.1 や旧アーカイブを含まない V9 単体のクリーンな `git clone` → `make -j8 all` パッケージは **[`https://github.com/lynnlynnz3/ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)** から直接取得できます。
 
 <p align="center">
   <img src="docs/kisn_v9_tieq1_poster_ja.jpg" alt="KISNnoichigeki V9 純 TIEQ1 + TXDR-TIEQ1 + PM6_Sim 技術ポスター (日本語)" width="960" />

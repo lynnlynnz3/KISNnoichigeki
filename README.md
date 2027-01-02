@@ -7,13 +7,15 @@
 ### Quick Repository Map
 | Directory | Role | Recommended For |
 |---|---|---|
-| **[`ds41-v9-tieq1-gb10/`](ds41-v9-tieq1-gb10/README.md)** | **★ Current Flagship V9** — Pure `TIEQ1` (`1.531 bpw` 100% RAM) + `TXDR-TIEQ1` + Reduced-Matrix `PM6_Sim` | Single-node `DS41-552B` zero-SSD fast path + portable CUDA (`sm_121a` / `sm_120` / `sm_90` / `sm_89` / `sm_86` / `sm_70`) |
+| **[`ds41-v9-tieq1-gb10/`](ds41-v9-tieq1-gb10/README.md)** ([`ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)) | **★ Current Flagship V9** — Pure `TIEQ1` (`1.531 bpw` 100% RAM) + `TXDR-TIEQ1` + Reduced-Matrix `PM6_Sim` | Single-node `DS41-552B` zero-SSD fast path + portable CUDA (`sm_121a` / `sm_120` / `sm_90` / `sm_89` / `sm_86` / `sm_70`) |
 | **[`ds41-mxfp4-lossless-gb10/`](ds41-mxfp4-lossless-gb10/README.md)** | **V8.1 `Synapse-Direct`** — Unmodified 4-bit MXFP4 (`KL=0`) + `'ASCH'` + NVMe/RoCEv2 | Generic `llama.cpp` drop-in (`DS41-552B` / `LingSante-560B` / `NemoChonk-422B`) |
 | **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)** | **Kimi-K3.1-Pro (2.78T)** Multi-GPU / Orchestra Engine | Running 2.78T MoE across heterogeneous GPUs / DRAM |
 | **[`paper/`](paper/KISN_ECC_KTR4_Preprint.pdf)** | Zenodo Preprint PDF (`v3.3`) | Citations & mathematical background |
 | **[`legacy/`](legacy/README.md)** | Archived V1–V7 experiments (`patches/`, `ds41-trellis-v2/`, `benchmarks/`, old V6 docs) | Historical reference only (not needed for V8.1 or V9) |
 
 ## ★ **V9 (Pure `TIEQ1` `1.531 bpw` 100% RAM + `TXDR-TIEQ1` Bit-Exact Residual + Zero-Param `PM6_Sim` Phase-Modulation Automaton)** — 2027-01-01
+
+> **🚀 Standalone V9 Repository (`ds41-tieq`)**: **[`https://github.com/lynnlynnz3/ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)** · 📦 **[Prebuilt ARM64 Release (`v1.0-tieq1`)](https://github.com/lynnlynnz3/ds41-tieq/releases/tag/v1.0-tieq1)** · 📖 **[V9 Full Docs (`ds41-v9-tieq1-gb10/`)](ds41-v9-tieq1-gb10/README.md)**
 
 <p align="center">
   <img src="ds41-v9-tieq1-gb10/docs/kisn_v9_tieq1_poster_en.jpg" alt="KISNnoichigeki V9 Pure TIEQ1 + TXDR-TIEQ1 + PM6_Sim Technical Poster (English)" width="960" />

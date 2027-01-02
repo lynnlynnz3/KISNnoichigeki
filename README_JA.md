@@ -7,13 +7,15 @@
 ### リポジトリ構成マップ（最短案内）
 | ディレクトリ | 役割 | おすすめ用途 |
 |---|---|---|
-| **[`ds41-v9-tieq1-gb10/`](ds41-v9-tieq1-gb10/README_JA.md)** | **★ 現行最新 V9** — 純 `TIEQ1` (`1.531 bpw` 全常駐) ＋ `TXDR-TIEQ1` ＋ 縮退行列 `PM6_Sim` | 単機 `DS41-552B` 通常経路 SSD ゼロ・複数 GPU 世代ビルド対応 (`sm_121a` / `sm_120` / `sm_90` / `sm_89` / `sm_86` / `sm_70`) |
+| **[`ds41-v9-tieq1-gb10/`](ds41-v9-tieq1-gb10/README_JA.md)** ([`ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)) | **★ 現行最新 V9** — 純 `TIEQ1` (`1.531 bpw` 全常駐) ＋ `TXDR-TIEQ1` ＋ 縮退行列 `PM6_Sim` | 単機 `DS41-552B` 通常経路 SSD ゼロ・複数 GPU 世代ビルド対応 (`sm_121a` / `sm_120` / `sm_90` / `sm_89` / `sm_86` / `sm_70`) |
 | **[`ds41-mxfp4-lossless-gb10/`](ds41-mxfp4-lossless-gb10/README_JA.md)** | **V8.1 `Synapse-Direct`** — 公式無改変 4-bit MXFP4 (`KL=0`) ＋ `'ASCH'` ＋ NVMe/RoCEv2 | 汎用 `llama.cpp` ドロップイン（`DS41-552B` / `LingSante-560B` / `NemoChonk-422B`） |
 | **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README_JA.md)** | **Kimi-K3.1-Pro (2.78T)** Multi-GPU / Orchestra エンジン | 2.78T MoE のマルチ GPU / DRAM 推論 |
 | **[`paper/`](paper/KISN_ECC_KTR4_Preprint.pdf)** | Zenodo 論文プレプリント PDF (`v3.3`) | 引用・理論詳細 |
 | **[`legacy/`](legacy/README.md)** | 旧世代 V1〜V7 アーカイブ（`patches/`, `ds41-trellis-v2/`, `benchmarks/`, 旧 V6 資料） | 過去記録の参照用（V8.1 / V9 のビルド・実行には不要） |
 
 ## ★ **V9（純 `TIEQ1` `1.531 bpw` 100% RAM 常駐 ＋ `TXDR-TIEQ1` 完全ロスレス差分 ＋ 確率閾値ゼロ `PM6_Sim` 位相変調オートマトン）** — 2027-01-01
+
+> **🚀 V9 独立リポジトリ（`ds41-tieq`）**：**[`https://github.com/lynnlynnz3/ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)** · 📦 **[ビルド済み ARM64 パッケージ (`v1.0-tieq1`)](https://github.com/lynnlynnz3/ds41-tieq/releases/tag/v1.0-tieq1)** · 📖 **[V9 詳細ドキュメント (`ds41-v9-tieq1-gb10/`)](ds41-v9-tieq1-gb10/README_JA.md)**
 
 <p align="center">
   <img src="ds41-v9-tieq1-gb10/docs/kisn_v9_tieq1_poster_ja.jpg" alt="KISNnoichigeki V9 純 TIEQ1 + TXDR-TIEQ1 + PM6_Sim 技術ポスター (日本語)" width="960" />

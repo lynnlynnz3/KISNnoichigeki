@@ -1,6 +1,8 @@
 # KISNnoichigeki V9 (`ds41-tieq`) — Pure `TIEQ1` (`1.531 bpw`) + `EB64` Eigen-Bypass (`+0.038 bpp`) + `TXDR-TIEQ1` + `PM6_Sim`
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 📦 **[Standalone Repo (`lynnlynnz3/ds41-tieq`) & Prebuilt ARM64 Release (`v1.0-tieq1`, 13 binaries)](https://github.com/lynnlynnz3/ds41-tieq/releases/tag/v1.0-tieq1)** · 📊 **[Raw Benchmark JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)**
+[🇯🇵 日本語 (Japanese)](README_JA.md) · [⬆️ KISNnoichigeki Root](../README.md) · 🚀 **[Standalone Repo (`lynnlynnz3/ds41-tieq`)](https://github.com/lynnlynnz3/ds41-tieq)** · 📦 **[Prebuilt ARM64 Release (`v1.0-tieq1`, 13 binaries)](https://github.com/lynnlynnz3/ds41-tieq/releases/tag/v1.0-tieq1)** · 📊 **[Raw Benchmark JSON](benchmarks/v9_sub1152_pm6_live_8prompt.json)**
+
+> **🚀 Standalone DS41-TIEQ Repository**: For clean `git clone` / `make -j8 all` of V9 alone (without V8.1 or legacy archives), go directly to **[`https://github.com/lynnlynnz3/ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)**.
 
 <p align="center">
   <img src="docs/kisn_v9_tieq1_poster_en.jpg" alt="KISNnoichigeki V9 Pure TIEQ1 + TXDR-TIEQ1 + PM6_Sim Technical Poster (English)" width="960" />
