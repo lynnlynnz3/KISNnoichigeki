@@ -1,6 +1,6 @@
 # KISN-Visual-EP — Universal Heterogeneous Multi-GPU FP16 Visual & Video Engine
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · [Back to KISNnoichigeki](../README.md)
+[🇯🇵 日本語 (Japanese)](README_JA.md) · [Back to KISNnoichigeki](../../README.md)
 
 **`kisn-visual-ep`** is an open-source (MIT) **universal multi-GPU FP16 Tensor Core inference engine & driver package** for frontier image and video generation models (`HunyuanImage-3.0` 80B MoE, `Wan 2.2` 27B Dual-Expert Video MoE, `FLUX.1` 12B DiT) on heterogeneous commodity GPU rigs (e.g., **`6× Tesla V100-SXM2-16GB` via OCuLink + `2× RTX 3090 24GB` = `144 GiB` VRAM, `662–676 TFLOPS` sustained FP16 Tensor Core**).
 

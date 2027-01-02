@@ -1,6 +1,6 @@
 # kimi-k31-pro-gb10 (`KTR4` / `V8MB` / `V7`) — Kimi-K3.1-Pro (2.78T)
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · ← [English Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive](../docs/HOW_IT_FITS_AND_RUNS_EN.md) · 📊 [Benchmarks & Methodology](../docs/BENCHMARKS_AND_METHODOLOGY_EN.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README.md)
+[🇯🇵 日本語 (Japanese)](README_JA.md) · ← [English Home](../README.md) · 📘 [How It Fits & ECC Deep-Dive](../legacy/docs/HOW_IT_FITS_AND_RUNS_EN.md) · 📊 [Benchmarks & Methodology](../legacy/docs/BENCHMARKS_AND_METHODOLOGY_EN.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../legacy/ds41-trellis-v2/README.md)
 
 MIT-licensed CUDA engines, C++ `< 10 µs` Product Automaton, `KISNV8MB` 4-bit Top-1,024 hybrid expert overlay, and turnkey multi-GPU / Dual-Spark launchers for running **`Kimi-K3.1-Pro` (2.78T parameters, `93` layers · `92` MoE layers × `896` experts)** on an **around `$5,000` used-parts standalone `V100×N (OCuLink) + RTX 3090×N` PC (`144–176 GiB` VRAM, local NVMe RAID)** or **Dual `2× 4TB DGX Spark` (`200GbE`)**.
 
@@ -32,11 +32,11 @@ All operating points keep `93/93` `balanced` Spine (`41.66 GiB`) resident in VRA
 
 ## 2. Core Engineering Building Blocks (All Gate-1 Verified)
 
-![Pillar 1: Neuron Functions & Non-Uniform Bit Allocation (Kimi V8MB vs DS41 KTR3)](../docs/kisnnoichigeki_kimi_v8mb_compression_en.jpg)
+![Pillar 1: Neuron Functions & Non-Uniform Bit Allocation (Kimi V8MB vs DS41 KTR3)](../legacy/docs/kisnnoichigeki_kimi_v8mb_compression_en.jpg)
 
-![Pillar 2: Deterministic < 10 us C++ Product Automaton](../docs/kisnnoichigeki_product_automaton_en.jpg)
+![Pillar 2: Deterministic < 10 us C++ Product Automaton](../legacy/docs/kisnnoichigeki_product_automaton_en.jpg)
 
-![ECC-KTR4 Type-II HARQ Dynamic Error Correction](../docs/kisnnoichigeki_ecc_ktr4_harq_en.jpg)
+![ECC-KTR4 Type-II HARQ Dynamic Error Correction](../legacy/docs/kisnnoichigeki_ecc_ktr4_harq_en.jpg)
 
 1. **`KISNV8MB` Candidate-D Hybrid Expert Format (`0 B` extra VRAM)**: Replaces uniform 2-bit SQ2 inside the exact same `8.865 MiB` slot (`9,293,056 <= 9,295,872 B`) with **1,024 4-bit Nested Lloyd-Max + 1,136 2-bit + 912 0-bit pruned** neurons calibrated by activation importance (`6,624` hot experts across 92 layers).
 2. **Spine `T=1` `Fast-GEMV` (`KIMI_V7_SPINE_FAST_GEMV=1`)**: Eliminates the `77.7%` Spine bottleneck (`91.67 / 118.02 ms` at `T=1, K=16`) via 2-row/warp coalesced `float4` activation sharing + 128B coalesced NVFP4 (`1.44–1.48×`), 256B coalesced MXFP8 (`1.59–1.70×`), and deterministic Split-K (`34/34` Gate-1 PASS on `RTX 3090` + `V100`, `cos = 1.00000000`, `bit_diffs = 0`).
@@ -103,7 +103,7 @@ python3 src/build_kimi_wfsa_corpus.py --tok-model /path/to/tiktoken.model \
 python3 src/train_kimi_dflash2_b16.py --self-test
 ```
 
-> **Original NVIDIA DGX (`DGX-1 V100 16GB/32GB`, `DGX-2`, `DGX A100` — Projected, Untested On-Site)**: Because the `~$5,000` test rig runs `sm_70` V100s over OCuLink (`~3.2 GB/s`), classic `DGX-1` (`7.2 TB/s` HBM2, `300 GB/s` NVLink, `512 GB` RAM) should match or exceed these numbers (faster TP AllReduce + huge Host RAM HARQ caching), and `DGX-2` / `DGX A100` can keep virtually the entire `V8MB` + Spine 100% resident in VRAM. See [`HOW_IT_FITS_AND_RUNS_EN.md`](../docs/HOW_IT_FITS_AND_RUNS_EN.md#5-1-projected-performance-on-original-dgx-systems-dgx-1--dgx-2--dgx-a100).
+> **Original NVIDIA DGX (`DGX-1 V100 16GB/32GB`, `DGX-2`, `DGX A100` — Projected, Untested On-Site)**: Because the `~$5,000` test rig runs `sm_70` V100s over OCuLink (`~3.2 GB/s`), classic `DGX-1` (`7.2 TB/s` HBM2, `300 GB/s` NVLink, `512 GB` RAM) should match or exceed these numbers (faster TP AllReduce + huge Host RAM HARQ caching), and `DGX-2` / `DGX A100` can keep virtually the entire `V8MB` + Spine 100% resident in VRAM. See [`HOW_IT_FITS_AND_RUNS_EN.md`](../legacy/docs/HOW_IT_FITS_AND_RUNS_EN.md#5-1-projected-performance-on-original-dgx-systems-dgx-1--dgx-2--dgx-a100).
 
 > **Security Note**: `kimi_v7_server.py` / `kimi_ktr4_server.py` have no built-in authentication and allow `*` CORS for local UI convenience. Keep `HOST=127.0.0.1` unless running on an isolated LAN or behind an authenticating reverse proxy.
 

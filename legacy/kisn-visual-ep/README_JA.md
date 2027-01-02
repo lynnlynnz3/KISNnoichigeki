@@ -1,6 +1,6 @@
 # KISN-Visual-EP — 異種マルチ GPU FP16 画像・動画生成 汎用推論エンジン
 
-[🇬🇧 English](README.md) · [KISNnoichigeki トップへ戻る](../README_JA.md)
+[🇬🇧 English](README.md) · [KISNnoichigeki トップへ戻る](../../README_JA.md)
 
 **`kisn-visual-ep`** は、中古 V100 や RTX 3090 を混載した手元のマルチ GPU マシン（例：**`6× Tesla V100 16GB (OCuLink) + 2× RTX 3090 24GB = 144 GiB VRAM`, 実測 `662–676 TFLOPS` FP16 Tensor Core**）で、大型画像・動画生成モデル（`HunyuanImage-3.0` 80B MoE / `Wan 2.2` 27B 動画 MoE / `FLUX.1` 12B）を **純 FP16・VRAM 全常駐（ゼロオフロード）** で高速実行するための MIT オープンソース汎用エンジンです。
 

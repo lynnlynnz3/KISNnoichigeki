@@ -1,6 +1,6 @@
 # kimi-k31-pro-gb10（`KTR4` / `V8MB` / `V7`）— Kimi-K3.1-Pro (2.78T)
 
-[🇬🇧 English](README.md) · ← [日本語トップガイド](../README_JA.md) · 📘 [なぜ動くか・ECC精度回復 図解](../docs/HOW_IT_FITS_AND_RUNS_JA.md) · 📊 [速度・精度の測定法と結果](../docs/BENCHMARKS_AND_METHODOLOGY_JA.md) · 🖥️ [V100+3090 PC 導入ガイド](../docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../ds41-trellis-v2/README_JA.md)
+[🇬🇧 English](README.md) · ← [日本語トップガイド](../README_JA.md) · 📘 [なぜ動くか・ECC精度回復 図解](../legacy/docs/HOW_IT_FITS_AND_RUNS_JA.md) · 📊 [速度・精度の測定法と結果](../legacy/docs/BENCHMARKS_AND_METHODOLOGY_JA.md) · 🖥️ [V100+3090 PC 導入ガイド](../legacy/docs/KIMI_K31_PRO_ON_V100_3090_PC_GUIDE_JA.md) · [`ds41-trellis-v2` (DeepSeek 552B)](../legacy/ds41-trellis-v2/README_JA.md)
 
 **`Kimi-K3.1-Pro`**（総パラメータ `2.78T`、93 層・92 MoE 層 × 896 体）を **約 5,000 ドル級の中古パーツ構成・単独 `V100×N (OCuLink 接続) + RTX 3090×N` PC（`144〜176 GiB` VRAM・ローカル NVMe RAID）** または **`2× 4TB DGX Spark` (`200GbE`)** 上で動かすための MIT オープンソース CUDA エンジン・`< 10 µs` C++ 直積オートマトン・`KISNV8MB` 4-bit Top-1,024 混載オーバーレイ・導入ランチャー群です。
 
@@ -31,11 +31,11 @@
 
 ## 2. 主要技術コンポーネント（全 Gate-1 合格）
 
-![Kimi-K3.1-Pro (2.78T) エキスパート圧縮フォーマットの進化（SQ2 / V8MB / Full-SQ4）](../docs/kisnnoichigeki_kimi_v8mb_compression_ja.jpg)
+![Kimi-K3.1-Pro (2.78T) エキスパート圧縮フォーマットの進化（SQ2 / V8MB / Full-SQ4）](../legacy/docs/kisnnoichigeki_kimi_v8mb_compression_ja.jpg)
 
-![KISNnoichigeki C++ 直積オートマトン内部構造図](../docs/kisnnoichigeki_product_automaton_ja.jpg)
+![KISNnoichigeki C++ 直積オートマトン内部構造図](../legacy/docs/kisnnoichigeki_product_automaton_ja.jpg)
 
-![ECC-KTR4 の仕組み：通信理論 Type-II HARQ による MoE 動的誤り訂正](../docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
+![ECC-KTR4 の仕組み：通信理論 Type-II HARQ による MoE 動的誤り訂正](../legacy/docs/kisnnoichigeki_ecc_ktr4_harq_ja.jpg)
 
 1. **`KISNV8MB` Candidate-D ハイブリッド形式（追加 VRAM `0 B`）**：従来の 2-bit SQ2 と完全に同一の `8.865 MiB` スロット（`9,293,056 <= 9,295,872 B`）内に **上位 1,024 ニューロンを 4-bit Nested Lloyd-Max ＋ 中位 1,136 を 2-bit ＋ 下位 912 を 0-bit 枝刈り** して格納（全 92 層・6,624 ホット体）。
 2. **Spine `T=1` `Fast-GEMV`（`KIMI_V7_SPINE_FAST_GEMV=1`）**：`T=1, K=16` で `77.7%`（`91.67 / 118.02 ms`）を占めた Spine ボトルネックに対し、2 行/warp `float4` 活性共有・128B コアレス NVFP4 (`1.44〜1.48×`)・256B コアレス MXFP8 (`1.59〜1.70×`)・決定論的 Split-K を実装（`RTX 3090`＋`V100` 両方で `34/34` Gate-1 PASS、`cos = 1.00000000`、`det = 0`）。
@@ -83,7 +83,7 @@ ROLE=compute ./run_kimi_ktr4_dual_dgx_spark.sh
 ```
 > **2 台目の DGX Spark をお持ちの方へ（`TP2 × EP2` 拡張）**：上記スクリプトは手元に 1 台しかないため確実な「1 台計算＋1 台 `200GbE` RoCEv2 バッキング」構成としています。物理的には `200GbE` RoCEv2 越しの **`TP2 × EP2`**（総帯域 `546 GB/s`・両機合計 `~170〜180 GiB` / 約 19,000 体ローカル常駐・AllReduce `< 3 ms/tok`）で単一ユーザー速度も約 2 倍（Kimi 素 `~9.5〜10.5 tok/s` / `ECC-KTR4` `~5.5〜7.5 tok/s`）が狙えます。2 台目をお持ちの方は、ぜひ `TP2 × EP2` 実装・検証にも挑戦していただけると嬉しいです！
 
-> **オリジナル NVIDIA DGX（`DGX-1 V100 16GB/32GB`・`DGX-2`・`DGX A100` — ※見込み・実機未検証）**：約 5,000 ドル級検証機が OCuLink（`~3.2 GB/s`）接続の `sm_70` V100 で動作しているため、NVLink（`300 GB/s/GPU`）と `512 GB` RAM を備える `DGX-1` では同等〜それ以上の速度が見込めます（`DGX-2` / `DGX A100` はほぼ全 `V8MB`＋Spine の VRAM 常駐が可能）。詳細は [`HOW_IT_FITS_AND_RUNS_JA.md`](../docs/HOW_IT_FITS_AND_RUNS_JA.md#5-1-オリジナル-dgx-dgx-1--dgx-2--dgx-a100-での性能見込み) を参照してください。
+> **オリジナル NVIDIA DGX（`DGX-1 V100 16GB/32GB`・`DGX-2`・`DGX A100` — ※見込み・実機未検証）**：約 5,000 ドル級検証機が OCuLink（`~3.2 GB/s`）接続の `sm_70` V100 で動作しているため、NVLink（`300 GB/s/GPU`）と `512 GB` RAM を備える `DGX-1` では同等〜それ以上の速度が見込めます（`DGX-2` / `DGX A100` はほぼ全 `V8MB`＋Spine の VRAM 常駐が可能）。詳細は [`HOW_IT_FITS_AND_RUNS_JA.md`](../legacy/docs/HOW_IT_FITS_AND_RUNS_JA.md#5-1-オリジナル-dgx-dgx-1--dgx-2--dgx-a100-での性能見込み) を参照してください。
 
 > **セキュリティ注意**：`kimi_v7_server.py` / `kimi_ktr4_server.py` には認証機能がなく、ローカル UI 連携のため CORS `*` を許可しています。隔離 LAN または認証付きリバースプロキシ背後以外では `HOST=127.0.0.1` で運用してください。
 
