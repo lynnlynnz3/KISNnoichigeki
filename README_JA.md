@@ -1,6 +1,6 @@
 # KISNnoichigeki V9 — 純 `TIEQ1` (`1.531 bpw`) ＋ `TXDR-TIEQ1` 完全ロスレス差分 ＋ `PM6_Sim` 位相変調オートマトン（DGX Spark 1 台）
 
-[🇬🇧 English](README.md) · 🚀 **[V9 純 TIEQ1 (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README_JA.md)** · 📦 **[V8.1 Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 🧠 **[Kimi 2.78T (`kimi-k31-pro-gb10`)](kimi-k31-pro-gb10/README_JA.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
+[🇬🇧 English](README.md) · 🚀 **[V9 純 TIEQ1 (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README_JA.md)** · 📦 **[V8.1 Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README_JA.md)** · 🧠 **[Kimi 2.78T (`kimi-k31-pro-gb10`)](kimi-k31-pro-gb10/README_JA.md)** · 📷 **[V100 並列 SfM (`kisn-sfm-ep`)](kisn-sfm-ep/README_JA.md)** · 📄 **[論文プレプリント PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)**（[DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880)）
 
 > **🚀 DS41-TIEQ 独立リポジトリ**: V8.1 や旧アーカイブを含まないクリーンな `git clone` → `make -j8 all` パッケージは **[`https://github.com/lynnlynnz3/ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)** をご利用ください。
 
@@ -10,6 +10,8 @@
 | **[`ds41-v9-tieq1-gb10/`](ds41-v9-tieq1-gb10/README_JA.md)** ([`ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)) | **★ 現行最新 V9** — 純 `TIEQ1` (`1.531 bpw` 全常駐) ＋ `TXDR-TIEQ1` ＋ 縮退行列 `PM6_Sim` | 単機 `DS41-552B` 通常経路 SSD ゼロ・複数 GPU 世代ビルド対応 (`sm_121a` / `sm_120` / `sm_90` / `sm_89` / `sm_86` / `sm_70`) |
 | **[`ds41-mxfp4-lossless-gb10/`](ds41-mxfp4-lossless-gb10/README_JA.md)** | **V8.1 `Synapse-Direct`** — 公式無改変 4-bit MXFP4 (`KL=0`) ＋ `'ASCH'` ＋ NVMe/RoCEv2 | 汎用 `llama.cpp` ドロップイン（`DS41-552B` / `LingSante-560B` / `NemoChonk-422B`） |
 | **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README_JA.md)** | **Kimi-K3.1-Pro (2.78T)** Multi-GPU / Orchestra エンジン | 2.78T MoE のマルチ GPU / DRAM 推論 |
+| **[`kisn-sfm-ep/`](kisn-sfm-ep/README_JA.md)** | **KISN-SfM-EP** — 低通信マルチ V100 (`sm_70`) 並列 FlashSfM＋分散 FP64 Schur BA＋ゼロ依存 Mac クライアント | OCuLink 接続 4×V100 での爆速 3D 復元（185 枚 `0.413 秒`・`AUC@1° 96.51%`, 1,106 枚 `7.12 秒`） |
+| **[`kisn-visual-ep/`](kisn-visual-ep/README_JA.md)** | **KISN-Visual-EP** — 異種マルチ GPU FP16 画像・動画生成エンジン（[`legacy/kisn-visual-ep/`](legacy/kisn-visual-ep/README_JA.md) へ案内） | 6×V100 / 8-GPU での純 FP16 動画・画像生成 |
 | **[`paper/`](paper/KISN_ECC_KTR4_Preprint.pdf)** | Zenodo 論文プレプリント PDF (`v3.3`) | 引用・理論詳細 |
 | **[`legacy/`](legacy/README.md)** | 旧世代 V1〜V7 アーカイブ（`patches/`, `ds41-trellis-v2/`, `benchmarks/`, 旧 V6 資料） | 過去記録の参照用（V8.1 / V9 のビルド・実行には不要） |
 

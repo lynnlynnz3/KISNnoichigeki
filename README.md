@@ -1,6 +1,6 @@
 # KISNnoichigeki V9 — Pure `TIEQ1` (`1.531 bpw`) + `TXDR-TIEQ1` Bit-Exact Residual + `PM6_Sim` Phase-Modulation Automaton (1× DGX Spark)
 
-[🇯🇵 日本語 (Japanese)](README_JA.md) · 🚀 **[V9 Pure TIEQ1 (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README.md)** · 📦 **[V8.1 Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 🧠 **[Kimi 2.78T (`kimi-k31-pro-gb10`)](kimi-k31-pro-gb10/README.md)** · 📄 **[Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
+[🇯🇵 日本語 (Japanese)](README_JA.md) · 🚀 **[V9 Pure TIEQ1 (`ds41-v9-tieq1-gb10`)](ds41-v9-tieq1-gb10/README.md)** · 📦 **[V8.1 Pure MXFP4 (`ds41-mxfp4-lossless-gb10`)](ds41-mxfp4-lossless-gb10/README.md)** · 🧠 **[Kimi 2.78T (`kimi-k31-pro-gb10`)](kimi-k31-pro-gb10/README.md)** · 📷 **[Multi-V100 SfM (`kisn-sfm-ep`)](kisn-sfm-ep/README.md)** · 📄 **[Preprint PDF v3.3](paper/KISN_ECC_KTR4_Preprint.pdf)** ([DOI: `10.5281/zenodo.25402880`](https://doi.org/10.5281/zenodo.25402880))
 
 > **🚀 Standalone DS41-TIEQ Repository**: For clean `git clone` / `make -j8 all` without V8.1 or legacy archives, use **[`https://github.com/lynnlynnz3/ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)**.
 
@@ -10,6 +10,8 @@
 | **[`ds41-v9-tieq1-gb10/`](ds41-v9-tieq1-gb10/README.md)** ([`ds41-tieq`](https://github.com/lynnlynnz3/ds41-tieq)) | **★ Current Flagship V9** — Pure `TIEQ1` (`1.531 bpw` 100% RAM) + `TXDR-TIEQ1` + Reduced-Matrix `PM6_Sim` | Single-node `DS41-552B` zero-SSD fast path + portable CUDA (`sm_121a` / `sm_120` / `sm_90` / `sm_89` / `sm_86` / `sm_70`) |
 | **[`ds41-mxfp4-lossless-gb10/`](ds41-mxfp4-lossless-gb10/README.md)** | **V8.1 `Synapse-Direct`** — Unmodified 4-bit MXFP4 (`KL=0`) + `'ASCH'` + NVMe/RoCEv2 | Generic `llama.cpp` drop-in (`DS41-552B` / `LingSante-560B` / `NemoChonk-422B`) |
 | **[`kimi-k31-pro-gb10/`](kimi-k31-pro-gb10/README.md)** | **Kimi-K3.1-Pro (2.78T)** Multi-GPU / Orchestra Engine | Running 2.78T MoE across heterogeneous GPUs / DRAM |
+| **[`kisn-sfm-ep/`](kisn-sfm-ep/README.md)** | **KISN-SfM-EP** — Low-Comm Multi-V100 (`sm_70`) FlashSfM + Distributed FP64 Schur BA + Zero-Dep Mac Client | OCuLink `4× V100` SfM (`0.413 s` / `96.51% AUC@1°` on 185 photos; `7.12 s` on 1,106 photos) |
+| **[`kisn-visual-ep/`](kisn-visual-ep/README.md)** | **KISN-Visual-EP** — Heterogeneous Multi-GPU FP16 Image/Video Engine (redirects to [`legacy/kisn-visual-ep/`](legacy/kisn-visual-ep/README.md)) | Pure FP16 `6× V100` / `8-GPU` image & video generation |
 | **[`paper/`](paper/KISN_ECC_KTR4_Preprint.pdf)** | Zenodo Preprint PDF (`v3.3`) | Citations & mathematical background |
 | **[`legacy/`](legacy/README.md)** | Archived V1–V7 experiments (`patches/`, `ds41-trellis-v2/`, `benchmarks/`, old V6 docs) | Historical reference only (not needed for V8.1 or V9) |
 
